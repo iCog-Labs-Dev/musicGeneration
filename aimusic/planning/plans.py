@@ -929,6 +929,7 @@ def run_section_wise(
                 tonal_metric=tonal_metric, candidate_generator=candidate_generator,
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
+                preserve_start_support=True,
             )
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:
