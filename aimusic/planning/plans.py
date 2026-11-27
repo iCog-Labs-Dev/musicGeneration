@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
@@ -19,7 +19,7 @@ from aimusic.core.config import (
     SectioningStrategy,
     StyleConfig,
 )
-from aimusic.core.core_types import BeatState, EndpointDistribution, Layer, Score
+from aimusic.core.core_types import BeatState, EndpointDistribution, Layer, Score, musical_state
 from aimusic.core.rng import RNGKey, allocate_named_keys, random_unit
 from aimusic.core.vocab import TonalContext, Vocabularies, build_tonal_context
 from aimusic.decode import decode_path_to_score
@@ -219,6 +219,7 @@ class MethodAPlanDiagnostics:
     endpoint_modifications: Tuple[str, ...] = ()
     endpoint_start_feasible_mass: Optional[float] = None
     endpoint_end_feasible_mass: Optional[float] = None
+    memory_order: int = 1
 
 
 @dataclass(frozen=True)
@@ -660,6 +661,7 @@ def run_method_a(
         edo=run_config.edo,
         key=streams["candidate_proposal"],
         d_max=resolved_sb.d_max,
+        sections=endpoints.sections,
     )
     _logger.info(f"Graph built: {len(graph.layers)} layers, {sum(len(l.states) for l in graph.layers)} states")
     # feasibility (L1 + L2 max-flow) -> fallback by policy -> build_sb_problem ->
@@ -673,9 +675,9 @@ def run_method_a(
         policy=run_config.unreachable_policy,
         flow_tolerance=run_config.endpoint_flow_tolerance,
         max_fallback_iterations=run_config.max_fallback_iterations,
+        interior_margin=run_config.endpoint_interior_margin,
         marginal_tolerance=run_config.endpoint_marginal_tolerance,
         capacity_epsilon=run_config.endpoint_capacity_epsilon,
-        interior_margin=run_config.endpoint_interior_margin,
     )
     graph = solved.graph  # restricted: zero-mass boundary states and dead paths pruned
     resolution = solved.resolution
@@ -707,6 +709,23 @@ def run_method_a(
         sampled_path = None
         _logger.info(f"MAP path: {len(path) - 1} beats")
 
+    path_edge_diagnostics = graph.diagnostics_for_path(path)
+    if resolved_sb.memory_order > 1:
+        path = tuple(musical_state(state) for state in path)
+        path_edge_diagnostics = tuple(
+            replace(item, source=musical_state(item.source), target=musical_state(item.target))
+            for item in path_edge_diagnostics
+        )
+        if sampled_path is not None:
+            sampled_path = replace(
+                sampled_path,
+                path=path,
+                edges=tuple(replace(edge, source=musical_state(edge.source),
+                                    target=musical_state(edge.target)) for edge in sampled_path.edges),
+                debug=tuple({**item, "source": musical_state(item["source"]),
+                             "target": musical_state(item["target"])} for item in sampled_path.debug),
+            )
+
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in endpoints.sections),
         target_tension_arcs=tuple(section.target_tension_arc for section in endpoints.sections),
@@ -731,6 +750,7 @@ def run_method_a(
         endpoint_modifications=resolution.modifications,
         endpoint_start_feasible_mass=start_mass.feasible_mass,
         endpoint_end_feasible_mass=end_mass.feasible_mass,
+        memory_order=resolved_sb.memory_order,
     )
     return MethodAPlanResult(
         run_config=run_config,
@@ -745,7 +765,7 @@ def run_method_a(
         path_score=path_score,
         sampled_path=sampled_path,
         diagnostics=diagnostics,
-        path_edge_diagnostics=graph.diagnostics_for_path(path),
+        path_edge_diagnostics=path_edge_diagnostics,
         start_mass=start_mass,
         end_mass=end_mass,
         endpoint_resolution=resolution,
