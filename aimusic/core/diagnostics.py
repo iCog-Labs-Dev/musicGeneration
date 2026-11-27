@@ -45,6 +45,8 @@ class SBDiagnostics:
     layer_sizes: List[int] = field(default_factory=list)
     pruned_nodes: int = 0
     effective_entropy: float = 0.0
+    memory_order: int = 1
+    max_histories_per_state: int | None = None
 
     @classmethod
     def from_solution(cls, solution: Any) -> "SBDiagnostics":
@@ -73,7 +75,9 @@ class SBDiagnostics:
             final_max_delta=trace.final_max_delta,
             layer_sizes=list(problem_diags.layer_sizes),
             pruned_nodes=pruned,
-            effective_entropy=entropy
+            effective_entropy=entropy,
+            memory_order=solution.problem.sb_config.memory_order,
+            max_histories_per_state=solution.problem.sb_config.max_histories_per_state,
         )
 
     def to_dict(self) -> Dict[str, Any]:
