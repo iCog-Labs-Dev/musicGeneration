@@ -10,6 +10,9 @@ if TYPE_CHECKING:
 
 
 ExpressiveControls = Tuple[float, ...]
+_TokenSortKey = tuple[int, int, int, int, int, int, int, int]
+_HistorySortKey = tuple[tuple[_TokenSortKey, ...], int]
+StateSortKey = tuple[_TokenSortKey, _HistorySortKey]
 
 
 def _require_int(name: str, value: int, *, minimum: int | None = None) -> None:
@@ -94,6 +97,19 @@ class BeatState:
             "groove_id",
         ):
             _require_int(name, getattr(self, name), minimum=0)
+
+    def _token_sort_key(self) -> _TokenSortKey:
+        return (
+            self.meter_id, self.beat_in_bar, self.boundary_lvl, self.key_id,
+            self.chord_id, self.role_id, self.head_id, self.groove_id,
+        )
+
+    def sort_key(self) -> StateSortKey:
+        """Order graph nodes by musical tokens, then retained history."""
+        return self._token_sort_key(), self._history_sort_key()
+
+    def _history_sort_key(self) -> _HistorySortKey:
+        return (), 0
 
     def token_labels(self, vocabularies: "Vocabularies") -> dict[str, str | None]:
         """Resolve human-readable labels for the state's structural token ids."""
@@ -360,6 +376,73 @@ class Score:
 
 
 @dataclass(frozen=True)
+class AugmentedBeatState(BeatState):
+    """A BeatState with a canonical bounded, inclusive history window.
+
+    Inherited musical tokens are the current state. Equality and hashing also
+    include ``history``, so distinct histories cannot collapse in SB indexing.
+    """
+
+    history: Tuple[BeatState, ...]
+    memory_order: int = 1
+
+    @property
+    def bos_padding(self) -> int:
+        return self.memory_order - len(self.history)
+
+    def _history_sort_key(self) -> _HistorySortKey:
+        return (
+            tuple(state._token_sort_key() for state in self.history),
+            self.memory_order,
+        )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        history = tuple(self.history)
+        if not history or any(type(s) is not BeatState for s in history):
+            raise ValueError("history must be nonempty and contain plain BeatState values")
+        if not isinstance(self.memory_order, int) or isinstance(self.memory_order, bool) or self.memory_order < 1:
+            raise ValueError("memory_order must be a positive integer")
+        if len(history) > self.memory_order:
+            raise ValueError("history exceeds memory_order")
+        if history[-1] != musical_state(self):
+            raise ValueError("history must end in the current musical state")
+        object.__setattr__(self, "history", history)
+
+    def advance(self, state: BeatState, memory_order: int) -> "AugmentedBeatState":
+        if memory_order < 1:
+            raise ValueError("memory_order must be positive")
+        if memory_order != self.memory_order:
+            raise ValueError("advance memory_order must match the node memory_order")
+        return augment_state((*self.history, musical_state(state))[-memory_order:], memory_order=memory_order)
+
+    def to_dict(self, vocabularies: "Vocabularies | None" = None) -> dict[str, object]:
+        result = super().to_dict(vocabularies)
+        result["history"] = [s.to_dict(vocabularies) for s in self.history]
+        result["memory_order"] = self.memory_order
+        result["bos_padding"] = self.bos_padding
+        return result
+
+
+def musical_state(state: BeatState) -> BeatState:
+    """Project an augmented graph node to its plain musical state."""
+    return BeatState(*(getattr(state, field) for field in (
+        "meter_id", "beat_in_bar", "boundary_lvl", "key_id", "chord_id",
+        "role_id", "head_id", "groove_id")))
+
+
+def augment_state(history: Sequence[BeatState], memory_order: int | None = None) -> AugmentedBeatState:
+    items = tuple(musical_state(state) for state in history)
+    if not items:
+        raise ValueError("history must not be empty")
+    current = items[-1]
+    order = len(items) if memory_order is None else memory_order
+    return AugmentedBeatState(**{field: getattr(current, field) for field in (
+        "meter_id", "beat_in_bar", "boundary_lvl", "key_id", "chord_id",
+        "role_id", "head_id", "groove_id")}, history=items, memory_order=order)
+
+
+@dataclass(frozen=True)
 class Layer:
     """Immutable collection of candidate BeatStates at a given beat index."""
 
@@ -372,6 +455,11 @@ class Layer:
         states = tuple(self.states)
         if any(not isinstance(state, BeatState) for state in states):
             raise TypeError("states must contain only BeatState instances.")
+        if states and len({type(s) for s in states}) != 1:
+            raise ValueError("Layer cannot mix plain and augmented BeatState instances")
+        if states and isinstance(states[0], AugmentedBeatState):
+            if len({(s.memory_order, len(s.history)) for s in states}) != 1:
+                raise ValueError("Augmented layer states must share memory order and window length")
         if len(states) != len(set(states)):
             raise ValueError("Layer states must be unique.")
         object.__setattr__(self, "states", states)
