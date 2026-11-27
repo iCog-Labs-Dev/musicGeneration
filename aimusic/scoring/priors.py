@@ -34,6 +34,47 @@ STRUCTURAL_STREAM_NAMES: Tuple[str, ...] = (
 
 MetadataPairs = Tuple[Tuple[str, str], ...]
 
+# --------------------------------------------------------------------------- #
+# REQ-08: prior time, context and memory semantics
+#
+# TIME.   ``PriorQuery.time_index`` (and ``logp_next(..., t, ...)``) is the ABSOLUTE graph
+#         time of the transition's SOURCE layer: the query scores prev_state (layer t) ->
+#         next_state (layer t + 1). Every prior query -- candidate-proposal guidance,
+#         prior-guided ranking, batch edge scoring and windowed rescoring -- uses the
+#         same convention. No query may use a placeholder time.
+#
+# MEMORY. In first-order mode, nodes merge by their musical BeatState and
+#         history_semantics="merged_first_order"; the prior sees the source only.
+#         In fixed-order mode, graph nodes are AugmentedBeatState values with an
+#         inclusive window of at most k musical states. Distinct windows have
+#         distinct graph identities. At sequence start, missing older states are
+#         represented by bos_padding (NOT duplicated source states).
+#         history_semantics="fixed_order_augmented" even while the initial
+#         history window has fewer than k real states. Both proposal guidance
+#         and edge scoring use the same source context.
+#
+# CONTEXT. Structural information beyond the state pair is passed ONLY through the fixed
+#         vocabulary below (``APPROVED_CONTEXT_METADATA_KEYS``) plus
+#         ``PriorContext.section_name``; ``build_prior_context`` is the single producer.
+# --------------------------------------------------------------------------- #
+HISTORY_SEMANTICS = "merged_first_order"
+FIXED_ORDER_HISTORY_SEMANTICS = "fixed_order_augmented"
+
+APPROVED_CONTEXT_METADATA_KEYS: Tuple[str, ...] = (
+    "graph_time",  # == time_index of the query (absolute graph time of the source layer)
+    "horizon_end_time",  # absolute time of the terminal layer
+    "transitions_remaining",  # horizon_end_time - graph_time (this transition included)
+    "section_index",  # 0-based index of the section containing graph_time
+    "section_count",
+    "section_beat_offset",  # graph_time - section start
+    "section_length_beats",
+    "section_progress",  # section_beat_offset / section_length_beats, "%.6f"
+    "section_boundary_level",
+    "history_semantics",  # first-order or fixed-order augmented
+    "memory_order",  # configured inclusive history-window length
+    "history_bos_padding",  # missing leading states at beginning of sequence
+)
+
 
 def _require_int(name: str, value: int, *, minimum: int | None = None) -> None:
     if not isinstance(value, int) or isinstance(value, bool):
@@ -94,6 +135,70 @@ def _coerce_token_streams(streams: Sequence[str]) -> Tuple[str, ...]:
     if len(items) != len(set(items)):
         raise ValueError("token_streams must not contain duplicates.")
     return items
+
+
+@dataclass(frozen=True)
+class SectionSpan:
+    """Section interval in absolute graph time: covers ``start_time <= t < end_time``.
+
+    Duck-compatible with ``aimusic.planning.plans.PlanningSection`` (see
+    ``section_spans_from``); defined here so the scoring layer and the graph builder need
+    no import from the planner.
+    """
+
+    name: str
+    start_time: int
+    end_time: int
+    boundary_level: int = 0
+
+    def __post_init__(self) -> None:
+        _require_non_empty_str("name", self.name)
+        _require_int("start_time", self.start_time, minimum=0)
+        _require_int("end_time", self.end_time, minimum=1)
+        if self.end_time <= self.start_time:
+            raise ValueError("end_time must be > start_time.")
+        _require_int("boundary_level", self.boundary_level, minimum=0)
+
+    @property
+    def length(self) -> int:
+        return self.end_time - self.start_time
+
+
+def section_spans_from(sections: Sequence[object]) -> Tuple[SectionSpan, ...]:
+    """Convert section-like objects (name/start_time/end_time/boundary_level) to spans.
+
+    Spans must be ordered and non-overlapping; gaps are allowed (times in a gap have no
+    section).
+    """
+    spans = tuple(
+        item
+        if isinstance(item, SectionSpan)
+        else SectionSpan(
+            name=item.name,  # type: ignore[attr-defined]
+            start_time=item.start_time,  # type: ignore[attr-defined]
+            end_time=item.end_time,  # type: ignore[attr-defined]
+            boundary_level=getattr(item, "boundary_level", 0),
+        )
+        for item in sections
+    )
+    for previous, current in zip(spans, spans[1:]):
+        if current.start_time < previous.end_time:
+            raise ValueError("sections must be ordered and non-overlapping.")
+    return spans
+
+
+def locate_section(
+    sections: Sequence[object], time_index: int
+) -> Optional[Tuple[int, SectionSpan]]:
+    """Section containing ``time_index``; the terminal time (== last end_time) belongs to
+    the last section; anything else outside every section has none."""
+    spans = section_spans_from(sections)
+    for index, section in enumerate(spans):
+        if section.start_time <= time_index < section.end_time:
+            return index, section
+    if spans and time_index == spans[-1].end_time:
+        return len(spans) - 1, spans[-1]
+    return None
 
 
 @dataclass(frozen=True)
@@ -254,10 +359,22 @@ class PriorContext:
     section_name: Optional[str] = None
     metadata: MetadataPairs = ()
     history_tokens: Optional[StructuralTokenSequence] = None
+    memory_order: Optional[int] = None
+    bos_padding: int = 0
     future_hint_tokens: Optional[StructuralTokenSequence] = None
 
+    def history_window(self) -> Tuple[Optional[BeatState], ...]:
+        """The inclusive k-token history, with None denoting a BOS token."""
+        return (None,) * self.bos_padding + self.history
+
     def __post_init__(self) -> None:
+        _require_int("bos_padding", self.bos_padding, minimum=0)
         history = _coerce_state_tuple("history", self.history)
+        order = self.memory_order if self.memory_order is not None else max(1, len(history) + self.bos_padding)
+        _require_int("memory_order", order, minimum=1)
+        object.__setattr__(self, "memory_order", order)
+        if history and len(history) + self.bos_padding != self.memory_order:
+            raise ValueError("history plus BOS padding must equal memory_order")
         future_hints = _coerce_state_tuple("future_hints", self.future_hints)
         object.__setattr__(self, "history", history)
         object.__setattr__(self, "future_hints", future_hints)
@@ -296,12 +413,83 @@ class PriorContext:
         assert self.future_hint_tokens is not None
         return {
             "history_length": len(self.history),
+            "memory_order": self.memory_order,
+            "bos_padding": self.bos_padding,
             "future_hint_length": len(self.future_hints),
             "section_name": self.section_name,
             "metadata": list(self.metadata),
             "history_tokens": self.history_tokens.to_dict(),
             "future_hint_tokens": self.future_hint_tokens.to_dict(),
         }
+
+
+def build_prior_context(
+    source_state: BeatState,
+    *,
+    time_index: int,
+    end_time: int,
+    future_hints: Sequence[BeatState] = (),
+    sections: Sequence[object] = (),
+    history: Optional[Sequence[BeatState]] = None,
+    memory_order: Optional[int] = None,
+) -> PriorContext:
+    """The single producer of production prior contexts (see the REQ-08 contract above).
+
+    ``time_index`` is the absolute graph time of the transition's source layer and
+    ``end_time`` the absolute time of the terminal layer. Section information is included
+    only when ``sections`` covers ``time_index``.
+    """
+    _require_int("time_index", time_index, minimum=0)
+    _require_int("end_time", end_time, minimum=0)
+    spans = section_spans_from(sections)
+    metadata = [
+        ("graph_time", str(time_index)),
+        ("horizon_end_time", str(end_time)),
+        ("transitions_remaining", str(max(0, end_time - time_index))),
+    ]
+    section_name: Optional[str] = None
+    located = locate_section(spans, time_index)
+    if located is not None:
+        index, section = located
+        offset = time_index - section.start_time
+        section_name = section.name
+        metadata.extend(
+            [
+                ("section_index", str(index)),
+                ("section_count", str(len(spans))),
+                ("section_beat_offset", str(offset)),
+                ("section_length_beats", str(section.length)),
+                ("section_progress", f"{offset / section.length:.6f}"),
+                ("section_boundary_level", str(section.boundary_level)),
+            ]
+        )
+    retained = (source_state,) if history is None else _coerce_state_tuple("history", history)
+    if not retained or retained[-1] != source_state:
+        raise ValueError("prior history must end with source_state")
+    if memory_order is None:
+        memory_order = len(retained) if history is not None else 1
+    _require_int("memory_order", memory_order, minimum=1)
+    if len(retained) > memory_order:
+        raise ValueError("prior history exceeds configured memory_order")
+    if history is None and memory_order != 1:
+        raise ValueError("fixed-order context requires explicit source history")
+    bos_padding = memory_order - len(retained)
+    semantics = (FIXED_ORDER_HISTORY_SEMANTICS if history is not None
+                 else HISTORY_SEMANTICS)
+    metadata.extend((("history_semantics", semantics),
+                     ("memory_order", str(memory_order)),
+                     ("history_bos_padding", str(bos_padding))))
+    unapproved = [key for key, _ in metadata if key not in APPROVED_CONTEXT_METADATA_KEYS]
+    if unapproved:
+        raise ValueError(f"Unapproved prior context metadata keys: {unapproved}")
+    return PriorContext(
+        history=retained,
+        memory_order=memory_order,
+        bos_padding=bos_padding,
+        future_hints=tuple(future_hints),
+        section_name=section_name,
+        metadata=tuple(metadata),
+    )
 
 
 @dataclass(frozen=True)
@@ -319,8 +507,15 @@ class PriorQuery:
         if not isinstance(self.next_state, BeatState):
             raise TypeError("next_state must be a BeatState.")
         _require_int("time_index", self.time_index, minimum=0)
-        if self.context is not None and not isinstance(self.context, PriorContext):
+        if self.context is None:
+            return
+        if not isinstance(self.context, PriorContext):
             raise TypeError("context must be a PriorContext or None.")
+        for name, value in self.context.metadata:
+            if name == "graph_time" and value != str(self.time_index):
+                raise ValueError(
+                    f"context graph_time {value!r} must match query time_index {self.time_index}."
+                )
 
     def tokenize(
         self,
@@ -397,7 +592,12 @@ class TokenizedPriorQuery:
 
 @runtime_checkable
 class Prior(Protocol):
-    """General transition-prior contract consumed by future graph code."""
+    """General transition-prior contract consumed by future graph code.
+
+    ``t`` is the absolute graph time of the SOURCE layer of ``prev_state -> next_state``
+    and ``context`` is built by ``build_prior_context`` (time, section and memory
+    semantics are specified in the REQ-08 block at the top of this module).
+    """
 
     def logp_next(
         self,
@@ -853,3 +1053,18 @@ def calculate_transition_log_weights(
 
 
 calculate_log_weight = calculate_transition_log_weight
+
+
+def require_supported_memory_model(prior: Prior, memory_order: int = 1) -> None:
+    """Reject a prior declaring a longer required history than the graph supplies."""
+    _require_int("memory_order", memory_order, minimum=1)
+    required = getattr(prior, "required_history_order", 1)
+    if not isinstance(required, int) or isinstance(required, bool) or required < 1:
+        raise ValueError("required_history_order must be a positive integer")
+    exact = getattr(getattr(prior, "config", None), "memory_order", None)
+    if exact is not None and exact != memory_order:
+        raise ValueError(f"Neural prior requires exact memory_order={exact}, got {memory_order}")
+    if required > memory_order:
+        raise ValueError(
+            f"Prior requires {required} history states but graph memory_order={memory_order}"
+        )

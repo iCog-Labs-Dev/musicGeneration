@@ -88,6 +88,15 @@ class TestStructuralTokenContracts(unittest.TestCase):
         self.assertEqual(sequence.chord_ids, tuple(item.chord_id for item in states))
         self.assertEqual(sequence.event_at(1).role_id, states[1].role_id)
 
+    def test_query_time_matches_graph_time_when_present(self):
+        source, target = state(beat=0), state(beat=1)
+        query = PriorQuery(source, target, 4, PriorContext(metadata=(("graph_time", "4"),)))
+        self.assertEqual(query.time_index, 4)
+        PriorQuery(source, target, 4, PriorContext(metadata=(("plan", "method_a"),)))
+        for graph_time in ("3", "invalid"):
+            with self.subTest(graph_time=graph_time), self.assertRaisesRegex(ValueError, "graph_time"):
+                PriorQuery(source, target, 4, PriorContext(metadata=(("graph_time", graph_time),)))
+
     def test_prior_context_derives_history_and_future_tokens(self):
         history = (state(beat=0, chord="Cmaj"), state(beat=1, chord="G7"))
         future = (state(beat=0, boundary="phrase", chord="Cmaj"),)
