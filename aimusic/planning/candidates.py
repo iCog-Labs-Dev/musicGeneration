@@ -141,6 +141,23 @@ def _chord_ids_for_root(
     return tuple(ids)
 
 
+def _resolve_query_time(time_index: Optional[int], t: Optional[int]) -> int:
+    """Absolute graph time of a prior query.
+
+    ``time_index`` and ``t`` are two spellings of the same value. At least one must be
+    given; if both are, they must agree. There is no default: a placeholder time of 0 is
+    exactly what proposal guidance used to send. Agreement with the context's
+    ``graph_time`` is enforced by ``PriorQuery``.
+    """
+    if time_index is None and t is None:
+        raise ValueError(
+            "A prior query needs the graph time: pass time_index (or t); there is no default."
+        )
+    if time_index is not None and t is not None and time_index != t:
+        raise ValueError(f"time_index={time_index} and t={t} disagree.")
+    return t if time_index is None else time_index
+
+
 def _top_k_prior_chord_ids(
     prev_state: BeatState,
     next_meter_id: int,
@@ -154,9 +171,13 @@ def _top_k_prior_chord_ids(
     context: Optional[PriorContext],
     vocabularies: Vocabularies,
     top_k: int = 3,
+    time_index: Optional[int] = None,
+    t: Optional[int] = None,
 ) -> Tuple[int, ...]:
     if isinstance(prior, NullPrior):
-        return ()
+        return ()  # no query is made, so no time is needed
+
+    resolved_time = _resolve_query_time(time_index, t)
 
     anchor_head_id = _head_id("root", vocabularies)
     queries = tuple(
@@ -172,7 +193,7 @@ def _top_k_prior_chord_ids(
                 head_id=anchor_head_id,
                 groove_id=groove_id,
             ),
-            time_index=0,
+            time_index=resolved_time,
             context=context,
         )
         for chord in vocabularies.chords
@@ -461,6 +482,9 @@ def propose_chord_ids(
     vocabularies: Vocabularies,
     top_k_prior: int = 3,
     edo: Optional[int] = None,
+    t: Optional[int] = None,
+    *,
+    time_index: Optional[int] = None,
 ) -> Tuple[int, ...]:
     resolved_edo = _edo_size(vocabularies) if edo is None else edo
     validate_vocabulary_compatibility(vocabularies, resolved_edo)
@@ -482,8 +506,19 @@ def propose_chord_ids(
 
     proposals.extend(
         _top_k_prior_chord_ids(
-            prev_state, next_meter_id, next_beat_in_bar, next_boundary_lvl, key_id,
-            next_role_id, groove_id, prior=prior, context=context, vocabularies=vocabularies, top_k=top_k_prior
+            prev_state,
+            next_meter_id,
+            next_beat_in_bar,
+            next_boundary_lvl,
+            key_id,
+            next_role_id,
+            groove_id,
+            prior=prior,
+            context=context,
+            vocabularies=vocabularies,
+            top_k=top_k_prior,
+            time_index=time_index,
+            t=t,
         )
     )
     return tuple(dict.fromkeys(proposals))
@@ -549,6 +584,9 @@ def _candidate_generator(
     key: RNGKey,
     edo: int,
     key_state: Optional[list[RNGKey]] = None,
+    time_index: Optional[int] = None,
+    *,
+    t: Optional[int] = None,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
     
@@ -573,7 +611,7 @@ def _candidate_generator(
                     ):
                         for chord_id in _shuffled(propose_chord_ids(
                             prev_state, key_id, meter_id, beat_in_bar, bound_lvl,
-                            role_id, groove_id, prior, context, vocabs, edo=edo
+                            role_id, groove_id, prior, context, vocabs, edo=edo, time_index=time_index, t=t
                         )):
                             for head_id in _shuffled(propose_head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id, vocabs)):
                                 yield BeatState(
@@ -655,6 +693,7 @@ def get_valid_next_states(
         key,
         resolved_edo,
         key_state,
+        time_index=t,
     )
 
     for candidate in candidate_gen:
