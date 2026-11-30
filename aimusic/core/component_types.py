@@ -88,7 +88,8 @@ class CandidateGenerationResult:
             raise TypeError("source_state must be a BeatState.")
         if not isinstance(self.states, tuple) or any(not isinstance(state, BeatState) for state in self.states):
             raise TypeError("states must be a tuple of BeatState values.")
-        if len(set(self.states)) != len(self.states):
+        accepted_states = set(self.states)
+        if len(accepted_states) != len(self.states):
             raise ValueError("accepted states must be unique.")
         if not isinstance(self.rejections, tuple) or any(not isinstance(item, CandidateRejection) for item in self.rejections):
             raise TypeError("rejections must be a tuple of CandidateRejection values.")
@@ -97,7 +98,7 @@ class CandidateGenerationResult:
             rejection.validate()
             if rejection.source_state != self.source_state or rejection.time_index != self.time_index:
                 raise ValueError("rejection source and time must match the candidate result.")
-            if rejection.candidate_state in self.states or rejection.candidate_state in rejected_states:
+            if rejection.candidate_state in accepted_states or rejection.candidate_state in rejected_states:
                 raise ValueError("accepted and rejected outcomes must be distinct unique states.")
             rejected_states.add(rejection.candidate_state)
         _require_int("proposed_count", self.proposed_count, minimum=0)

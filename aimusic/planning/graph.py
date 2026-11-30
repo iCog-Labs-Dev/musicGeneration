@@ -558,6 +558,7 @@ def _validate_supplied_candidates(
     time_index: int,
     style: StyleConfig,
     vocabularies: Vocabularies,
+    proposal_budget: int,
 ) -> None:
     if not isinstance(result, CandidateGenerationResult):
         raise TypeError("candidate_generator must return a CandidateGenerationResult.")
@@ -566,6 +567,11 @@ def _validate_supplied_candidates(
     result.validate()
     if result.source_state != source or result.time_index != time_index:
         raise ValueError("candidate_generator result must match the requested source and time.")
+    if result.proposed_count > proposal_budget:
+        raise ValueError(
+            f"candidate_generator proposed_count ({result.proposed_count}) "
+            f"exceeds proposal_budget ({proposal_budget})."
+        )
     for candidate in result.states:
         identifiers = (
             (vocabularies.meters, candidate.meter_id),
@@ -642,6 +648,12 @@ def build_sparse_graph(
     resolved_proposal_budget = (
         resolved_sb.proposal_budget if proposal_budget is None else proposal_budget
     )
+    if (
+        isinstance(resolved_proposal_budget, bool)
+        or not isinstance(resolved_proposal_budget, int)
+        or resolved_proposal_budget < 1
+    ):
+        raise ValueError("proposal_budget must be a positive integer.")
     resolved_prior_guided_proposals = (
         resolved_sb.prior_guided_proposals
         if prior_guided_proposals is None
@@ -717,7 +729,7 @@ def build_sparse_graph(
                 if candidate_generator is not None:
                     _validate_supplied_candidates(
                         candidate_result, current_key, source_state, current_time,
-                        resolved_style, resolved_vocabs,
+                        resolved_style, resolved_vocabs, resolved_proposal_budget,
                     )
 
             if not final_step:

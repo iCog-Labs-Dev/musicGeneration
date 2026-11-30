@@ -13,7 +13,7 @@ from aimusic.core.core_types import BeatState, Layer
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies
 from aimusic.planning.graph import build_sparse_graph
-from aimusic.planning.candidates import get_valid_next_states
+from aimusic.planning.candidates import DEFAULT_PROPOSAL_BUDGET, get_valid_next_states
 from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, render_exact_bridge_demo, run_method_a
 from aimusic.scoring.priors import Prior, PriorContext
 from tests.test_graph import state
@@ -83,12 +83,22 @@ class TracedCandidates:
             self.on_call(context)
         if self.fail:
             raise RuntimeError("candidate replacement failed")
+        effective_budget = DEFAULT_PROPOSAL_BUDGET if proposal_budget is None else proposal_budget
+        rejected = CandidateRejection(t, prev_state, prev_state, self.marker)
+        if effective_budget == 1:
+            return CandidateGenerationResult(
+                time_index=t,
+                source_state=prev_state,
+                states=(),
+                rejections=(rejected,),
+                proposed_count=1,
+                unique_count=1,
+            ), key.next_key()
         result, next_key = get_valid_next_states(
             prev_state, t, key, d_max, style_config, vocabularies,
-            prior, context, edo, proposal_budget, prior_guided_proposals,
+            prior, context, edo, effective_budget - 1, prior_guided_proposals,
         )
         # One extra proposal repeats the source instead of advancing a beat.
-        rejected = CandidateRejection(t, prev_state, prev_state, self.marker)
         return replace(
             result, rejections=result.rejections + (rejected,),
             proposed_count=result.proposed_count + 1,
@@ -264,6 +274,36 @@ class TestPlanningInjection(unittest.TestCase):
                         Layer(0, (self.start,)), Layer(2, (self.end,)), 2,
                         key=self.key, d_max=4, candidate_generator=generator,
                     )
+
+    def test_over_budget_candidate_result_is_rejected_before_scoring(self) -> None:
+        preferred = state(beat=1, chord="Gmaj")
+        other = state(beat=1)
+        prior = Mock(spec=Prior)
+        prior.logp_next.side_effect = AssertionError("prior should not be scored for over-budget proposals")
+        with self.assertRaisesRegex(ValueError, "proposal_budget"):
+            build_sparse_graph(
+                Layer(0, (self.start,)), Layer(2, (self.end,)), 2,
+                key=self.key, d_max=4, proposal_budget=1, prior=prior,
+                candidate_generator=ControlledCandidates((other, preferred)),
+            )
+        self.assertEqual(prior.mock_calls, [])
+
+        graph, _ = build_sparse_graph(
+            Layer(0, (self.start,)), Layer(2, (self.end,)), 2,
+            key=self.key, d_max=4, proposal_budget=2,
+            candidate_generator=ControlledCandidates((other, preferred)),
+        )
+        self.assertEqual(graph.diagnostics.layer_diagnostics[0].raw_candidate_count, 2)
+
+        for invalid_budget in (0, -1, True, False):
+            generator = ControlledCandidates((other, preferred))
+            with self.subTest(proposal_budget=invalid_budget), self.assertRaisesRegex(ValueError, "proposal_budget"):
+                build_sparse_graph(
+                    Layer(0, (self.start,)), Layer(2, (self.end,)), 2,
+                    key=self.key, d_max=4, proposal_budget=invalid_budget,
+                    candidate_generator=generator,
+                )
+            self.assertEqual(generator.calls, [])
 
     def test_metric_reaches_retained_raw_and_weighted_scores(self) -> None:
         graph, _ = build_sparse_graph(
