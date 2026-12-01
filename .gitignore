@@ -155,3 +155,6 @@ logs/
 powershell.cmd
 
 
+# OpenCode / agent tooling (per-checkout, not shared)
+.codegraph/
+opencode.jsonc
