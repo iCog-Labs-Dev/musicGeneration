@@ -93,6 +93,7 @@ from aimusic.planning.sections import (
     PlanningSection,
     SectionPlanError,
     SectionTimeline,
+    interpolate_arc,
     key_ids_for_pcs,
 )
 
@@ -1014,11 +1015,16 @@ def _build_endpoint_distribution(
         )
 
     if is_start:
-        sec = resolved_timeline.at_state(0)
-        target_tension = float(resolved_timeline.target_tension(0))
+        sec = resolved_timeline.at_state(time_index)
+        target_tension = float(resolved_timeline.target_tension(time_index))
     else:
-        sec = resolved_timeline.at_state(run_config.total_beats)
-        target_tension = float(resolved_timeline.target_tension(run_config.total_beats))
+        sec = (
+            next((s for s in resolved_timeline.sections if s.end_time == time_index), None)
+            or resolved_timeline.at_state(time_index)
+        )
+        offset = time_index - sec.start_time
+        length = max(1, sec.end_time - sec.start_time)
+        target_tension = float(interpolate_arc(sec.target_tension_arc, offset, length))
 
     has_style_guidance = (
         sec is not None
@@ -1357,6 +1363,7 @@ def run_method_a(
         timeline=timeline,
         edo=run_config.edo,
     )
+    assert isinstance(endpoints, MethodAEndpoints)
     start_choice: Optional[EndpointChoice] = None
     end_choice: Optional[EndpointChoice] = None
     if run_config.endpoint_mode is EndpointMode.SINGLETON:
@@ -1446,7 +1453,6 @@ def run_method_a(
         _logger.info(f"MAP path: {len(path) - 1} beats")
 
     from aimusic.scoring.gttm_features import FEATURE_REGISTRY
-
     trans_diags: list[TransitionDiagnostic] = []
     for t in range(len(path) - 1):
         source = path[t]
@@ -1604,9 +1610,34 @@ def run_section_wise(
         raise TypeError("key must be an RNGKey.")
     tonal_context = build_tonal_context(run_config.edo, run_config.style_config, vocabularies=vocabularies)
     vocabs = tonal_context.vocabularies
-    sections = build_section_plan(run_config)
+    sections = (
+        run_config.sections
+        if run_config.sections is not None
+        else build_section_plan(run_config)
+    )
+    timeline = SectionTimeline(
+        sections=sections,
+        total_beats=run_config.total_beats,
+        edo=run_config.edo,
+        multi_meter=len(run_config.style_config.allowed_meters) > 1,
+    )
+    if run_config.sections is not None:
+        validation_messages = timeline.validate_executable(
+            run_config.style_config,
+            vocabs,
+            snap_to_bars=False,
+        )
+        for message in validation_messages:
+            _logger.warning(message)
     sb_config = _resolved_sb_config(run_config)
-    endpoints = generate_method_a_endpoints(run_config, vocabularies=vocabs)
+    endpoints = generate_method_a_endpoints(
+        run_config,
+        vocabularies=vocabs,
+        sections=sections,
+        timeline=timeline,
+        edo=run_config.edo,
+    )
+    assert isinstance(endpoints, MethodAEndpoints)
     start_choice: Optional[EndpointChoice] = None
     end_choice: Optional[EndpointChoice] = None
     if run_config.endpoint_mode is EndpointMode.SINGLETON:
@@ -1628,10 +1659,13 @@ def run_section_wise(
             # Use cumulative time for metrical phase, even though solves use local time.
             boundary_run = replace(
                 run_config, total_beats=section.end_time, sb_config=None,
+                sections=sections[: index + 1],
                 plan_config=replace(run_config.plan_config,
                                     sectioning_strategy=SectioningStrategy.SINGLE_PASS),
             )
-            distribution = generate_end_endpoint_distribution(boundary_run, vocabularies=vocabs)
+            distribution = generate_end_endpoint_distribution(
+                boundary_run, vocabularies=vocabs, timeline=timeline
+            )
             # Respect the authored boundary level where the meter permits it.
             distribution = replace(distribution, layer=replace(
                 distribution.layer, states=tuple(
@@ -1645,7 +1679,7 @@ def run_section_wise(
                 time_index=section.end_time,
                 beat_in_bar_by_meter={meter_id: section.end_time % vocabs.meters.token_for_id(meter_id).beats_per_bar
                                       for meter_id in _meter_ids(run_config.style_config, vocabs)},
-                is_start=True, run_config=boundary_run, vocabularies=vocabs,
+                is_start=True, run_config=run_config, vocabularies=vocabs, timeline=timeline,
             )
             boundaries.append(_sorted_endpoint_distribution(
                 shared_boundary_distribution(
@@ -1683,6 +1717,12 @@ def run_section_wise(
                 style_config=run_config.style_config, vocabularies=vocabs,
                 prior=prior, weights=run_config.prior_weights, edo=run_config.edo,
                 key=key.derive(stream_id).derive("candidate_proposal"), d_max=local_sb.d_max,
+                timeline=timeline,
+                time_offset=section.start_time,
+                section_guided_proposals=(
+                    run_config.plan_config.section_guided_proposals
+                    or local_sb.section_guided_proposals
+                ),
                 section_context=context,
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
@@ -1822,6 +1862,98 @@ def run_section_wise(
     layer_sizes = results[0].graph.diagnostics.layer_sizes + tuple(
         size for result in results[1:] for size in result.graph.diagnostics.layer_sizes[1:]
     )
+    from aimusic.scoring.gttm_features import FEATURE_REGISTRY
+    trans_diags: list[TransitionDiagnostic] = []
+    for result in results:
+        for t in range(len(result.path) - 1):
+            source = result.path[t]
+            target = result.path[t + 1]
+
+            edge = None
+            if t < len(result.graph.edges_by_time):
+                for e in result.graph.edges_by_time[t]:
+                    if e.source == source and e.target == target:
+                        edge = e
+                        break
+            if edge is None:
+                raise ValueError(
+                    f"No matching edge in graph at local time {t} for path transition {source} -> {target}"
+                )
+
+            edge_diag = None
+            if result.graph.edge_diagnostics_by_time and t < len(result.graph.edge_diagnostics_by_time):
+                for item in result.graph.edge_diagnostics_by_time[t]:
+                    if item.source == source and item.target == target:
+                        edge_diag = item
+                        break
+            if edge_diag is None:
+                raise ValueError(
+                    f"No matching edge score breakdown in graph at local time {t} for path transition {source} -> {target}"
+                )
+
+            global_t = t + result.section.start_time
+            global_arrival_time = global_t + 1
+            sec = timeline.at_state(global_arrival_time)
+            sec_idx = timeline.section_index(global_arrival_time)
+            is_start = timeline.is_section_start(global_arrival_time)
+
+            family_breakdown: dict[str, float] = {
+                "meter": 0.0,
+                "grouping": 0.0,
+                "harmonic": 0.0,
+                "prolongational_role": 0.0,
+                "melodic_head": 0.0,
+                "groove": 0.0,
+            }
+            for fname, val in edge_diag.raw_feature_contributions.items():
+                if fname in FEATURE_REGISTRY:
+                    family_breakdown[FEATURE_REGISTRY[fname].family] += float(val)
+
+            target_tension_val = (
+                float(edge_diag.target_tension)
+                if edge_diag.target_tension is not None
+                else float(timeline.target_tension(global_arrival_time))
+            )
+            realized_tension_val = (
+                float(edge_diag.realized_tension)
+                if edge_diag.realized_tension is not None
+                else 0.0
+            )
+
+            diag = TransitionDiagnostic(
+                time_index=global_t,
+                arrival_time=global_arrival_time,
+                section_name=sec.name,
+                section_index=sec_idx,
+                is_section_start=is_start,
+                source_state=edge.source,
+                target_state=edge.target,
+                data_logp=float(edge_diag.data_logp),
+                data_contribution=float(edge_diag.data_contribution),
+                gttm_raw_features=dict(edge_diag.raw_feature_contributions),
+                gttm_weighted_features=dict(edge_diag.weighted_feature_contributions),
+                gttm_family_breakdown=family_breakdown,
+                gttm_contribution=float(edge_diag.gttm_contribution),
+                target_tension=target_tension_val,
+                realized_tension=realized_tension_val,
+                tension_deviation=float(edge_diag.tension_deviation),
+                target_tension_energy=float(edge_diag.target_tension_energy),
+                target_tension_contribution=float(edge_diag.target_tension_contribution),
+                section_style_components=dict(edge_diag.section_style_components),
+                section_style_energy=float(edge_diag.section_style_energy),
+                section_style_contribution=float(edge_diag.section_style_contribution),
+                stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+                final_log_weight=float(edge.log_weight),
+                right_context_states=tuple(edge_diag.right_contexts),
+            )
+            try:
+                diag.verify_decomposition(tol=1e-9)
+            except Exception as exc:
+                raise ValueError(
+                    f"Transition decomposition verification failed at global time {global_t} (arrival {global_arrival_time}): {exc}"
+                ) from exc
+            trans_diags.append(diag)
+
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in sections),
         target_tension_arcs=tuple(section.target_tension_arc for section in sections),
@@ -1840,6 +1972,8 @@ def run_section_wise(
         bridge_iterations=sum(result.sb_solution.trace.iterations for result in results),
         bridge_converged=all(result.sb_solution.trace.converged for result in results),
         rng_stream_ids=("endpoint_choice",) + tuple(result.rng_stream_id for result in results),
+        transition_diagnostics=tuple(trans_diags),
+        timeline=timeline,
         endpoint_mode=run_config.endpoint_mode.value,
         endpoint_request_modified=any(
             result.endpoint_resolution.request_modified for result in results

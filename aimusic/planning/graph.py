@@ -380,7 +380,7 @@ def _build_prior_context(
     elif section_context is not None:
         section_name = section_context.section_name
 
-    metadata = (("graph_time", str(time_index)),)
+    metadata: tuple[tuple[str, str], ...] = (("graph_time", str(time_index)),)
     if section_context is not None:
         metadata = metadata + section_context.metadata
 
@@ -450,6 +450,7 @@ def _rescore_retained_edges_with_windows(
     sections: Optional[Union[SectionTimeline, Sequence[PlanningSection]]] = None,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    time_offset: int = 0,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -503,7 +504,7 @@ def _rescore_retained_edges_with_windows(
             group_sizes.append(len(windows))
 
             sec_view = (
-                resolved_timeline.edge_view(edge.time_index)
+                resolved_timeline.edge_view(edge.time_index + time_offset)
                 if resolved_timeline is not None
                 else None
             )
@@ -671,6 +672,7 @@ def build_sparse_graph(
     timeline: Optional[SectionTimeline] = None,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    time_offset: int = 0,
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
 
@@ -721,7 +723,7 @@ def build_sparse_graph(
         if isinstance(sections, SectionTimeline):
             resolved_timeline = sections
         else:
-            resolved_timeline = SectionTimeline(tuple(sections), total_beats=total_beats)
+            resolved_timeline = SectionTimeline(tuple(sections), total_beats=total_beats + time_offset)
 
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
@@ -744,7 +746,7 @@ def build_sparse_graph(
         steps_remaining = end_layer.time_index - next_time
 
         edge_sec_view: Optional[EdgeSectionView] = (
-            resolved_timeline.edge_view(current_time) if resolved_timeline is not None else None
+            resolved_timeline.edge_view(current_time + time_offset) if resolved_timeline is not None else None
         )
         current_section = edge_sec_view.section if edge_sec_view is not None else None
         current_target_tension = edge_sec_view.target_tension if edge_sec_view is not None else None
@@ -834,16 +836,6 @@ def build_sparse_graph(
             # a source with zero surviving candidates should never trigger a
             # wasteful zero-item call into the (possibly expensive) prior.
             pass1_weights = weights
-            if not resolved_section_guided_proposals and weights is not None:
-                pass1_weights = replace(
-                    weights,
-                    style_weights=replace(
-                        weights.style_weights,
-                        groove_family=0.0,
-                        role=0.0,
-                        key_region=0.0,
-                    ),
-                )
 
             log_weights: Tuple[float, ...] = (
                 calculate_transition_log_weights(
@@ -888,7 +880,8 @@ def build_sparse_graph(
             ):
                 target_bnd = edge_sec_view.section.boundary_level
                 matching = [e for e in source_edges if e.target.boundary_lvl == target_bnd]
-                trimmed_edges = (matching if matching else source_edges)[: resolved_sb.d_max]
+                non_matching = [e for e in source_edges if e.target.boundary_lvl != target_bnd]
+                trimmed_edges = (matching + non_matching)[: resolved_sb.d_max]
             else:
                 trimmed_edges = source_edges[: resolved_sb.d_max]
             kept_edges.extend(trimmed_edges)
@@ -930,11 +923,13 @@ def build_sparse_graph(
                 ):
                     target_bnd = edge_sec_view.section.boundary_level
                     matching_cands = [s for s in ranked_candidates if s.boundary_lvl == target_bnd]
-                    kept_states = tuple((matching_cands if matching_cands else ranked_candidates)[: resolved_sb.k_max])
+                    non_matching_cands = [s for s in ranked_candidates if s.boundary_lvl != target_bnd]
+                    ordered_candidates = matching_cands + non_matching_cands
                 else:
-                    kept_states = tuple(ranked_candidates[: resolved_sb.k_max])
+                    ordered_candidates = ranked_candidates
+                kept_states = tuple(ordered_candidates[: resolved_sb.k_max])
                 kept_state_set = set(kept_states)
-                for state in ranked_candidates[resolved_sb.k_max :]:
+                for state in ordered_candidates[resolved_sb.k_max :]:
                     pruned_states.append(
                         PrunedState(
                             time_index=next_time,
@@ -978,6 +973,7 @@ def build_sparse_graph(
         timeline=resolved_timeline,
         section_context=section_context,
         stitch_policy=stitch_policy,
+        time_offset=time_offset,
     )
     return SparseGraph(
         layers=tuple(layers),
