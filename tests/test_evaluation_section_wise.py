@@ -625,8 +625,28 @@ class TestComparisonAndReport(unittest.TestCase):
         results[3] = _fake(_spec(seed=1), wall=0.0, mae=0.0, ok=False)  # section_wise seed 1 fails
         (entry,) = aggregate(results)["sectioning_comparison"].values()
         self.assertEqual(entry["status_pairs"], {"both_ok": 2, "only_single_pass_ok": 1,
-                                                 "only_section_wise_ok": 0, "both_failed": 0})
+                                                 "only_section_wise_ok": 0, "both_failed": 0, "incomplete": 0})
         self.assertEqual(entry["metrics"]["runtime.wall_s"]["seeds"], [0, 2])  # the failed seed is not imputed
+
+    def test_partial_matrix_unrun_seed_is_incomplete_not_failed(self) -> None:
+        # single_pass seed 1 has a recorded failure; section_wise seed 1 was never run.
+        results = self._results(seeds=2)
+        results[2] = _fake(_spec(sectioning="single_pass", seed=1), wall=0.0, mae=0.0, ok=False)
+        results.pop(3)
+        (entry,) = aggregate(results)["sectioning_comparison"].values()
+        self.assertEqual(entry["status_pairs"], {"both_ok": 1, "only_single_pass_ok": 0,
+                                                 "only_section_wise_ok": 0, "both_failed": 0, "incomplete": 1})
+        self.assertEqual(entry["incomplete_seeds"], [1])
+        self.assertEqual(entry["n_pairs"], 1)
+
+    def test_both_failed_needs_a_recorded_failure_in_both_modes(self) -> None:
+        results = self._results(seeds=2)
+        results[2] = _fake(_spec(sectioning="single_pass", seed=1), wall=0.0, mae=0.0, ok=False)
+        results[3] = _fake(_spec(seed=1), wall=0.0, mae=0.0, ok=False)
+        (entry,) = aggregate(results)["sectioning_comparison"].values()
+        self.assertEqual(entry["status_pairs"]["both_failed"], 1)
+        self.assertEqual(entry["status_pairs"]["incomplete"], 0)
+        self.assertEqual(entry["incomplete_seeds"], [])
 
     def _report(self, results: List[Dict[str, Any]]) -> str:
         manifest = {"config_name": "t", "config_version": "1", "config_hash": "0" * 64, "created_with": {}}

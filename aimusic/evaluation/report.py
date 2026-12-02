@@ -323,10 +323,10 @@ def _section_wise_section(
             continue
         p = entry["status_pairs"]
         rows.append([_label(sw).replace(" / section_wise", ""), f"{sp['n_ok']}/{sp['n_runs']}", f"{sw['n_ok']}/{sw['n_runs']}",
-                     str(p["both_ok"]), str(p["only_single_pass_ok"]), str(p["only_section_wise_ok"]), str(p["both_failed"])])
+                     str(p["both_ok"]), str(p["only_single_pass_ok"]), str(p["only_section_wise_ok"]), str(p["both_failed"]), str(p.get("incomplete", 0))])
     if rows:
         lines += _table(["matched cell", "single_pass ok", "section_wise ok", "both ok", "only single_pass ok",
-                         "only section_wise ok", "both failed"], rows)
+                         "only section_wise ok", "both failed", "incomplete (unrun)"], rows)
 
     # --- runtime / memory -----------------------------------------------------------------------------
     lines += ["### Runtime and memory", ""]

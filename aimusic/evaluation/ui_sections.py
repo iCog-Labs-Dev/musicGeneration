@@ -320,14 +320,14 @@ def render_comparison_markdown(dataset: EvaluationDataset) -> str:
         return f"_{NO_SECTION_WISE_RUNS}_"
     if not entries:
         return "_No `single_pass` cell matches a `section_wise` cell, so there is no monolithic comparison._"
-    rows = ["| matched cell | seeds paired | single_pass ok | section_wise ok | only sp ok | only sw ok | comparison |", "|---|---|---|---|---|---|---|"]
+    rows = ["| matched cell | seeds paired | single_pass ok | section_wise ok | only sp ok | only sw ok | incomplete | comparison |", "|---|---|---|---|---|---|---|---|"]
     for e in entries:
         sw = dataset.cells[e["section_wise_cell"]]
         sp = dataset.cells[e["single_pass_cell"]]
         p = e["status_pairs"]
         kind = "paired CI" if e["ci_level"] == "paired_ci" else "descriptive"
         rows.append(f"| {_cell_name(sw)} | {e['n_pairs']} | {sp['n_ok']}/{sp['n_runs']} | {sw['n_ok']}/{sw['n_runs']} | "
-                    f"{p['only_single_pass_ok']} | {p['only_section_wise_ok']} | {kind} |")
+                    f"{p['only_single_pass_ok']} | {p['only_section_wise_ok']} | {p.get('incomplete', 0)} | {kind} |")
     return "\n".join(rows) + (
         "\n\nSection-wise succeeding is not evidence that it is better: compare the runtime, memory, tension, "
         "path and join figures above; they trade off."

@@ -1,4 +1,4 @@
-# ADR-007: Evaluation suite is a separate layer downstream of generation
+# ADR-008: Evaluation suite is a separate layer downstream of generation
 
 ## Status
 Accepted

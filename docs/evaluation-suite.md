@@ -15,7 +15,9 @@ python -m aimusic.evaluation run \
     --workers 2
 ```
 
-* Re-running the same command **resumes**: finished runs are skipped, nothing is overwritten.
+* Re-running the same command **resumes**: finished runs are skipped, nothing is overwritten. Resume requires the
+  same config *and* the same source fingerprint (`source_sha256`, a hash of `aimusic/**/*.py`); a directory or stored
+  run from another source revision is refused, never mixed, and the manifest keeps its original provenance.
 * An output directory created from a different config is **refused**.
 * Subsets: `--conditions`, `--horizons`, `--edos`, `--seeds`; `--retry-failed` re-runs failures;
   `--dry-run` / `list` print the run ids without running.
@@ -50,7 +52,7 @@ endpoints (verified by `tests/test_evaluation.py`).
 | `full` | GTTM on, placeholder structured prior, SB bridge | — |
 | `no_gttm` | `lambda_gttm = 0`; legality constraints unchanged | GTTM energies |
 | `no_prior` | `NullPrior` | prior |
-| `no_sb` | same graph; uniform random walk over end-reachable edges instead of the SB solution | SB reweighting |
+| `no_sb` | same graph (built by the shared graph stage, before any restriction); uniform random walk over end-reachable edges. The bridge solver is never run, so it adds no solver time or memory and cannot fail because of it (`metrics.sb.solver_run` is false) | SB reweighting |
 | `trained_prior` | reserved; reports `prior_unavailable` unless a bundle loads | trained prior (MUS-27) |
 
 Prior states are never conflated: `prior.status` is one of `off_intentional`,
@@ -235,7 +237,8 @@ extraction and join validation are `runtime.section_wise_overhead_s`. Peak memor
 
 **Comparison.** `aggregate.json` gains `sectioning_comparison`: per matched cell pair, paired differences
 `section_wise - single_pass` over seeds where both runs succeeded, plus `status_pairs` (both ok / only one ok / both
-failed). `ci_level` is `paired_ci` only with at least 5 matched seeds; otherwise `descriptive`, and the report shows mean
+failed / incomplete). A seed with no recorded result in one mode is unrun, not failed: it counts as `incomplete` (listed in
+`incomplete_seeds`), and `both_failed` needs a recorded failure in both modes. `ci_level` is `paired_ci` only with at least 5 matched seeds; otherwise `descriptive`, and the report shows mean
 and range, not an interval. The report gains `## Section-wise SB evaluation`; the dashboard gains the sectioning mode in
 the config panel, a *Section-wise* tab (comparison chart, per-section runtime, per-section status and success levels,
 stitching continuity, join detail) and a section selector in *Run details*. Single-pass runs show

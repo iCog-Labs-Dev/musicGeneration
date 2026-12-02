@@ -34,7 +34,6 @@ from aimusic.core.component_types import RenderRequest, RenderResult
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
-from aimusic.decode import decode_path_to_score
 from aimusic.evaluation.ui import build_evaluation_page
 from aimusic.planning.plans import MethodARunConfig, run_method_a
 from aimusic.planning.protocols import CandidateGenerator
