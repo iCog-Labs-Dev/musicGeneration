@@ -952,8 +952,8 @@ class NeuralPriorSession:
             )
             logp, fb = scorer.score(query, fallback_scorer=prior)
             return logp, fb
-        
-        
+
+
         elif mode is PriorFactorization.WHOLE_STATE:
             return _score_whole_state(
                 prior.model, query,

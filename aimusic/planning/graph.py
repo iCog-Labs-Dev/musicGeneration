@@ -79,7 +79,7 @@ def _cached_endpoint_distance(
     edo: int,
 ) -> float:
     """Pure-value wrapper around the endpoint distance calculation."""
-    
+
     harmonic = basic_space_distance(
         src_chord_root, src_chord_quality,
         tgt_chord_root, tgt_chord_quality,
@@ -103,7 +103,7 @@ def _fast_endpoint_distance(
     edo: int,
 ) -> float:
     """Cached minimum distance from *state* to any state in *end_layer*."""
-    
+
     if len(end_layer) == 0:
         return 0.0
 
@@ -637,7 +637,7 @@ def build_sparse_graph(
 
             raw_candidate_count += candidate_result.proposed_count
             rejected.extend(candidate_result.rejections)
-            
+
             source_context = _build_prior_context(source_state, end_layer, current_time)
             is_first_step = (current_time == start_layer.time_index)
             stitch_bonus = (

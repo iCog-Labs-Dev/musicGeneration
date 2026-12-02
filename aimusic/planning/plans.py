@@ -1051,7 +1051,7 @@ def generate_method_b_endpoints(
 
     start_choice, _ = _choose_endpoint_state(pi0, key=start_key, sample=sample_endpoints)
     mid_choice, _ = _choose_endpoint_state(piMid, key=mid_key, sample=sample_endpoints)
-   
+
     piT = EndpointDistribution(
         layer=Layer(time_index=run_config.total_beats, states=pi0.layer.states),
         probabilities=pi0.probabilities,
@@ -1518,7 +1518,7 @@ def run_method_a_sectioned(
     section_results: list[SectionResult] = []
     for idx, section in enumerate(sections):
         graph_rng_key, bridge_key = section_keys[idx]
-        # Build a soft stitch anchor from the previous section's terminal path state 
+        # Build a soft stitch anchor from the previous section's terminal path state
         if idx == 0 or not section_results:
             anchor: Optional[StitchAnchor] = None
         else:
@@ -1583,7 +1583,7 @@ def run_method_a_sectioned(
         path=path,
         diagnostics=diagnostics,
     )
-    
+
 # ---------------------------------------------------------------------------
 # EPIC 10 — 6 & 7: Evaluation harness + section-level diagnostics
 
