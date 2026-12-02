@@ -299,7 +299,9 @@ def sectioning_comparison(
 
     Only cells that agree on everything except the sectioning mode are paired.  The difference is
     ``section_wise - single_pass`` over seeds where *both* runs succeeded; seeds where only one mode
-    succeeded are counted in ``status_pairs`` instead of being dropped silently.  ``ci_level`` is
+    succeeded are counted in ``status_pairs`` instead of being dropped silently.  A seed with no
+    recorded result in one mode is *unrun*, not failed: it is counted as ``incomplete`` (and listed in
+    ``incomplete_seeds``), and ``both_failed`` requires a recorded failure in both modes.  ``ci_level`` is
     ``paired_ci`` only with at least ``MIN_PAIRS_FOR_CI`` paired seeds, otherwise ``descriptive``.
     """
     groups: Dict[Tuple[Any, ...], Dict[str, str]] = {}
@@ -316,10 +318,23 @@ def sectioning_comparison(
             for mode, key in (("single_pass", sp_key), ("section_wise", sw_key))
         }
         seeds = sorted(set(status["single_pass"]) | set(status["section_wise"]))
-        pairs = {"both_ok": 0, "only_single_pass_ok": 0, "only_section_wise_ok": 0, "both_failed": 0}
+        pairs = {
+            "both_ok": 0,
+            "only_single_pass_ok": 0,
+            "only_section_wise_ok": 0,
+            "both_failed": 0,
+            "incomplete": 0,
+        }
+        incomplete_seeds: List[int] = []
         for seed in seeds:
-            sp_ok = status["single_pass"].get(seed) == "ok"
-            sw_ok = status["section_wise"].get(seed) == "ok"
+            sp_status = status["single_pass"].get(seed)
+            sw_status = status["section_wise"].get(seed)
+            if sp_status is None or sw_status is None:
+                # A mode has no recorded result for this seed (unrun, not failed).
+                pairs["incomplete"] += 1
+                incomplete_seeds.append(seed)
+                continue
+            sp_ok, sw_ok = sp_status == "ok", sw_status == "ok"
             pairs["both_ok" if sp_ok and sw_ok else "only_single_pass_ok" if sp_ok
                   else "only_section_wise_ok" if sw_ok else "both_failed"] += 1
         metrics = {}
@@ -337,6 +352,7 @@ def sectioning_comparison(
             "seeds": seeds,
             "status_by_seed": {m: {str(s): v for s, v in d.items()} for m, d in status.items()},
             "status_pairs": pairs,
+            "incomplete_seeds": incomplete_seeds,
             "n_pairs": n_pairs,
             "ci_level": "paired_ci" if n_pairs >= MIN_PAIRS_FOR_CI else "descriptive",
             "min_pairs_for_ci": MIN_PAIRS_FOR_CI,

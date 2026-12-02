@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any, Dict
 
@@ -329,6 +330,35 @@ class TestEvaluateRun(unittest.TestCase):
         self.assertGreater(res["runtime"]["peak_rss_mb"], 0.0)
         self.assertEqual(res["prior"]["status"], "off_intentional")
 
+    def test_no_sb_baseline_never_calls_the_bridge_solver(self) -> None:
+        import aimusic.planning.endpoint_feasibility as feas
+        import aimusic.planning.plans as plans
+
+        # Patch both lookup sites of the solver; wraps= keeps the real behaviour for the control run.
+        with mock.patch.object(feas, "solve_sb", wraps=feas.solve_sb) as solve_sb, \
+                mock.patch.object(plans, "solve_endpoint_bridge", wraps=plans.solve_endpoint_bridge) as bridge:
+            res = evaluate_run(_spec(condition="no_sb", bridge_mode="uniform"))
+            self.assertEqual(res["status"], "ok", res.get("failure"))
+            self.assertEqual(solve_sb.call_count, 0)
+            self.assertEqual(bridge.call_count, 0)
+            self.assertEqual(res["metrics"]["sb"], {"used_for_path": False, "solver_run": False})
+            self.assertTrue(res["metrics"]["path"]["reaches_end"])
+            # Control: the SB condition does go through the solver (so the spy really observes it).
+            ctrl = evaluate_run(_spec(condition="sb", bridge_mode="sb"))
+            self.assertEqual(ctrl["status"], "ok", ctrl.get("failure"))
+            self.assertEqual(bridge.call_count, 1)
+            self.assertEqual(solve_sb.call_count, 1)
+            self.assertTrue(ctrl["metrics"]["sb"]["solver_run"])
+
+    def test_no_sb_baseline_survives_a_failing_solver(self) -> None:
+        import aimusic.planning.endpoint_feasibility as feas
+
+        with mock.patch.object(feas, "solve_sb", side_effect=RuntimeError("probe: SB solver failed")):
+            baseline = evaluate_run(_spec(condition="no_sb", bridge_mode="uniform"))
+            full = evaluate_run(_spec(condition="sb", bridge_mode="sb"))
+        self.assertEqual(baseline["status"], "ok", baseline.get("failure"))
+        self.assertEqual(full["status"], "failed")  # the patch is effective for the SB condition
+
     def test_unavailable_prior_is_a_structured_failure_not_a_substitution(self) -> None:
         res = evaluate_run(_spec(condition="trained", prior_mode="trained_neural"))
         self.assertEqual(res["status"], "failed")
@@ -375,6 +405,45 @@ class TestMatrixRunner(unittest.TestCase):
             self.assertTrue((out / "report.md").read_text().startswith("# MUS-28 benchmark report"))
             self.assertEqual(len((out / "results.jsonl").read_text().strip().splitlines()), 2)
             self.assertEqual(len(load_results(out)), 2)
+
+    def test_resume_refuses_a_different_source_revision(self) -> None:
+        cfg = parse_config(_raw_config(seeds=[0, 1]))
+        specs = expand_matrix(cfg)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bench"
+            run_matrix(cfg, specs, specs[:1], out, progress=lambda _m: None)  # seed 0 on revision A
+            manifest_before = (out / "manifest.json").read_text()
+            first = json.loads(manifest_before)["source_sha256"]
+            runs_before = sorted(p.name for p in (out / "runs").glob("*.json"))
+
+            # Same config, new source revision B: resuming over both seeds must be refused.
+            with mock.patch("aimusic.evaluation.matrix.source_fingerprint", return_value="b" * 64):
+                with self.assertRaisesRegex(FileExistsError, "different source revision"):
+                    run_matrix(cfg, specs, specs, out, progress=lambda _m: None)
+            # Nothing was run or rewritten: seed 1 absent, provenance still revision A.
+            self.assertEqual(runs_before, sorted(p.name for p in (out / "runs").glob("*.json")))
+            self.assertEqual(manifest_before, (out / "manifest.json").read_text())
+
+            # Resuming on the original revision still works and keeps the original provenance.
+            created = json.loads(manifest_before)["created_with"]
+            results = run_matrix(cfg, specs, specs, out, progress=lambda _m: None)
+            self.assertEqual(len(results), 2)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(manifest["source_sha256"], first)
+            self.assertEqual(manifest["created_with"], created)
+
+    def test_resume_refuses_a_stored_run_from_another_revision(self) -> None:
+        cfg = parse_config(_raw_config(seeds=[0]))
+        specs = expand_matrix(cfg)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bench"
+            run_matrix(cfg, specs, specs, out, progress=lambda _m: None)
+            run_file = out / "runs" / f"{specs[0].run_id}.json"
+            stored = json.loads(run_file.read_text())
+            stored["reproducibility"]["source_sha256"] = "c" * 64  # run produced by other code
+            run_file.write_text(json.dumps(stored))
+            with self.assertRaisesRegex(FileExistsError, "Refusing to mix revisions"):
+                run_matrix(cfg, specs, specs, out, progress=lambda _m: None)
 
     def test_relative_output_directory_works(self) -> None:
         cfg = parse_config(_raw_config(seeds=[0]))

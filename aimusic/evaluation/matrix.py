@@ -10,7 +10,8 @@ Layout of an output directory::
 
 A failed, timed-out or crashed run is stored as a normal result.  Re-running the
 same command resumes: finished runs are skipped.  A directory created from a
-different config is refused rather than overwritten.
+different config, or from a different source revision (``source_sha256``), is refused rather
+than overwritten: results from two code states are never mixed in one benchmark.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from aimusic.evaluation.config import BenchmarkConfig
-from aimusic.evaluation.runner import reproducibility_info
+from aimusic.evaluation.runner import reproducibility_info, source_fingerprint
 from aimusic.evaluation.schema import (
     AGGREGATE_SCHEMA_VERSION,
     MANIFEST_SCHEMA_VERSION,
@@ -64,23 +65,54 @@ def prepare_output_dir(
     """Create/validate the output dir and write the manifest; refuse a foreign config."""
     manifest_path = out_dir / "manifest.json"
     existing = _load_json(manifest_path)
+    fingerprint = source_fingerprint()
     if existing is not None and existing.get("config_hash") != config.config_hash:
         raise FileExistsError(
             f"{out_dir} already holds results for a different config "
             f"({existing.get('config_name')!r}, hash {str(existing.get('config_hash'))[:12]}). "
             "Choose another --out directory."
         )
+    if existing is not None:
+        original = existing.get("source_sha256") or (existing.get("created_with") or {}).get("source_sha256")
+        if original != fingerprint:
+            raise FileExistsError(
+                f"{out_dir} was created from a different source revision "
+                f"(source fingerprint {str(original)[:12]}, current {fingerprint[:12]}). "
+                "Resuming would mix results from two code states. Choose another --out directory "
+                "or check out the original revision."
+            )
+        # Resuming from the same source: keep the original provenance record.
+        created_with = existing.get("created_with") or reproducibility_info()
+    else:
+        created_with = reproducibility_info()
     manifest = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "config_name": config.name,
         "config_version": config.config_version,
         "config_hash": config.config_hash,
+        "source_sha256": fingerprint,
         "config": dict(config.raw),
-        "created_with": reproducibility_info(),
+        "created_with": created_with,
         "expected_runs": [{"run_id": s.run_id, "spec": s.to_dict()} for s in specs],
     }
     _atomic_write_json(manifest_path, manifest)
     return manifest
+
+
+def _require_matching_run_sources(out_dir: Path, specs: Sequence[RunSpec]) -> None:
+    """Refuse to reuse any stored run that was produced by a different source revision."""
+    fingerprint = source_fingerprint()
+    for spec in specs:
+        stored = _load_json(_run_path(out_dir, spec))
+        if stored is None:
+            continue
+        found = (stored.get("reproducibility") or {}).get("source_sha256")
+        if found != fingerprint:
+            raise FileExistsError(
+                f"Stored run {spec.run_id} comes from source fingerprint {str(found)[:12]}, but the "
+                f"current source is {fingerprint[:12]}. Refusing to mix revisions; choose another "
+                "--out directory or check out the original revision."
+            )
 
 
 def execute_run(spec: RunSpec, out_dir: Path, timeout_s: float) -> Dict[str, Any]:
@@ -149,6 +181,7 @@ def run_matrix(
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     prepare_output_dir(config, all_specs, out_dir)
+    _require_matching_run_sources(out_dir, all_specs)
 
     pending: List[RunSpec] = []
     for spec in selected:

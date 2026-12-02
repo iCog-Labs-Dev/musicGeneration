@@ -11,6 +11,7 @@ structured ``failure`` record so one bad cell never aborts the matrix.
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import dataclass
 import hashlib
 import logging
 import math
@@ -22,6 +23,7 @@ import time
 import traceback
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from aimusic.evaluation import endpoint_metrics as ep
@@ -47,6 +49,17 @@ def _peak_rss_mb() -> float:
     return peak / 1e6 if sys.platform == "darwin" else peak / 1e3
 
 
+def source_fingerprint() -> str:
+    """Hash of the code that can affect results, so results from an uncommitted tree are
+    still attributable to an exact source state."""
+    root = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    for src in sorted((root / "aimusic").rglob("*.py")):
+        digest.update(str(src.relative_to(root)).encode())
+        digest.update(src.read_bytes())
+    return digest.hexdigest()
+
+
 def _git_info() -> Dict[str, Any]:
     root = Path(__file__).resolve().parents[2]
 
@@ -60,14 +73,8 @@ def _git_info() -> Dict[str, Any]:
         return out.stdout.strip() if out.returncode == 0 else None
 
     status = run("status", "--porcelain")
-    # Hash of the code that can affect results, so results from an uncommitted tree are
-    # still attributable to an exact source state.
-    digest = hashlib.sha256()
-    for src in sorted((root / "aimusic").rglob("*.py")):
-        digest.update(str(src.relative_to(root)).encode())
-        digest.update(src.read_bytes())
     return {
-        "source_sha256": digest.hexdigest(),
+        "source_sha256": source_fingerprint(),
         "git_commit": run("rev-parse", "HEAD"),
         "git_branch": run("rev-parse", "--abbrev-ref", "HEAD"),
         "git_dirty": None if status is None else bool(status),
@@ -170,10 +177,14 @@ def graph_metrics(graph: Any) -> Dict[str, Any]:
 
 
 def sb_metrics(solution: Any, *, used: bool) -> Dict[str, Any]:
+    """SB solver diagnostics; ``solution is None`` means the solver was never run (no_sb baseline)."""
     from aimusic.core.diagnostics import SBDiagnostics
 
+    if solution is None:
+        return {"used_for_path": False, "solver_run": False}
     diag = SBDiagnostics.from_solution(solution)
     return {
+        "solver_run": True,
         "used_for_path": used,
         "iterations": diag.iterations_run,
         "converged": diag.converged,
@@ -397,6 +408,23 @@ def _section_wise_failure(
     return classified
 
 
+@dataclass(frozen=True)
+class _BaselinePlan:
+    """Plan view of the ``no_sb`` baseline: the shared graph stage only, with no bridge solve.
+
+    Exposes just what the metric helpers read; ``sb_solution`` is ``None`` because the solver
+    is never run for this condition.
+    """
+
+    graph: Any
+    vocabularies: Any
+    endpoints: Any
+    diagnostics: Any
+    sb_solution: Any = None
+    start_mass: Any = None
+    end_mass: Any = None
+
+
 def evaluate_run(spec: RunSpec, *, trace_python_memory: bool = False) -> Dict[str, Any]:
     """Evaluate one run.  Never raises for run-level problems; returns a result dict."""
     logging.disable(logging.CRITICAL)  # generation logs are per-edge noise at benchmark scale
@@ -427,6 +455,7 @@ def evaluate_run(spec: RunSpec, *, trace_python_memory: bool = False) -> Dict[st
         from aimusic.planning.plans import (
             MethodARunConfig,
             SectionWisePlanResult,
+            build_method_a_graph,
             build_section_plan,
             run_method_a,
         )
@@ -483,13 +512,30 @@ def evaluate_run(spec: RunSpec, *, trace_python_memory: bool = False) -> Dict[st
         prior, prior_info = build_prior(spec)
         result["prior"] = prior_info
 
+        # no-SB ablation (singleton, single_pass only): build the shared graph and stop there.
+        # The bridge solver is never called, so the baseline pays none of its time or memory and
+        # cannot fail because of it.
+        baseline = spec.bridge_mode == "uniform" and not section_wise
+
+        plan: Any
         stage = "generate"
-        if section_wise:
+        if baseline:
+            graph_stage = build_method_a_graph(run_config, key=RNGKey(seed=spec.seed), prior=prior)
+            plan = _BaselinePlan(
+                graph=graph_stage.graph,
+                vocabularies=graph_stage.vocabularies,
+                endpoints=graph_stage.endpoints,
+                diagnostics=SimpleNamespace(
+                    chosen_start_state=None if graph_stage.start_choice is None else graph_stage.start_choice.state,
+                    chosen_end_state=None if graph_stage.end_choice is None else graph_stage.end_choice.state,
+                ),
+            )
+        elif section_wise:
             with sw.SectionTimers() as timers:
                 plan, _ = run_method_a(run_config, key=RNGKey(seed=spec.seed), prior=prior)
         else:
             plan, _ = run_method_a(run_config, key=RNGKey(seed=spec.seed), prior=prior)
-        if isinstance(plan, SectionWisePlanResult) != section_wise:
+        if not baseline and isinstance(plan, SectionWisePlanResult) != section_wise:
             raise RuntimeError(
                 f"sectioning='{spec.sectioning}' was requested but the planner returned a "
                 f"{type(plan).__name__}; refusing to evaluate under a different mode."
@@ -497,14 +543,14 @@ def evaluate_run(spec: RunSpec, *, trace_python_memory: bool = False) -> Dict[st
         gen_wall = time.perf_counter() - start_wall
 
         stage = "path"
-        path = plan.path
-        edge_diags = plan.path_edge_diagnostics
-        if spec.bridge_mode == "uniform" and not isinstance(plan, SectionWisePlanResult):
-            # no-SB ablation: identical graph, but a uniform end-reachable random walk
-            # replaces the Schrodinger-bridge solution (edge weights are ignored).
+        if baseline:
+            # Identical graph, but a uniform end-reachable random walk (edge weights ignored).
             key = derive_named_key(RNGKey(seed=spec.seed), "eval.no_sb_walk")
             path = reachable_uniform_walk(plan.graph, key)
             edge_diags = plan.graph.diagnostics_for_path(path)
+        else:
+            path = plan.path
+            edge_diags = plan.path_edge_diagnostics
 
         stage = "metrics"
         if section_wise:
