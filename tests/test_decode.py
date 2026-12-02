@@ -109,10 +109,30 @@ class TestDecodeTracks(unittest.TestCase):
             state(beat=2, chord="Amin", head="fifth"),
         )
 
-        score = decode_path_to_score(path, vocabularies=VOCABS)
+        score = decode_path_to_score(
+            path,
+            decode_config=DecodeConfig(decoder_style="basic"),
+            vocabularies=VOCABS,
+        )
         lead_events = [event for event in score.note_events if event.track == "lead"]
 
         self.assertEqual(len(lead_events), 2)
+
+    def test_natural_decode_excludes_terminal_endpoint_state(self):
+        path = (
+            state(chord="Cmaj", head="root"),
+            state(beat=1, chord="G7", head="third"),
+            state(beat=2, chord="Amin", head="fifth"),
+        )
+
+        score = decode_path_to_score(
+            path,
+            decode_config=DecodeConfig(humanize=False),
+            vocabularies=VOCABS,
+        )
+
+        self.assertTrue(score.note_events)
+        self.assertTrue(all(event.ton < 2 * DEFAULT_TICKS_PER_BEAT for event in score.note_events))
 
     def test_comping_voice_leading_stays_local(self):
         path = (

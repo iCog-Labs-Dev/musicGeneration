@@ -102,9 +102,21 @@ class TestSparseGraphBuilder(unittest.TestCase):
             self.assertTrue(all(count <= self.sb_config.d_max for count in by_source.values()))
 
     def test_graph_diagnostics_report_rejections_and_pruning(self):
+        # Second endpoint changes meter without a phrase boundary: it is illegal from
+        # every predecessor, so the builder must report a rejection and prune it.
+        unreachable = state(
+            meter="5/4",
+            beat=0,
+            key="C",
+            chord="Cmaj",
+            role="hold",
+            head="root",
+            groove="straight_8ths",
+        )
+        end_layer = Layer(time_index=3, states=(self.end_state, unreachable))
         graph = build_sparse_graph(
             self.start_layer,
-            self.end_layer,
+            end_layer,
             3,
             sb_config=self.sb_config,
             style_config=self.style,
@@ -339,6 +351,39 @@ class TestBuildSparseGraphStitchAnchor(unittest.TestCase):
                 d_max=2,
                 stitch_anchor="not_an_anchor",
             )
+
+class TestMetricalFeasibility(unittest.TestCase):
+    def _feasible(self):
+        from aimusic.planning.graph import metrical_feasibility
+
+        meter_ids = tuple(VOCABS.meters.token_for_label(m).id for m in ("4/4", "7/4"))
+        start = Layer(time_index=0, states=(state(boundary="section"),))
+        end = Layer(time_index=128, states=(state(boundary="phrase", role="cad"),))
+        return metrical_feasibility(start, end, meter_ids, VOCABS)
+
+    def test_marks_positions_that_cannot_reach_the_endpoint_beat(self):
+        from aimusic.planning.graph import _metrically_feasible
+
+        feasible = self._feasible()
+        # Beat 4 of 7/4 one beat before a 4/4 downbeat cannot get there in time.
+        self.assertFalse(_metrically_feasible(state(meter="7/4", beat=4, role="prep"), 127, feasible, VOCABS))
+        self.assertTrue(_metrically_feasible(state(beat=3, role="prep"), 127, feasible, VOCABS))
+        # A downbeat with a phrase boundary may switch meter; without one it may not.
+        self.assertTrue(
+            _metrically_feasible(state(meter="7/4", boundary="phrase", role="prep"), 123, feasible, VOCABS)
+        )
+        self.assertFalse(_metrically_feasible(state(meter="7/4", role="prep"), 123, feasible, VOCABS))
+        self.assertTrue(_metrically_feasible(state(), 0, feasible, VOCABS))
+
+    def test_marks_roles_that_cannot_reach_the_endpoint_role(self):
+        from aimusic.planning.graph import _metrically_feasible
+
+        feasible = self._feasible()
+        # hold -> cad is illegal, so a hold one beat before a cadence endpoint is a dead end,
+        # while two beats out it can still go hold -> prep -> cad.
+        self.assertFalse(_metrically_feasible(state(beat=3, role="hold"), 127, feasible, VOCABS))
+        self.assertTrue(_metrically_feasible(state(beat=2, role="hold"), 126, feasible, VOCABS))
+
 
 if __name__ == "__main__":
     unittest.main()

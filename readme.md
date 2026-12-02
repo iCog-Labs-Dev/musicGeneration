@@ -202,6 +202,9 @@ Useful flags:
 - `--neural-model-factory module:function` loads an external neural prior implementation.
 - `--sample-path` switches from MAP extraction to sampled bridge-path extraction.
 - `--drum-density`, `--bass-density`, `--comping-density`, and `--lead-density` control decode density.
+- `--decoder-style natural|basic` selects the default groove/tension-driven decoder or the original one-event-per-beat decoder.
+- `--no-humanize` disables the random performance humanization layered on top of the tension-driven expression.
+- `--swing-ratio R` sets where the swung off-beat falls (0.5 = straight, default 0.64).
 - `--edo`, `--pitch-bend-range`, and `--rendering-method` control MIDI rendering behavior.
 - `--track-program track=program` overrides the General MIDI program for a symbolic track.
 - `--drum-track track` forces a symbolic track onto the percussion channel.
@@ -210,7 +213,7 @@ Default symbolic-track mappings:
 
 - `bass -> 33`
 - `comping -> 4`
-- `lead -> 81`
+- `lead -> 65` (alto sax; was 81, sawtooth synth lead)
 - `drums -> percussion channel`
 
 ### 5.2 Export a Saved Score to MIDI
@@ -291,6 +294,21 @@ head_id
 groove_id
 ```
 
+`head_id` is the melodic head token π = (δ, κ, ρ) from the spec (notes 7.1 / 8.3):
+
+- **κ (tone type)** is the token's `tone`: `root`, `third`, `fifth`, `seventh`, `extension`,
+  `upper_approach`, `lower_approach`, or `rest`.
+- **δ** is not stored. Given the beat's chord and key, κ fixes it as the head pitch class
+  measured from the region tonic, so `pc(h*) = tonic(k) + δ (mod N)`
+  (`aimusic.theory.tonal.head_delta` / `head_pitch_class`).
+- **ρ (motion type)** is the token's `motion`: `step`, `leap`, or `repeat` relative to the
+  previous head (`none` for rests). The bare labels (ids 0–7, e.g. `third`) are the step
+  forms; `third:leap`, `root:repeat`, … are appended after them, so ids 0–7 are unchanged.
+
+Candidate generation only proposes motions the two head pitch classes can realise. Leaps are
+offered on strong beats and boundaries, and on weak beats only when no smoother motion exists. The `head_motion` GTTM feature prefers stepwise motion
+and gap-fill after a leap. The decoders place each head note to realise its ρ.
+
 ### 6.3 Score-Level Representation
 
 The score-level representation uses `NoteEvent`.
@@ -310,9 +328,16 @@ Where:
 
 - `ton` is the note onset time.
 - `toff` is the note offset time.
-- `h` is the pitch height.
+- `h` is the pitch height in EDO steps. **Exception:** on the `drums` track, `h` holds an
+  abstract `DrumVoice` id (`aimusic.core.core_types.DrumVoice`: kick, snare, hats, ride,
+  crash, toms) instead of a pitch, because percussion has no EDO pitch. The MIDI renderer
+  maps each voice to its General MIDI percussion key (`GM_DRUM_KEYS` in
+  `aimusic/render/midi_render.py`) and never applies EDO conversion or pitch bend to drums,
+  so decoding stays independent of MIDI details (spec SDS 12.2). Older scores that stored
+  GM key numbers (27 and above) directly in `h` still render unchanged, since those values
+  cannot collide with the `DrumVoice` ids 0–12.
 - `v` is the velocity.
-- `e` is the EDO or tuning-related field.
+- `e` holds the optional per-note expressive controls (pressure/brightness-like dimensions).
 - `track` identifies the musical track or instrument layer.
 
 ---
@@ -327,6 +352,12 @@ musicGeneration/
 │   ├── app/
 │   │   ├── __init__.py
 │   │   └── main.py
+│   ├── decode.py
+│   ├── decoding/
+│   │   ├── __init__.py
+│   │   ├── humanize.py
+│   │   ├── natural.py
+│   │   └── structure.py
 │   ├── core/
 │   │   ├── __init__.py
 │   │   ├── config.py
@@ -369,6 +400,8 @@ musicGeneration/
 | `aimusic.scoring.gttm_features` | GTTM-inspired feature functions and weighted structural-energy computation. |
 | `aimusic.scoring.priors` | Prior model interfaces, including `NullPrior`, placeholder `NeuralPrior`, manifests, and prior scoring utilities. |
 | `aimusic.scoring.rhythm_features` | Rhythm-related scoring helpers and compatibility layer over beat-state scoring. |
+| `aimusic.decode` | Decoder entry point (`decode_path`), track generators, and the basic decoder. |
+| `aimusic.decoding` | Natural decoder (`natural`), groove grids and tension (`structure`), and performance humanization (`humanize`). |
 | `aimusic.planning.candidates` | Candidate proposal and hard-gating logic for valid beat-level states. |
 | `aimusic.planning.graph` | Sparse layered-graph construction, layer expansion, edge building, and pruning. |
 | `aimusic.planning.plans` | Endpoint generation, section metadata, and orchestration for Method A and cyclic Method B workflows. |

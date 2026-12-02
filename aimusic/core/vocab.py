@@ -72,9 +72,9 @@ def _parse_meter_signature(signature: str) -> Tuple[int, int]:
     return numerator, denominator
 
 
-def _strong_beats_for_meter(beats_per_bar: int) -> Tuple[int, ...]:
-    if beats_per_bar == 4:
-        return (0, 2)
+def strong_beats_for_meter(beats_per_bar: int) -> Tuple[int, ...]:
+    if beats_per_bar >= 4 and beats_per_bar % 2 == 0:
+        return (0, beats_per_bar // 2)
     if beats_per_bar == 5:
         return (0, 3)
     if beats_per_bar == 7:
@@ -169,16 +169,41 @@ class RoleToken:
         _require_non_empty_str("description", self.description)
 
 
+HEAD_TONES: Tuple[str, ...] = (
+    "rest", "root", "third", "fifth", "seventh", "extension", "upper_approach", "lower_approach",
+)
+HEAD_TOKEN_MOTIONS: Tuple[str, ...] = ("none", "step", "leap", "repeat")
+
+
 @dataclass(frozen=True)
 class HeadToken:
+    """Melodic head token pi = (delta, kappa, rho) (spec notes 7.1 / 8.3).
+
+    ``tone`` is kappa (the tone type: a chord degree, an extension, an approach,
+    or ``rest``); together with the beat's chord and key it fixes delta, the head
+    pitch class relative to the region tonic (see ``theory.tonal.head_delta``).
+    ``motion`` is rho: how the head is reached from the previous head ("step",
+    "leap", "repeat"; "none" for rests).  ``tone`` defaults to ``label``.
+    """
+
     id: int
     label: str
     description: str
+    tone: str = ""
+    motion: str = "step"
 
     def __post_init__(self) -> None:
         _require_non_negative_int("id", self.id)
         _require_non_empty_str("label", self.label)
         _require_non_empty_str("description", self.description)
+        if not self.tone:
+            object.__setattr__(self, "tone", self.label)
+        if self.tone not in HEAD_TONES:
+            raise ValueError(f"Unknown head tone: {self.tone!r}")
+        if self.motion not in HEAD_TOKEN_MOTIONS:
+            raise ValueError(f"Unknown head motion: {self.motion!r}")
+        if (self.tone == "rest") != (self.motion == "none"):
+            raise ValueError("Only the rest head has motion 'none'.")
 
 
 @dataclass(frozen=True)
@@ -270,7 +295,7 @@ def _build_meter_vocabulary(signatures: Sequence[str]) -> TokenVocabulary[MeterT
                 id=token_id,
                 label=signature,
                 beats_per_bar=beats_per_bar,
-                strong_beats=_strong_beats_for_meter(beats_per_bar),
+                strong_beats=strong_beats_for_meter(beats_per_bar),
             )
         )
     return TokenVocabulary(name="meters", tokens=tuple(tokens))
@@ -343,7 +368,7 @@ def _build_role_vocabulary() -> TokenVocabulary[RoleToken]:
 
 def _build_head_vocabulary() -> TokenVocabulary[HeadToken]:
     tokens = (
-        HeadToken(id=0, label="rest", description="No melodic head anchor on this beat."),
+        HeadToken(id=0, label="rest", description="No melodic head anchor on this beat.", motion="none"),
         HeadToken(id=1, label="root", description="Anchor the melodic head on the chord root."),
         HeadToken(id=2, label="third", description="Anchor the melodic head on the chord third."),
         HeadToken(id=3, label="fifth", description="Anchor the melodic head on the chord fifth."),
@@ -352,7 +377,25 @@ def _build_head_vocabulary() -> TokenVocabulary[HeadToken]:
         HeadToken(id=6, label="upper_approach", description="Approach the target head from above."),
         HeadToken(id=7, label="lower_approach", description="Approach the target head from below."),
     )
-    return TokenVocabulary(name="heads", tokens=tokens)
+    # Ids 0-7 keep their labels; the bare labels are reached by step.  Leap and
+    # repeat variants follow so existing ids (and corpora built on them) stay valid.
+    leap_tones = ("root", "third", "fifth", "seventh", "extension", "upper_approach", "lower_approach")
+    repeat_tones = ("root", "third", "fifth", "seventh", "extension")
+    next_id = len(tokens)
+    extra: list[HeadToken] = []
+    for motion, tones in (("leap", leap_tones), ("repeat", repeat_tones)):
+        for tone in tones:
+            extra.append(
+                HeadToken(
+                    id=next_id,
+                    label=f"{tone}:{motion}",
+                    description=f"Head on the {tone.replace('_', ' ')}, reached by {motion} from the previous head.",
+                    tone=tone,
+                    motion=motion,
+                )
+            )
+            next_id += 1
+    return TokenVocabulary(name="heads", tokens=tokens + tuple(extra))
 
 
 def _build_groove_vocabulary(families: Sequence[str]) -> TokenVocabulary[GrooveToken]:

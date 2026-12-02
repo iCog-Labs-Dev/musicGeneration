@@ -299,11 +299,72 @@ class DecodeConfig:
     min_comping_voices: int = 3
     max_comping_voices: int = 5
     max_lead_leap_steps: int = 7
-    tension_velocity_range: ValueRange = (0.55, 1.0)
+    # Tension-to-expression maps (spec notes 8.4): tension in [0, 1] is mapped
+    # linearly into these velocity / expressive-control ranges.
+    tension_velocity_range: ValueRange = (0.45, 0.9)
     tension_expression_range: ValueRange = (0.0, 1.0)
+    # Tension-to-microtiming map (spec notes 8.4), in beats: relaxed beats are
+    # placed up to this much behind the grid, tense beats up to this much ahead.
+    tension_microtiming: float = 0.02
+    # Comping voicing cost weights (beta1 voice-leading, beta2 spacing, beta3 register),
+    # spec notes 8.3: C = b1 * sum|h_t - h_t-1| + b2 * spacing + b3 * register.
+    voicing_cost_weights: Tuple[float, float, float] = (1.0, 1.0, 0.12)
+    # "natural": phrase/motif-aware, groove-template decoder (default).
+    # "basic": the original one-event-per-beat rule decoder.
+    decoder_style: str = "natural"
+    # Apply performance humanization (microtiming, velocity variation, chord roll).
+    humanize: bool = True
+    # Position of the swung off-beat eighth as a fraction of the beat (0.5 = straight).
+    swing_ratio: float = 0.64
+    # Standard deviation (ms) of the per-note timing jitter used by humanization.
+    timing_jitter_ms: float = 8.0
+    # Standard deviation of per-note velocity noise in [0, 1] velocity units.
+    velocity_jitter: float = 0.05
+    # Let comping voicings add the chord token's optional tensions Ten(c)
+    # (spec notes 8.2/8.3); False voices Core(c) only.
+    harmonic_extensions: bool = True
+    # Form reduction of the beat-level boundary tokens (GTTM grouping, notes 6.3):
+    # phrases span min..max bars; a new section needs at least ``min_section_bars``
+    # bars since the previous one.  Section starts (and the piece start / end) are
+    # where the drums play their signal sounds: crash cymbal, long fills.
+    min_phrase_bars: int = 4
+    max_phrase_bars: int = 8
+    min_section_bars: int = 16
+    # Chance of an extra crash at the middle of a long section (>= 2 * min_section_bars).
+    mid_section_crash_prob: float = 0.5
 
     def __post_init__(self) -> None:
+        if self.decoder_style not in ("natural", "basic"):
+            raise ValueError("decoder_style must be 'natural' or 'basic'.")
+        if not isinstance(self.humanize, bool):
+            raise TypeError("humanize must be a bool.")
+        if not isinstance(self.harmonic_extensions, bool):
+            raise TypeError("harmonic_extensions must be a bool.")
+        _require_real("swing_ratio", self.swing_ratio, minimum=0.5)
+        if self.swing_ratio > 0.75:
+            raise ValueError("swing_ratio must be <= 0.75.")
+        _require_real("timing_jitter_ms", self.timing_jitter_ms, minimum=0.0)
+        _require_real("velocity_jitter", self.velocity_jitter, minimum=0.0)
+        if self.velocity_jitter > 0.5:
+            raise ValueError("velocity_jitter must be <= 0.5.")
+        _require_real("tension_microtiming", self.tension_microtiming, minimum=0.0)
+        if self.tension_microtiming > 0.1:
+            raise ValueError("tension_microtiming must be <= 0.1 beats.")
+        weights = tuple(self.voicing_cost_weights)
+        if len(weights) != 3:
+            raise ValueError("voicing_cost_weights must have exactly three entries.")
+        for idx, weight in enumerate(weights):
+            _require_real(f"voicing_cost_weights[{idx}]", weight, minimum=0.0)
+        object.__setattr__(self, "voicing_cost_weights", tuple(float(w) for w in weights))
         _require_int("subbeats_per_beat", self.subbeats_per_beat, minimum=1)
+        _require_int("min_phrase_bars", self.min_phrase_bars, minimum=1)
+        _require_int("max_phrase_bars", self.max_phrase_bars, minimum=1)
+        if self.max_phrase_bars < self.min_phrase_bars:
+            raise ValueError("max_phrase_bars must be >= min_phrase_bars.")
+        _require_int("min_section_bars", self.min_section_bars, minimum=1)
+        _require_real("mid_section_crash_prob", self.mid_section_crash_prob, minimum=0.0)
+        if self.mid_section_crash_prob > 1.0:
+            raise ValueError("mid_section_crash_prob must be <= 1.")
         for name in ("drum_density", "bass_density", "comping_density", "lead_density"):
             value = getattr(self, name)
             _require_real(name, value, minimum=0.0)

@@ -8,7 +8,7 @@ from aimusic.core.config import StyleConfig
 from aimusic.core.core_types import BeatState
 from aimusic.scoring.gttm_features import beats_per_bar, is_strong_beat
 from aimusic.scoring.priors import NullPrior, Prior, PriorContext, PriorQuery, prior_logps
-from aimusic.theory.tonal import get_fifth_steps, nearest_roots
+from aimusic.theory.tonal import feasible_head_motions, get_fifth_steps, head_pitch_class, nearest_roots
 from aimusic.core.vocab import ChordToken, DEFAULT_VOCABULARIES, GrooveToken, Vocabularies
 
 
@@ -65,7 +65,18 @@ def _role_label(state: BeatState, vocabularies: Vocabularies) -> str:
 
 
 def _head_label(state: BeatState, vocabularies: Vocabularies) -> str:
-    return vocabularies.heads.token_for_id(state.head_id).label
+    """The head's tone type (kappa); its motion (rho) is ``_head_motion``."""
+    return vocabularies.heads.token_for_id(state.head_id).tone
+
+
+def _head_pc(state: BeatState, vocabularies: Vocabularies) -> Optional[int]:
+    """Head pitch class pc(h*) = tonic(k) + delta, or None for a rest."""
+    tone = _head_label(state, vocabularies)
+    if tone == "rest":
+        return None
+    chord = vocabularies.chords.token_for_id(state.chord_id)
+    key_root = vocabularies.keys.token_for_id(state.key_id).root_pc
+    return head_pitch_class(tone, chord.root_pc, chord.quality, key_root, _edo_size(vocabularies))
 
 
 def _key_root(state: BeatState, vocabularies: Vocabularies) -> int:
@@ -429,6 +440,14 @@ def propose_chord_ids(
     dominant_root = (key_root + get_fifth_steps(edo)) % edo
 
     proposals = [prev_state.chord_id]
+    # Harmonic-rhythm gating (spec notes 7.2): chord changes prefer strong beats,
+    # weak beats mostly prolong.  On a weak, non-boundary beat the only chord
+    # candidate is the current one, unless the role explicitly marks a harmonic
+    # departure ("change").
+    beats = beats_per_bar(next_meter_id, vocabularies.meters.id_map)
+    weak = not is_strong_beat(next_beat_in_bar, beats) and next_boundary_lvl < 2
+    if weak and role_label != "change":
+        return tuple(proposals)
     proposals.extend(_chord_ids_for_root(prev_chord.root_pc, _qualities_for_role(role_label), vocabularies))
     for root_pc in nearest_roots(prev_chord.root_pc, edo, limit=2):
         proposals.extend(_chord_ids_for_root(root_pc, _qualities_for_role(role_label), vocabularies))
@@ -455,7 +474,16 @@ def propose_head_ids(
     next_boundary_lvl: int,
     next_role_id: int,
     vocabularies: Vocabularies,
+    prev_state: Optional[BeatState] = None,
+    key_id: Optional[int] = None,
 ) -> Tuple[int, ...]:
+    """Head tokens (kappa, rho) for the next beat.
+
+    kappa (tone type) follows metrical strength and role; rho (motion) is limited
+    to what the previous head's pitch class allows (``feasible_head_motions``).
+    Strong beats may also leap; weak beats take the one smoothest motion.
+    Without ``prev_state`` only the step-form (bare-label) tokens are proposed.
+    """
     chord = _chord_token_by_id(chord_id, vocabularies)
     role_label = vocabularies.roles.token_for_id(next_role_id).label
     beats = beats_per_bar(next_meter_id, vocabularies.meters.id_map)
@@ -474,7 +502,31 @@ def propose_head_ids(
     else:
         labels = ["root", "extension", "upper_approach", "lower_approach", "rest"]
 
-    return tuple(vocabularies.heads.token_for_label(label).id for label in dict.fromkeys(labels))
+    tones = tuple(dict.fromkeys(labels))
+    if prev_state is None:
+        return tuple(vocabularies.heads.token_for_label(tone).id for tone in tones)
+
+    edo = _edo_size(vocabularies)
+    prev_pc = _head_pc(prev_state, vocabularies)
+    key_root = vocabularies.keys.token_for_id(prev_state.key_id if key_id is None else key_id).root_pc
+    may_leap = strong or next_boundary_lvl > 0
+    ids: list[int] = []
+    for tone in tones:
+        if tone == "rest":
+            ids.append(vocabularies.heads.token_for_label("rest").id)
+            continue
+        if prev_pc is None:
+            motions: Tuple[str, ...] = ("step", "leap") if may_leap else ("step",)
+        else:
+            next_pc = head_pitch_class(tone, chord.root_pc, chord.quality, key_root, edo)
+            feasible = feasible_head_motions(prev_pc, next_pc, edo)
+            smooth = tuple(m for m in ("repeat", "step") if m in feasible)
+            motions = smooth + (("leap",) if may_leap or not smooth else ())
+        for motion in motions:
+            label = tone if motion == "step" else f"{tone}:{motion}"
+            if label in vocabularies.heads.label_map:
+                ids.append(vocabularies.heads.token_for_label(label).id)
+    return tuple(dict.fromkeys(ids))
 
 
 def propose_groove_ids(
@@ -524,7 +576,10 @@ def _candidate_generator(
                         for chord_id in _shuffled(propose_chord_ids(
                             prev_state, key_id, meter_id, beat_in_bar, bound_lvl, role_id, groove_id, prior, context, vocabs
                         )):
-                            for head_id in _shuffled(propose_head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id, vocabs)):
+                            for head_id in _shuffled(propose_head_ids(
+                                chord_id, meter_id, beat_in_bar, bound_lvl, role_id, vocabs,
+                                prev_state=prev_state, key_id=key_id,
+                            )):
                                 yield BeatState(
                                     meter_id=meter_id,
                                     beat_in_bar=beat_in_bar,

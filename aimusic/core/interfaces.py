@@ -109,7 +109,7 @@ class AlgorithmicCandidateGenerator:
 
 @dataclass(frozen=True)
 class AlgorithmicScoreDecoder:
-    """Protocol-compatible adapter for the pure rule-based decoder."""
+    """Protocol-compatible adapter for the algorithmic decoder (threads the RNG key)."""
 
     def decode(
         self,
@@ -120,16 +120,52 @@ class AlgorithmicScoreDecoder:
         edo: int,
         rng: RNGKey,
     ) -> Tuple[Score, RNGKey]:
-        from aimusic.decode import decode_path_to_score
+        from aimusic.decode import decode_path
 
-        score = decode_path_to_score(
+        return decode_path(
             path,
             decode_config=config,
             vocabularies=vocabularies,
             edo=edo,
+            rng=rng,
         )
-        # The default decoder is deterministic and therefore consumes no key.
-        return score, rng
+
+
+@dataclass(frozen=True)
+class AlgorithmicTrackDecoder:
+    """``TrackDecoder`` adapter for one algorithmic track generator (SDS 11.2).
+
+    ``track`` is one of "drums", "bass", "comping", "lead".  Any other
+    ``TrackDecoder`` (e.g. a neural note-level model) can replace it per track.
+    """
+
+    track: str
+
+    def __post_init__(self) -> None:
+        if self.track not in ("drums", "bass", "comping", "lead"):
+            raise ValueError("track must be one of: drums, bass, comping, lead.")
+
+    def decode(
+        self,
+        path: Sequence[BeatState],
+        *,
+        config: DecodeConfig,
+        vocabularies: Vocabularies,
+        edo: int,
+        rng: RNGKey,
+    ) -> Tuple[Tuple[NoteEvent, ...], RNGKey]:
+        from aimusic.decode import DecodeWindow, gen_bass, gen_comping, gen_drums, gen_lead
+
+        generator = {"drums": gen_drums, "bass": gen_bass, "comping": gen_comping, "lead": gen_lead}[self.track]
+        states = tuple(path)
+        return generator(
+            states,
+            DecodeWindow(0, len(states)),
+            rng,
+            decode_config=config,
+            vocabularies=vocabularies,
+            edo=edo,
+        )
 
 
 @dataclass(frozen=True)

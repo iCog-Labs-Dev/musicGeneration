@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import FrozenInstanceError
 
-from aimusic.core.config import PriorWeights
+from aimusic.core.config import PriorWeights, StyleConfig
 from aimusic.core.core_types import BeatState
 from aimusic.scoring.gttm_features import (
     BEATSTATE_FEATURES,
@@ -23,6 +23,7 @@ from aimusic.scoring.gttm_features import (
     harmonic_key_proximity_feature,
     head_anchor_feature,
     head_resolution_feature,
+    is_strong_beat,
     meter_stability_feature,
     role_meter_alignment_feature,
     role_transition_feature,
@@ -34,7 +35,7 @@ from aimusic.scoring.gttm_features import (
     weighted_feature_breakdown,
 )
 from aimusic.theory.tonal import nearest_roots, tonal_distance
-from aimusic.core.vocab import DEFAULT_VOCABULARIES
+from aimusic.core.vocab import DEFAULT_VOCABULARIES, build_default_vocabularies
 
 
 VOCABS = DEFAULT_VOCABULARIES
@@ -297,6 +298,55 @@ class TestCaching(unittest.TestCase):
         harmonic_key_neighbor_feature(prev, next_state, 0)
 
         self.assertGreaterEqual(tonal_neighbor_cache_info().hits, 1)
+
+
+class TestPhrasePeriodicity(unittest.TestCase):
+    """Phrase-level boundaries prefer a regular PHRASE_BARS grid (GTTM GPR 5)."""
+
+    def _score(self, t, **kwargs):
+        from aimusic.scoring.gttm_features import phrase_periodicity_feature
+
+        return phrase_periodicity_feature(state(beat=3), state(**kwargs), t, meters=VOCABS.meters.id_map)
+
+    def test_registered_as_grouping_feature(self):
+        self.assertEqual(FEATURE_REGISTRY["phrase_periodicity"].family, "grouping")
+
+    def test_rewards_phrase_boundary_on_grid(self):
+        # t is the source beat; the boundary lands on beat t + 1 = 16 = bar 4 of 4/4.
+        self.assertGreater(self._score(15, boundary="phrase"), 0.0)
+
+    def test_penalises_phrase_boundary_off_grid(self):
+        self.assertLess(self._score(7, boundary="phrase"), 0.0)  # bar 2
+
+    def test_off_grid_penalty_outweighs_downbeat_rewards(self):
+        prev = state(beat=3)
+        nxt = state(boundary="phrase")
+        on_grid = calculate_gttm_score(prev, nxt, 15, meters=VOCABS.meters.id_map)
+        off_grid = calculate_gttm_score(prev, nxt, 7, meters=VOCABS.meters.id_map)
+        plain = calculate_gttm_score(prev, state(), 7, meters=VOCABS.meters.id_map)
+        self.assertGreater(on_grid, off_grid)
+        self.assertGreater(plain, off_grid)
+
+    def test_section_boundary_prefers_section_grid(self):
+        self.assertGreater(self._score(63, boundary="section"), self._score(15, boundary="section"))
+
+    def test_weak_beats_and_local_boundaries_are_neutral(self):
+        self.assertEqual(self._score(6, beat=2, boundary="local"), 0.0)
+        self.assertEqual(self._score(7, boundary="local"), 0.0)
+
+
+class TestVocabularyMeters(unittest.TestCase):
+    def test_strong_beats_match_the_meter_vocabulary(self):
+        for meter in VOCABS.meters:
+            strong = tuple(b for b in range(meter.beats_per_bar) if is_strong_beat(b, meter.beats_per_bar))
+            self.assertEqual(strong, meter.strong_beats, meter.label)
+
+    def test_features_read_meters_from_the_run_vocabulary(self):
+        vocabs = build_default_vocabularies(StyleConfig(allowed_meters=("7/4",)))
+        nxt = state(beat=4)  # meter id 0 is 7/4 here; beat 4 is its second strong beat
+        features = transition_feature_vector(state(beat=3), nxt, 3, vocabularies=vocabs, edo=12)
+        self.assertEqual(features["beat_position_validity"], 0.0)
+        self.assertGreater(features["strong_beat_bias"], 0.0)
 
 
 if __name__ == "__main__":

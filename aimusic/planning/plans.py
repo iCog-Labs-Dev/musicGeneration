@@ -378,10 +378,31 @@ def _groove_anchor_ids(style_config: StyleConfig, vocabularies: Vocabularies) ->
     return tuple(dict.fromkeys(ids[: max(1, min(4, len(ids)))]))
 
 
-def _endpoint_boundary_level(*, is_start: bool, beat_in_bar: int) -> int:
-    if beat_in_bar != 0:
-        return 0 if is_start else 1
-    return 3 if is_start else 2
+def _endpoint_boundary_level(*, is_start: bool, beat_in_bar: int, strong: bool = True) -> int:
+    """Boundary level for an endpoint state that the candidate gating can actually reach.
+
+    Boundaries are only legal on strong metrical positions, so an endpoint on a
+    weak beat (e.g. 64 beats of 5/4 end on beat 4) must carry no boundary.
+    """
+    if beat_in_bar == 0:
+        return 3 if is_start else 2
+    if not strong:
+        return 0
+    return 0 if is_start else 1
+
+
+def _endpoint_role_ids(*, is_start: bool, beat_in_bar: int, strong: bool = True) -> Tuple[int, ...]:
+    """Roles for endpoint states: cadential roles only where cadences are legal (strong beats)."""
+    if is_start:
+        return (0, 1)  # hold / prep
+    if beat_in_bar == 0 or strong:
+        return (3, 2)  # cad / change
+    return (1, 0)  # prep / hold: cad and boundary-less change are illegal on weak beats
+
+
+def _is_strong_position(meter_id: int, beat_in_bar: int, vocabularies: Vocabularies) -> bool:
+    meter = vocabularies.meters.token_for_id(meter_id)
+    return beat_in_bar == 0 or beat_in_bar in meter.strong_beats
 
 
 def _candidate_score(
@@ -415,14 +436,15 @@ def _build_endpoint_distribution(
     plan_config = run_config.plan_config
     groove_ids = _groove_anchor_ids(run_config.style_config, vocabularies)
     key_ids = _key_anchor_ids(run_config, vocabularies)
-    role_ids = (0, 1) if is_start else (3, 2)
     head_ids = (1, 2)
     chord_qualities = ("maj", "min")
 
     scored_candidates: list[tuple[float, BeatState]] = []
     for meter_id in _meter_ids(run_config.style_config, vocabularies):
         beat_in_bar = beat_in_bar_by_meter[meter_id]
-        boundary_level = _endpoint_boundary_level(is_start=is_start, beat_in_bar=beat_in_bar)
+        strong = _is_strong_position(meter_id, beat_in_bar, vocabularies)
+        boundary_level = _endpoint_boundary_level(is_start=is_start, beat_in_bar=beat_in_bar, strong=strong)
+        role_ids = _endpoint_role_ids(is_start=is_start, beat_in_bar=beat_in_bar, strong=strong)
         for key_id in key_ids:
             for quality in chord_qualities:
                 chord_id = _chord_id_for(key_id, quality, vocabularies)
@@ -872,13 +894,15 @@ def _build_midpoint_distribution(
     for meter_id in _meter_ids(run_config.style_config, vocabularies):
         beats_per_bar = vocabularies.meters.token_for_id(meter_id).beats_per_bar
         beat_in_bar = mid_time % beats_per_bar
-        boundary_level = _endpoint_boundary_level(is_start=False, beat_in_bar=beat_in_bar)
+        strong = _is_strong_position(meter_id, beat_in_bar, vocabularies)
+        boundary_level = _endpoint_boundary_level(is_start=False, beat_in_bar=beat_in_bar, strong=strong)
         key_ids = _key_anchor_ids(run_config, vocabularies)
         groove_ids = _groove_anchor_ids(run_config.style_config, vocabularies)
         for key_id in key_ids:
             for quality in ("maj", "min"):
                 chord_id = _chord_id_for(key_id, quality, vocabularies)
-                for role_id in (3, 2):      # cad / change — end-of-leg feel
+                # end-of-leg feel (cad / change where legal)
+                for role_id in _endpoint_role_ids(is_start=False, beat_in_bar=beat_in_bar, strong=strong):
                     for head_id in (1, 2):
                         for groove_id in groove_ids:
                             state = BeatState(
@@ -903,7 +927,8 @@ def _build_midpoint_distribution(
     for meter_id in _meter_ids(run_config.style_config, vocabularies):
         beats_per_bar = vocabularies.meters.token_for_id(meter_id).beats_per_bar
         beat_in_bar = mid_time % beats_per_bar
-        boundary_level = _endpoint_boundary_level(is_start=True, beat_in_bar=beat_in_bar)
+        strong = _is_strong_position(meter_id, beat_in_bar, vocabularies)
+        boundary_level = _endpoint_boundary_level(is_start=True, beat_in_bar=beat_in_bar, strong=strong)
         key_ids = _key_anchor_ids(run_config, vocabularies)
         groove_ids = _groove_anchor_ids(run_config.style_config, vocabularies)
         for key_id in key_ids:
@@ -940,7 +965,9 @@ def _build_midpoint_distribution(
                 state,
                 is_start=False,
                 boundary_level=_endpoint_boundary_level(
-                    is_start=False, beat_in_bar=state.beat_in_bar
+                    is_start=False,
+                    beat_in_bar=state.beat_in_bar,
+                    strong=_is_strong_position(state.meter_id, state.beat_in_bar, vocabularies),
                 ),
                 primary_key_id=_key_anchor_ids(run_config, vocabularies)[0],
             ),
@@ -951,7 +978,9 @@ def _build_midpoint_distribution(
                 state,
                 is_start=True,
                 boundary_level=_endpoint_boundary_level(
-                    is_start=True, beat_in_bar=state.beat_in_bar
+                    is_start=True,
+                    beat_in_bar=state.beat_in_bar,
+                    strong=_is_strong_position(state.meter_id, state.beat_in_bar, vocabularies),
                 ),
                 primary_key_id=_key_anchor_ids(run_config, vocabularies)[0],
             ),
@@ -1232,7 +1261,6 @@ def _build_section_endpoint_distribution(
     plan_config = run_config.plan_config
     groove_ids = _groove_anchor_ids(run_config.style_config, vocabularies)
     key_ids = _key_anchor_ids(run_config, vocabularies)
-    role_ids = (0, 1) if is_start else (3, 2)
     head_ids = (1, 2)
     anchor_weight = (
         plan_config.start_anchor_weight if is_start else plan_config.end_anchor_weight
@@ -1241,7 +1269,9 @@ def _build_section_endpoint_distribution(
     scored_candidates: list[tuple[float, BeatState]] = []
     for meter_id in _meter_ids(run_config.style_config, vocabularies):
         beat_in_bar = beat_positions[meter_id]
-        boundary_level = _endpoint_boundary_level(is_start=is_start, beat_in_bar=beat_in_bar)
+        strong = _is_strong_position(meter_id, beat_in_bar, vocabularies)
+        boundary_level = _endpoint_boundary_level(is_start=is_start, beat_in_bar=beat_in_bar, strong=strong)
+        role_ids = _endpoint_role_ids(is_start=is_start, beat_in_bar=beat_in_bar, strong=strong)
         for key_id in key_ids:
             for quality in ("maj", "min"):
                 chord_id = _chord_id_for(key_id, quality, vocabularies)

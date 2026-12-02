@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, FrozenSet, Optional, Tuple
+from typing import Dict, FrozenSet, Mapping, Optional, Tuple
 
 from aimusic.planning.candidates import (
     CandidateGenerationResult,
+    LEGAL_ROLE_SUCCESSORS,
     CandidateRejection,
+    _allowed_meter_ids,
     get_valid_next_states,
     is_legal_transition,
 )
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, Edge, Layer
+from aimusic.scoring.gttm_features import is_strong_beat
 from aimusic.scoring.priors import (
     NullPrior,
     Prior,
@@ -125,6 +128,107 @@ def _fast_endpoint_distance(
         if dist < min_dist:
             min_dist = dist
     return min_dist
+
+
+MetricalPosition = Tuple[int, int, str]  # (meter_id, beat_in_bar, role label)
+
+
+def metrical_feasibility(
+    start_layer: Layer,
+    end_layer: Layer,
+    meter_ids: Tuple[int, ...],
+    vocabularies: Vocabularies,
+) -> Dict[int, FrozenSet[MetricalPosition]]:
+    """Per time index, the (meter, beat, role) positions that can still land on ``end_layer`` exactly.
+
+    Mirrors the candidate gating: inside a bar the beat advances modulo the bar
+    length, a meter change only happens from a downbeat to a downbeat, roles
+    follow ``LEGAL_ROLE_SUCCESSORS``, and a cadence needs a strong beat.  The pass
+    is optimistic about boundaries and harmony (it assumes any future strong beat
+    may carry whatever boundary a meter change or cadence needs);
+    :func:`_metrically_feasible` applies the exact boundary rule for the one step
+    it looks ahead.
+
+    The distance-to-go heuristic ignores time, so without this check K_max
+    pruning can keep only states that cannot reach the endpoint at exactly T:
+    e.g. beat 4 of 7/4 one beat before a 4/4 downbeat endpoint, or a layer of
+    "change" roles one beat before a "prep" endpoint (change -> prep is illegal).
+    """
+    meters = tuple(
+        dict.fromkeys(
+            tuple(meter_ids)
+            + tuple(state.meter_id for state in start_layer.states)
+            + tuple(state.meter_id for state in end_layer.states)
+        )
+    )
+    bars = {meter: max(1, vocabularies.meters.token_for_id(meter).beats_per_bar) for meter in meters}
+    roles = tuple(LEGAL_ROLE_SUCCESSORS)
+    positions = tuple(
+        (meter, beat, role) for meter in meters for beat in range(bars[meter]) for role in roles
+    )
+
+    def successors(position: MetricalPosition) -> Tuple[MetricalPosition, ...]:
+        meter, beat, role = position
+        targets = [(meter, (beat + 1) % bars[meter])]
+        if beat == 0:
+            targets += [(other, 0) for other in meters if other != meter]
+        following = []
+        for next_meter, next_beat in targets:
+            strong = is_strong_beat(next_beat, bars[next_meter])
+            for next_role in LEGAL_ROLE_SUCCESSORS[role]:
+                if next_role == "cad" and not strong:
+                    continue
+                following.append((next_meter, next_beat, next_role))
+        return tuple(following)
+
+    following_map = {position: successors(position) for position in positions}
+    feasible: Dict[int, FrozenSet[MetricalPosition]] = {
+        end_layer.time_index: frozenset(
+            _position(state, vocabularies) for state in end_layer.states
+        )
+    }
+    for time in range(end_layer.time_index - 1, start_layer.time_index - 1, -1):
+        ahead = feasible[time + 1]
+        feasible[time] = frozenset(
+            position for position in positions if any(nxt in ahead for nxt in following_map[position])
+        )
+    return feasible
+
+
+def _position(state: BeatState, vocabularies: Vocabularies) -> MetricalPosition:
+    return (state.meter_id, state.beat_in_bar, vocabularies.roles.token_for_id(state.role_id).label)
+
+
+def _metrically_feasible(
+    state: BeatState,
+    time_index: int,
+    feasible: Mapping[int, FrozenSet[MetricalPosition]],
+    vocabularies: Vocabularies,
+) -> bool:
+    ahead = feasible.get(time_index + 1)
+    if ahead is None:  # the endpoint layer itself
+        return _position(state, vocabularies) in feasible.get(time_index, frozenset())
+    role = vocabularies.roles.token_for_id(state.role_id).label
+    next_roles = LEGAL_ROLE_SUCCESSORS[role]
+    bar = max(1, vocabularies.meters.token_for_id(state.meter_id).beats_per_bar)
+    next_beat = (state.beat_in_bar + 1) % bar
+    if any((state.meter_id, next_beat, next_role) in ahead for next_role in next_roles):
+        return True
+    if state.beat_in_bar == 0 and state.boundary_lvl >= 2:
+        return any(
+            meter != state.meter_id and beat == 0 and next_role in next_roles
+            for meter, beat, next_role in ahead
+        )
+    return False
+
+
+# Fraction (1 / divisor) of K_max reserved for the states nearest the endpoint.
+ENDPOINT_RESERVE_DIVISOR = 4
+
+# Candidate-pool size per source: a multiple of the outdegree cap D_max, with a
+# floor so very small D_max still sees enough alternatives to reach the endpoint.
+CANDIDATE_POOL_FACTOR = 2
+MIN_CANDIDATE_POOL = 8
 
 
 class NeighborCache:
@@ -469,6 +573,19 @@ def build_sparse_graph(
     if len(end_layer) > resolved_sb.k_max:
         raise ValueError("end_layer size must be <= sb_config.k_max.")
 
+    # SDS 8.3-8.4: generate a candidate pool, score every edge, then bound the
+    # outdegree to sb_config.d_max by edge score + distance-to-go.  Truncating the
+    # (shuffled) proposal stream at exactly d_max would prune before scoring and
+    # can strand the bridge away from its endpoint.
+    generation_budget = max(d_max, resolved_sb.d_max * CANDIDATE_POOL_FACTOR, MIN_CANDIDATE_POOL)
+    # Pruning ranks states that can still hit the endpoint's meter/beat at T first.
+    feasible_positions = metrical_feasibility(
+        start_layer, end_layer, _allowed_meter_ids(resolved_style, resolved_vocabs), resolved_vocabs
+    )
+
+    def infeasible(state: BeatState, time_index: int) -> bool:
+        return not _metrically_feasible(state, time_index, feasible_positions, resolved_vocabs)
+
     layers = [start_layer]
     edge_layers: list[Tuple[Edge, ...]] = []
     diagnostics: list[LayerBuildDiagnostics] = []
@@ -506,7 +623,7 @@ def build_sparse_graph(
                     prior=resolved_prior,
                     context=_build_prior_context(source_state, end_layer, current_time),
                     rng=rng,
-                    d_max=d_max,
+                    d_max=generation_budget,
                 )
 
             raw_candidate_count += candidate_result.proposed_count
@@ -547,6 +664,7 @@ def build_sparse_graph(
             ]
             source_edges.sort(
                 key=lambda edge: (
+                    infeasible(edge.target, next_time),
                     -_edge_priority_score(
                         edge,
                         steps_remaining,
@@ -588,6 +706,7 @@ def build_sparse_graph(
                 ranked_candidates = sorted(
                     unique_candidates,
                     key=lambda state: (
+                        infeasible(state, next_time),
                         -_pruning_score(
                             state,
                             best_incoming[state],
@@ -600,9 +719,24 @@ def build_sparse_graph(
                         _state_sort_key(state),
                     ),
                 )
-                kept_states = tuple(ranked_candidates[: resolved_sb.k_max])
+                # SDS 8.4 distance-to-go: reserve part of the layer for the states
+                # closest to the endpoint, so the accumulated score cannot drain
+                # every endpoint-compatible key/chord from the layer before T.
+                reserve = resolved_sb.k_max // ENDPOINT_RESERVE_DIVISOR
+                closest = sorted(
+                    unique_candidates,
+                    key=lambda state: (
+                        infeasible(state, next_time),
+                        _fast_endpoint_distance(state, end_layer, resolved_vocabs, resolved_edo),
+                        _state_sort_key(state),
+                    ),
+                )[:reserve]
+                closest_set = set(closest)
+                kept_states = tuple(closest) + tuple(
+                    state for state in ranked_candidates if state not in closest_set
+                )[: resolved_sb.k_max - len(closest)]
                 kept_state_set = set(kept_states)
-                for state in ranked_candidates[resolved_sb.k_max :]:
+                for state in (s for s in ranked_candidates if s not in kept_state_set):
                     pruned_states.append(
                         PrunedState(
                             time_index=next_time,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from enum import IntEnum
 from math import isclose, isfinite
 from typing import TYPE_CHECKING, Any, Iterator, Tuple
 
@@ -146,12 +147,38 @@ class BeatState:
         return f"BeatState({rendered})"
 
 
+class DrumVoice(IntEnum):
+    """Abstract, renderer-independent percussion voices.
+
+    Percussion NoteEvents carry a ``DrumVoice`` value in ``h`` (instead of an EDO
+    pitch height); the MIDI renderer maps voices to General MIDI keys.  This keeps
+    decoding independent of MIDI details (spec SDS 12.2).
+    """
+
+    KICK = 0
+    SNARE = 1
+    SIDE_STICK = 2
+    CLOSED_HAT = 3
+    PEDAL_HAT = 4
+    OPEN_HAT = 5
+    RIDE = 6
+    RIDE_BELL = 7
+    CRASH = 8
+    HIGH_TOM = 9
+    MID_TOM = 10
+    LOW_TOM = 11
+    FLOOR_TOM = 12
+
+
 @dataclass(frozen=True)
 class NoteEvent:
     """Canonical score-level symbolic note event.
 
     Matches the design spec fields:
       (ton, toff, h, v, e, track)
+
+    ``h`` is a pitch height in EDO steps, except on percussion tracks, where it is
+    a :class:`DrumVoice` id that the MIDI renderer maps to a General MIDI key.
     """
 
     ton: int

@@ -23,11 +23,15 @@ from aimusic.core.config import (
     StyleConfig,
 )
 from aimusic.core.core_types import Score
+from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
-from aimusic.decode import decode_path_to_score
+from aimusic.decode import decode_path_to_score, tension_curve
 from aimusic.planning.plans import (
+    MethodAPlanResult,
     MethodARunConfig,
+    MethodBPlanResult,
     MethodBRunConfig,
+    SectionWisePlanResult,
     run_method_a,
     run_method_a_sectioned,
     run_method_b,
@@ -36,13 +40,6 @@ from aimusic.render import render_midi
 from aimusic.render.midi_render import TrackInstrumentConfig
 from aimusic.scoring.priors import NullPrior, Prior, load_neural_prior
 from aimusic.theory.edo import EDO
-
-ROLE_TENSION = {
-    "hold": 0.20,
-    "prep": 0.45,
-    "change": 0.65,
-    "cad": 0.90,
-}
 
 
 def _json_ready(value: Any) -> Any:
@@ -76,31 +73,25 @@ def _segment_timeline(values: Iterable[str]) -> list[TimelineEvent]:
     return events
 
 
-def _build_structural_diagnostics(path: tuple[Any, ...], vocabularies: Any) -> StructuralDiagnostics:
+def _build_structural_diagnostics(
+    path: tuple[Any, ...], vocabularies: Any, edo: int = 12
+) -> StructuralDiagnostics:
     decoded_states = path[:-1] if len(path) > 1 else path
     key_labels = [vocabularies.keys.token_for_id(state.key_id).label for state in decoded_states]
     chord_labels = [vocabularies.chords.token_for_id(state.chord_id).label for state in decoded_states]
     role_labels = [vocabularies.roles.token_for_id(state.role_id).label for state in decoded_states]
     groove_labels = [vocabularies.grooves.token_for_id(state.groove_id).label for state in decoded_states]
     boundaries = [float(index) for index, state in enumerate(decoded_states) if state.boundary_lvl > 0]
-    tension_curve = [
-        (
-            float(index),
-            min(
-                1.0,
-                ROLE_TENSION[vocabularies.roles.token_for_id(state.role_id).label]
-                + (0.05 * state.boundary_lvl),
-            ),
-        )
-        for index, state in enumerate(decoded_states)
-    ]
+    # Spec 14.2: tension curve derived from tonal distances and roles (same tau(t) as the decoder).
+    tension_values = tension_curve(decoded_states, vocabularies, edo)
+    tension_points = [(float(index), round(value, 4)) for index, value in enumerate(tension_values)]
     return StructuralDiagnostics(
         key_timeline=tuple(_segment_timeline(key_labels)),
         chord_timeline=tuple(_segment_timeline(chord_labels)),
         role_timeline=tuple(_segment_timeline(role_labels)),
         groove_timeline=tuple(_segment_timeline(groove_labels)),
         boundaries=tuple(boundaries),
-        tension_curve=tuple(tension_curve),
+        tension_curve=tuple(tension_points),
     )
 
 
@@ -170,13 +161,16 @@ def handle_generate(args: argparse.Namespace) -> None:
         bass_density=args.bass_density,
         comping_density=args.comping_density,
         lead_density=args.lead_density,
+        decoder_style=getattr(args, "decoder_style", "natural"),
+        humanize=not getattr(args, "no_humanize", False),
+        swing_ratio=getattr(args, "swing_ratio", 0.64),
     )
     prior = _build_prior(args)
     if args.method == "b":
         if args.section_names.strip():
             raise ValueError("--section-names currently applies to Method A section-wise planning.")
         midpoint = args.loop_midpoint if args.loop_midpoint is not None else args.beats // 2
-        run_config: MethodARunConfig | MethodBRunConfig = MethodBRunConfig(
+        b_config = MethodBRunConfig(
             total_beats=args.beats,
             seed=args.seed,
             use_sampling=args.sample_path,
@@ -185,13 +179,16 @@ def handle_generate(args: argparse.Namespace) -> None:
             plan_config=PlanConfig(method=PlanMethod.METHOD_B, loop_midpoint=midpoint),
             edo=args.edo,
         )
-        plan_result = run_method_b(run_config, prior=prior)
+        b_result = run_method_b(b_config, prior=prior)
+        run_config: MethodARunConfig | MethodBRunConfig = b_config
+        plan_result: MethodAPlanResult | MethodBPlanResult | SectionWisePlanResult = b_result
+        section_starts: tuple[int, ...] | None = (0, midpoint)  # the middle passage is a landmark
         sb_stats = SBDiagnostics.from_solutions(
-            (plan_result.leg1.sb_solution, plan_result.leg2.sb_solution)
+            (b_result.leg1.sb_solution, b_result.leg2.sb_solution)
         )
         sb_legs = {
-            "start_to_middle": SBDiagnostics.from_solution(plan_result.leg1.sb_solution),
-            "middle_to_start": SBDiagnostics.from_solution(plan_result.leg2.sb_solution),
+            "start_to_middle": SBDiagnostics.from_solution(b_result.leg1.sb_solution),
+            "middle_to_start": SBDiagnostics.from_solution(b_result.leg2.sb_solution),
         }
     else:
         if args.loop_midpoint is not None:
@@ -204,7 +201,7 @@ def handle_generate(args: argparse.Namespace) -> None:
             if section_names
             else SectioningStrategy.SINGLE_PASS
         )
-        run_config = MethodARunConfig(
+        a_config = MethodARunConfig(
             total_beats=args.beats,
             seed=args.seed,
             use_sampling=args.sample_path,
@@ -217,18 +214,23 @@ def handle_generate(args: argparse.Namespace) -> None:
             ),
             edo=args.edo,
         )
+        run_config = a_config
         if sectioning is SectioningStrategy.SECTION_WISE:
-            plan_result = run_method_a_sectioned(run_config, prior=prior)
+            sectioned = run_method_a_sectioned(a_config, prior=prior)
+            plan_result = sectioned
+            section_starts = tuple(item.section.start_time for item in sectioned.section_results)
             sb_stats = SBDiagnostics.from_solutions(
-                tuple(item.sb_solution for item in plan_result.section_results)
+                tuple(item.sb_solution for item in sectioned.section_results)
             )
             sb_legs = {
                 item.section.name: SBDiagnostics.from_solution(item.sb_solution)
-                for item in plan_result.section_results
+                for item in sectioned.section_results
             }
         else:
-            plan_result = run_method_a(run_config, prior=prior)
-            sb_stats = SBDiagnostics.from_solution(plan_result.sb_solution)
+            single = run_method_a(a_config, prior=prior)
+            plan_result = single
+            section_starts = None  # inferred from the boundary tokens
+            sb_stats = SBDiagnostics.from_solution(single.sb_solution)
             sb_legs = {}
     score = decode_path_to_score(
         plan_result.path,
@@ -236,8 +238,10 @@ def handle_generate(args: argparse.Namespace) -> None:
         vocabularies=plan_result.vocabularies,
         edo=args.edo,
         tempo_bpm=args.tempo_bpm,
+        rng=RNGKey(seed=args.seed).spawn(7),
+        section_starts=section_starts,
     )
-    structural_stats = _build_structural_diagnostics(plan_result.path, plan_result.vocabularies)
+    structural_stats = _build_structural_diagnostics(plan_result.path, plan_result.vocabularies, args.edo)
     manifest = RunManifest(
         seed=args.seed,
         config_dump=_json_ready(
@@ -379,6 +383,18 @@ def main() -> None:
     gen_parser.add_argument("--bass-density", type=float, default=0.60)
     gen_parser.add_argument("--comping-density", type=float, default=0.55)
     gen_parser.add_argument("--lead-density", type=float, default=0.45)
+    gen_parser.add_argument(
+        "--decoder-style",
+        choices=("natural", "basic"),
+        default="natural",
+        help="natural: phrase/groove-aware decoder; basic: original one-event-per-beat decoder",
+    )
+    gen_parser.add_argument(
+        "--no-humanize", action="store_true", help="Disable microtiming/velocity humanization"
+    )
+    gen_parser.add_argument(
+        "--swing-ratio", type=float, default=0.64, help="Swung off-beat position (0.5 = straight)"
+    )
     gen_parser.add_argument("--base-tuning", type=int, default=0)
     gen_parser.add_argument("--pitch-bend-range", type=int, default=2)
     gen_parser.add_argument(

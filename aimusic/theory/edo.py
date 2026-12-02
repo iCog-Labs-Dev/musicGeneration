@@ -2,6 +2,19 @@ from typing import Tuple
 from aimusic.core.config import EDOConfig, MicrotonalRendering
 
 
+def register_to_steps(register: Tuple[int, int], edo: int) -> Tuple[int, int]:
+    """Convert a register given in 12-EDO reference units (MIDI note numbers at
+    base tuning 0) into EDO pitch-height steps.
+
+    Decoder registers are configured once, independent of N; every decoder must
+    convert them through this function so pitch heights stay EDO-native.
+    """
+    low, high = register
+    if edo == 12:
+        return int(low), int(high)
+    return int(round(low * edo / 12)), int(round(high * edo / 12))
+
+
 class EDO:
     """
     Represents an Equal Division of the Octave (EDO) system

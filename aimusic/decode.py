@@ -1,19 +1,69 @@
+"""BeatState path -> multi-track Score; track generators (SDS 11, 13).
+
+Public spec API:
+
+* ``decode_path(path, ..., rng) -> (Score, rng)``: decode a structural trajectory.
+* ``gen_drums / gen_bass / gen_comping / gen_lead(path, window, rng) -> (events, rng)``:
+  pure per-track generators (SDS 11.2), implemented in ``aimusic.decoding.natural``.
+* ``groove_grid`` / ``build_groove_grids``: sub-beat grids from groove tokens (notes 8.1).
+* ``beat_tension`` / ``tension_curve``: tension scalar tau(t) (notes 8.4).
+
+``decode_path_to_score`` is a convenience wrapper returning only the Score.
+``decoder_style="basic"`` keeps the original one-event-per-beat rule decoder.
+"""
+
 from __future__ import annotations
 
 from typing import Iterable, Optional, Sequence, Tuple
 
 from aimusic.core.config import DecodeConfig
-from aimusic.core.core_types import BeatState, NoteEvent, Score
+from aimusic.core.core_types import BeatState, DrumVoice, NoteEvent, Score
+from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import ChordToken, GrooveToken, Vocabularies
-from aimusic.theory.tonal import chord_pitch_classes, get_fifth_steps, pc
+from aimusic.decoding import (
+    DecodeWindow,
+    GrooveGrid,
+    beat_tension,
+    gen_bass,
+    gen_comping,
+    gen_drums,
+    gen_lead,
+    groove_grid,
+    humanize_events,
+    tension_curve,
+)
+from aimusic.theory.edo import register_to_steps
+from aimusic.theory.tonal import LEAP_MIN_SEMITONES, chord_pitch_classes, get_fifth_steps, head_pitch_class, pc
 
+
+__all__ = [
+    "DEFAULT_TICKS_PER_BEAT",
+    "DecodeWindow",
+    "GrooveGrid",
+    "beat_tension",
+    "build_groove_grids",
+    "build_subbeat_grid",
+    "decode_path",
+    "decode_path_to_score",
+    "gen_bass",
+    "gen_comping",
+    "gen_drums",
+    "gen_lead",
+    "generate_bass_events",
+    "generate_comping_events",
+    "generate_drum_events",
+    "generate_lead_events",
+    "groove_grid",
+    "tension_curve",
+]
 
 DEFAULT_TICKS_PER_BEAT = 480
+# Renderer-independent percussion voices (the renderer maps them to MIDI keys).
 DRUM_PITCHES = {
-    "kick": 36,
-    "snare": 38,
-    "hat_closed": 42,
-    "hat_open": 46,
+    "kick": int(DrumVoice.KICK),
+    "snare": int(DrumVoice.SNARE),
+    "hat_closed": int(DrumVoice.CLOSED_HAT),
+    "hat_open": int(DrumVoice.OPEN_HAT),
 }
 
 
@@ -50,7 +100,13 @@ def _role_label(state: BeatState, vocabularies: Vocabularies) -> str:
 
 
 def _head_label(state: BeatState, vocabularies: Vocabularies) -> str:
-    return vocabularies.heads.token_for_id(state.head_id).label
+    """Head tone type (kappa)."""
+    return vocabularies.heads.token_for_id(state.head_id).tone
+
+
+def _head_motion(state: BeatState, vocabularies: Vocabularies) -> str:
+    """Head motion type (rho)."""
+    return vocabularies.heads.token_for_id(state.head_id).motion
 
 
 def _meter_beats(state: BeatState, vocabularies: Vocabularies) -> int:
@@ -61,16 +117,11 @@ def _strong_beats(state: BeatState, vocabularies: Vocabularies) -> Tuple[int, ..
     return vocabularies.meters.token_for_id(state.meter_id).strong_beats
 
 
-def _tension_level(state: BeatState, vocabularies: Vocabularies) -> float:
-    role = _role_label(state, vocabularies)
-    tension = 0.2 + (0.18 * state.boundary_lvl)
-    if role == "prep":
-        tension += 0.15
-    elif role == "change":
-        tension += 0.2
-    elif role == "cad":
-        tension += 0.28
-    return min(1.0, tension)
+def _tension_levels(
+    states: Sequence[BeatState], vocabularies: Vocabularies, edo: int
+) -> Tuple[float, ...]:
+    """Spec tension tau(t) (harmonic distance + role, notes 8.4) for each state."""
+    return tension_curve(states, vocabularies, edo)
 
 
 def _unit_to_velocity(tension: float, decode_config: DecodeConfig) -> float:
@@ -163,34 +214,10 @@ def _nearest_pitch(
 
 
 def _head_pitch_class(state: BeatState, vocabularies: Vocabularies, edo: int) -> int:
+    """pc(h*) = tonic(k) + delta (spec notes 8.3); delta comes from the head tone and chord."""
     chord = _chord_token(state, vocabularies)
-    major_seventh = round(11 * edo / 12)
-    minor_seventh = round(10 * edo / 12)
-    diminished_seventh = round(9 * edo / 12)
-    seventh_interval = {
-        "maj": major_seventh,
-        "maj7": major_seventh,
-        "maj9": major_seventh,
-        "6": major_seventh,
-        "69": major_seventh,
-        "dim": diminished_seventh,
-        "dim7": diminished_seventh,
-    }.get(chord.quality, minor_seventh)
-    intervals = {
-        "root": 0,
-        "third": round(4 * edo / 12)
-        if chord.quality != "min" and chord.quality != "dim"
-        else round(3 * edo / 12),
-        "fifth": get_fifth_steps(edo),
-        "seventh": seventh_interval,
-        "upper_approach": 1,
-        "lower_approach": -1,
-        "extension": round(2 * edo / 12),
-        "rest": 0,
-    }
-    head = _head_label(state, vocabularies)
-    interval = intervals.get(head, 0)
-    return pc(chord.root_pc + interval, edo)
+    key_root = vocabularies.keys.token_for_id(state.key_id).root_pc
+    return head_pitch_class(_head_label(state, vocabularies), chord.root_pc, chord.quality, key_root, edo)
 
 
 def _clamp_leap(prev_pitch: Optional[int], next_pitch: int, max_leap: int) -> int:
@@ -263,9 +290,10 @@ def generate_bass_events(
     states = _decode_states(path, include_terminal_state=include_terminal_state)
     resolved_decode = DecodeConfig() if decode_config is None else decode_config
     events: list[NoteEvent] = []
+    tensions = _tension_levels(states, vocabularies, edo)
     prev_pitch: Optional[int] = None
     for beat_index, state in enumerate(states):
-        tension = _tension_level(state, vocabularies)
+        tension = tensions[beat_index]
         strong = state.beat_in_bar in _strong_beats(state, vocabularies)
         if not _should_emit(
             resolved_decode.bass_density, beat_index, tension, strong=strong
@@ -277,12 +305,12 @@ def generate_bass_events(
         pitch = _nearest_pitch(
             prev_pitch,
             (pitch_pc, pc(chord.root_pc + get_fifth_steps(edo), edo)),
-            resolved_decode.bass_register,
+            register_to_steps(resolved_decode.bass_register, edo),
             edo,
         )
         if state.boundary_lvl > 0:
             pitch = _fit_pitch_to_register(
-                chord.root_pc, resolved_decode.bass_register, edo
+                chord.root_pc, register_to_steps(resolved_decode.bass_register, edo), edo
             )
         ton = beat_index * ticks_per_beat
         duration = ticks_per_beat if role != "change" else ticks_per_beat // 2
@@ -311,13 +339,14 @@ def generate_comping_events(
     states = _decode_states(path, include_terminal_state=include_terminal_state)
     resolved_decode = DecodeConfig() if decode_config is None else decode_config
     events: list[NoteEvent] = []
+    tensions = _tension_levels(states, vocabularies, edo)
     previous_voicing: Optional[Tuple[int, ...]] = None
     for beat_index, state in enumerate(states):
         if resolved_decode.comping_density <= 0.0:
             continue
         groove = _groove_token(state, vocabularies)
         offsets = _family_offsets(groove, resolved_decode.subbeats_per_beat)
-        tension = _tension_level(state, vocabularies)
+        tension = tensions[beat_index]
         chord = _chord_token(state, vocabularies)
         pitch_classes = tuple(
             sorted(chord_pitch_classes(chord.root_pc, chord.quality, edo))
@@ -338,7 +367,7 @@ def generate_comping_events(
             )
             voices.append(
                 _nearest_pitch(
-                    prev_pitch, (target_pc,), resolved_decode.comping_register, edo
+                    prev_pitch, (target_pc,), register_to_steps(resolved_decode.comping_register, edo), edo
                 )
             )
         previous_voicing = tuple(sorted(voices))
@@ -373,9 +402,10 @@ def generate_lead_events(
     states = _decode_states(path, include_terminal_state=include_terminal_state)
     resolved_decode = DecodeConfig() if decode_config is None else decode_config
     events: list[NoteEvent] = []
+    tensions = _tension_levels(states, vocabularies, edo)
     prev_pitch: Optional[int] = None
     for beat_index, state in enumerate(states):
-        tension = _tension_level(state, vocabularies)
+        tension = tensions[beat_index]
         strong = state.beat_in_bar in _strong_beats(state, vocabularies)
         if not _should_emit(
             resolved_decode.lead_density, beat_index, tension, strong=strong
@@ -385,9 +415,19 @@ def generate_lead_events(
         if head == "rest" and state.boundary_lvl == 0:
             continue
         head_pc = _head_pitch_class(state, vocabularies, edo)
-        pitch = _nearest_pitch(
-            prev_pitch, (head_pc,), resolved_decode.lead_register, edo
-        )
+        register = register_to_steps(resolved_decode.lead_register, edo)
+        pitch = _nearest_pitch(prev_pitch, (head_pc,), register, edo)
+        if _head_motion(state, vocabularies) == "leap" and prev_pitch is not None:
+            # rho = leap: take the other octave if that is a real leap within range.
+            leap_min = round(LEAP_MIN_SEMITONES * edo / 12)
+            if abs(pitch - prev_pitch) < leap_min:
+                for other in (pitch + edo, pitch - edo):
+                    if (
+                        register[0] <= other <= register[1]
+                        and leap_min <= abs(other - prev_pitch) <= resolved_decode.max_lead_leap_steps
+                    ):
+                        pitch = other
+                        break
         pitch = _clamp_leap(prev_pitch, pitch, resolved_decode.max_lead_leap_steps)
         ton = beat_index * ticks_per_beat
         duration = ticks_per_beat if state.boundary_lvl > 0 else ticks_per_beat // 2
@@ -409,15 +449,17 @@ def generate_drum_events(
     *,
     decode_config: Optional[DecodeConfig] = None,
     vocabularies: Vocabularies,
+    edo: int = 12,
     ticks_per_beat: int = DEFAULT_TICKS_PER_BEAT,
     include_terminal_state: bool = False,
 ) -> Tuple[NoteEvent, ...]:
     states = _decode_states(path, include_terminal_state=include_terminal_state)
     resolved_decode = DecodeConfig() if decode_config is None else decode_config
     events: list[NoteEvent] = []
+    tensions = _tension_levels(states, vocabularies, edo)
     step_ticks = ticks_per_beat // resolved_decode.subbeats_per_beat
     for beat_index, state in enumerate(states):
-        tension = _tension_level(state, vocabularies)
+        tension = tensions[beat_index]
         strong = state.beat_in_bar in _strong_beats(state, vocabularies)
         if not _should_emit(
             resolved_decode.drum_density, beat_index, tension, strong=strong
@@ -449,6 +491,82 @@ def generate_drum_events(
     return _cleanup_events(events)
 
 
+def build_groove_grids(
+    path: Sequence[BeatState],
+    *,
+    vocabularies: Vocabularies,
+    decode_config: Optional[DecodeConfig] = None,
+    include_terminal_state: bool = False,
+) -> Tuple[GrooveGrid, ...]:
+    """Per-beat sub-beat grids (Q_t, onset mask, accent curve) from groove tokens (notes 8.1)."""
+    states = _decode_states(path, include_terminal_state=include_terminal_state)
+    resolved = DecodeConfig() if decode_config is None else decode_config
+    return tuple(
+        groove_grid(vocabularies.grooves.token_for_id(state.groove_id), resolved.swing_ratio)
+        for state in states
+    )
+
+
+def decode_path(
+    path: Sequence[BeatState],
+    *,
+    decode_config: Optional[DecodeConfig] = None,
+    vocabularies: Vocabularies,
+    edo: int = 12,
+    ticks_per_beat: int = DEFAULT_TICKS_PER_BEAT,
+    tempo_bpm: float = 120.0,
+    include_terminal_state: bool = False,
+    rng: RNGKey,
+    section_starts: Optional[Sequence[int]] = None,
+) -> Tuple[Score, RNGKey]:
+    """Decode a BeatState path into a multi-track Score, threading the RNG key (SDS 2.1).
+
+    The natural decoder combines the pure track generators ``gen_drums``,
+    ``gen_bass``, ``gen_comping`` and ``gen_lead`` (SDS 11.2), each given its own
+    key, then (optionally) applies humanization.  Returns the score and the
+    advanced key.
+
+    ``section_starts`` (beat indices) names the plan's real section starts, e.g.
+    the section-wise plan's sections or Method B's midpoint; without it, sections
+    are inferred from the boundary tokens (see ``aimusic.decoding.natural._form``).
+    """
+    states = _decode_states(path, include_terminal_state=include_terminal_state)
+    resolved_decode = DecodeConfig() if decode_config is None else decode_config
+    if resolved_decode.decoder_style == "basic":
+        return _decode_basic(states, resolved_decode, vocabularies, edo, ticks_per_beat, tempo_bpm), rng
+
+    window = DecodeWindow(0, len(states))
+    track_keys = rng.split(5)
+    events: list[NoteEvent] = []
+    for generator, key in zip((gen_comping, gen_bass, gen_lead, gen_drums), track_keys):
+        track_events, _ = generator(
+            states,
+            window,
+            key,
+            decode_config=resolved_decode,
+            vocabularies=vocabularies,
+            edo=edo,
+            ticks_per_beat=ticks_per_beat,
+            section_starts=section_starts,
+        )
+        events.extend(track_events)
+    final_events: Tuple[NoteEvent, ...] = tuple(events)
+    if resolved_decode.humanize:
+        final_events, _ = humanize_events(
+            final_events,
+            decode_config=resolved_decode,
+            ticks_per_beat=ticks_per_beat,
+            tempo_bpm=tempo_bpm,
+            rng=track_keys[4],
+        )
+    score = Score(
+        note_events=_cleanup_events(final_events),
+        ticks_per_beat=ticks_per_beat,
+        tempo_bpm=tempo_bpm,
+    )
+    return score, rng.next_key(6)
+
+
 def decode_path_to_score(
     path: Sequence[BeatState],
     *,
@@ -458,10 +576,36 @@ def decode_path_to_score(
     ticks_per_beat: int = DEFAULT_TICKS_PER_BEAT,
     tempo_bpm: float = 120.0,
     include_terminal_state: bool = False,
+    rng: Optional[RNGKey] = None,
+    section_starts: Optional[Sequence[int]] = None,
 ) -> Score:
-    """Decode a BeatState path into a multi-track symbolic score."""
-    states = _decode_states(path, include_terminal_state=include_terminal_state)
-    resolved_decode = DecodeConfig() if decode_config is None else decode_config
+    """Convenience wrapper around :func:`decode_path` returning only the Score.
+
+    ``rng`` defaults to ``RNGKey(0)``; use :func:`decode_path` to keep threading the key.
+    """
+    score, _ = decode_path(
+        path,
+        decode_config=decode_config,
+        vocabularies=vocabularies,
+        edo=edo,
+        ticks_per_beat=ticks_per_beat,
+        tempo_bpm=tempo_bpm,
+        include_terminal_state=include_terminal_state,
+        rng=RNGKey(seed=0) if rng is None else rng,
+        section_starts=section_starts,
+    )
+    return score
+
+
+def _decode_basic(
+    states: Sequence[BeatState],
+    resolved_decode: DecodeConfig,
+    vocabularies: Vocabularies,
+    edo: int,
+    ticks_per_beat: int,
+    tempo_bpm: float,
+) -> Score:
+    """Original deterministic one-event-per-beat decoder (``decoder_style="basic"``)."""
     events = (
         list(
             generate_comping_events(
@@ -498,6 +642,7 @@ def decode_path_to_score(
                 states,
                 decode_config=resolved_decode,
                 vocabularies=vocabularies,
+                edo=edo,
                 ticks_per_beat=ticks_per_beat,
                 include_terminal_state=True,
             )

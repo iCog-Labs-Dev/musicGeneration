@@ -153,6 +153,109 @@ def chord_pitch_classes(
     )
 
 
+# Tension templates Ten(c) per chord quality (12-EDO semitones above the root).
+# Spec (notes §8.2): a chord token specifies PC(c) = Core(c) ∪ Ten(c).  Core is
+# the chord template itself; tensions are the idiomatic, function-safe colour
+# tones a voicing may optionally add (9/13 on major and dominant, 7/9 on minor).
+_CHORD_TENSIONS_12: Dict[str, Tuple[int, ...]] = {
+    "maj": (2, 9),
+    "min": (10, 2),
+    "7": (2, 9),
+    "dim": (9,),
+    "aug": (2,),
+    "maj7": (2, 9),
+    "m7": (2, 5),
+    "m7b5": (5,),
+    "dim7": (2,),
+    "6": (2,),
+    "m6": (2,),
+    "sus4": (10, 2),
+    "sus2": (10,),
+    "sus7": (2, 9),
+}
+
+
+def chord_core_and_tensions(
+    root_pc: int, quality: str, edo: int = 12
+) -> Tuple[Tuple[int, ...], Tuple[int, ...]]:
+    """Partition a chord token's pitch-class set into (Core, Ten), ordered by interval.
+
+    Core lists the chord template's pitch classes (root first, then third, fifth, ...);
+    Ten lists optional tensions in preference order, excluding anything already in Core.
+    All arithmetic is in Z_edo.
+    """
+    intervals = _CHORD_INTERVALS_12.get(quality)
+    if intervals is None:
+        raise ValueError(f"Unknown chord quality: {quality!r}")
+    core: list[int] = []
+    for iv in intervals:
+        value = pc(root_pc + _scale_interval(iv, edo), edo)
+        if value not in core:
+            core.append(value)
+    tensions: list[int] = []
+    for iv in _CHORD_TENSIONS_12.get(quality, ()):
+        value = pc(root_pc + _scale_interval(iv, edo), edo)
+        if value not in core and value not in tensions:
+            tensions.append(value)
+    return tuple(core), tuple(tensions)
+
+
+# Melodic head token pi = (delta, kappa, rho)  (spec notes 7.1 / 8.3)
+# -------------------------------------------------------------------
+# kappa (tone type) is the head token's ``tone``: a chord-relative degree
+# ("root", "third", ...), an extension, or a chromatic approach.  Given the
+# chord, kappa fixes the head pitch class; delta is that pitch class measured
+# from the region tonic, so pc(h*) = tonic(k) + delta (mod N).  rho (motion
+# type) says how the head is reached from the previous head.
+
+HEAD_MOTIONS: Tuple[str, ...] = ("step", "leap", "repeat")
+#: Largest step and smallest leap, in 12-EDO semitones (scaled to any EDO).
+STEP_MAX_SEMITONES = 2
+LEAP_MIN_SEMITONES = 3
+
+
+def head_interval_12(tone: str, quality: str) -> int:
+    """Interval of head tone ``tone`` above the chord root, in 12-EDO semitones."""
+    template = _CHORD_INTERVALS_12.get(quality, (0, 4, 7))
+    if tone == "third":
+        return 3 if 3 in template and 4 not in template else 4
+    if tone == "fifth":
+        if 7 in template:
+            return 7
+        return 6 if 6 in template else (8 if 8 in template else 7)
+    if tone == "seventh":
+        sevenths = [iv for iv in template if iv in (9, 10, 11)]
+        if sevenths and len(template) >= 4:
+            return sevenths[-1]
+        return {"maj": 11, "dim": 9}.get(quality, 10)
+    return {"extension": 2, "upper_approach": 1, "lower_approach": -1}.get(tone, 0)
+
+
+def head_delta(tone: str, chord_root_pc: int, quality: str, key_root_pc: int, edo: int = 12) -> int:
+    """delta: the head's pitch class relative to the region tonic, in Z_edo."""
+    return pc(chord_root_pc + _scale_interval(head_interval_12(tone, quality), edo) - key_root_pc, edo)
+
+
+def head_pitch_class(tone: str, chord_root_pc: int, quality: str, key_root_pc: int, edo: int = 12) -> int:
+    """pc(h*) = tonic(k) + delta (mod N)."""
+    return pc(key_root_pc + head_delta(tone, chord_root_pc, quality, key_root_pc, edo), edo)
+
+
+def feasible_head_motions(prev_pc: int, next_pc: int, edo: int = 12) -> FrozenSet[str]:
+    """Motion types that can realise a move between two head pitch classes.
+
+    A repeat needs the same pitch class and a step needs one at most
+    ``STEP_MAX_SEMITONES`` away; a leap is always possible (at worst by octave).
+    """
+    distance = min(pc(next_pc - prev_pc, edo), pc(prev_pc - next_pc, edo))
+    motions = {"leap"}
+    if distance == 0:
+        motions.add("repeat")
+    elif distance <= max(1, _scale_interval(STEP_MAX_SEMITONES, edo)):
+        motions.add("step")
+    return frozenset(motions)
+
+
 # ===================================================================
 # 3. Functional classification
 # ===================================================================

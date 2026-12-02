@@ -7,11 +7,38 @@ from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
 import mido
 
 from aimusic.core.config import MicrotonalRendering
-from aimusic.core.core_types import NoteEvent, Score
+from aimusic.core.core_types import DrumVoice, NoteEvent, Score
 from aimusic.theory.edo import EDO
 
 
 DEFAULT_DRUM_CHANNEL = 9
+
+# Abstract percussion voices (decoder output) -> General MIDI percussion keys.
+GM_DRUM_KEYS: Dict[int, int] = {
+    DrumVoice.KICK: 36,
+    DrumVoice.SNARE: 38,
+    DrumVoice.SIDE_STICK: 37,
+    DrumVoice.CLOSED_HAT: 42,
+    DrumVoice.PEDAL_HAT: 44,
+    DrumVoice.OPEN_HAT: 46,
+    DrumVoice.RIDE: 51,
+    DrumVoice.RIDE_BELL: 53,
+    DrumVoice.CRASH: 49,
+    DrumVoice.HIGH_TOM: 50,
+    DrumVoice.MID_TOM: 47,
+    DrumVoice.LOW_TOM: 45,
+    DrumVoice.FLOOR_TOM: 43,
+}
+
+
+def drum_midi_key(height: int) -> int:
+    """Map a percussion event's ``h`` to a GM key.
+
+    ``DrumVoice`` values are mapped; anything else is treated as a literal GM key
+    (backward compatible with scores that stored GM numbers).  Percussion never
+    goes through EDO pitch conversion.
+    """
+    return GM_DRUM_KEYS.get(height, _clamp_midi_value(height))
 MELODIC_CHANNELS = tuple(channel for channel in range(1, 16) if channel != DEFAULT_DRUM_CHANNEL)
 
 
@@ -63,7 +90,7 @@ def _track_spec(
     specs = {
         "bass": _TrackSpec(track_name=track_name, program=33),
         "comping": _TrackSpec(track_name=track_name, program=4),
-        "lead": _TrackSpec(track_name=track_name, program=81),
+        "lead": _TrackSpec(track_name=track_name, program=65),
         "drums": _TrackSpec(track_name=track_name, program=None, is_drum=True),
     }
     return specs.get(normalized, _TrackSpec(track_name=track_name, program=0))
@@ -182,6 +209,30 @@ def _mpe_setup_events(channels: Sequence[int], pb_range: int) -> List[Tuple[int,
     return events
 
 
+# Default stereo mix per symbolic track: (volume CC7, pan CC10, reverb send CC91).
+# Spreading instruments in the stereo field and adding some room makes General
+# MIDI playback sound far less like a single dry synthesizer.
+_TRACK_MIX: Dict[str, Tuple[int, int, int]] = {
+    "drums": (105, 64, 30),
+    "bass": (100, 60, 15),
+    "comping": (86, 42, 50),
+    "lead": (98, 86, 55),
+}
+
+
+def _mix_events(track_name: str, channels: Iterable[int]) -> List[Tuple[int, int, str, int, int, int]]:
+    mix = _TRACK_MIX.get(track_name.strip().lower())
+    if mix is None:
+        return []
+    volume, pan, reverb = mix
+    events: List[Tuple[int, int, str, int, int, int]] = []
+    for channel in tuple(dict.fromkeys(channels)):
+        events.append((0, -8, "control_change", 7, volume, channel))
+        events.append((0, -7, "control_change", 10, pan, channel))
+        events.append((0, -6, "control_change", 91, reverb, channel))
+    return events
+
+
 def _program_change_events(program: int, channels: Iterable[int]) -> List[Tuple[int, int, str, int, int, int]]:
     return [
         (0, -5, "program_change", program, 0, channel)
@@ -198,7 +249,10 @@ def _note_events_for_track(
 ) -> List[Tuple[int, int, str, int, int, int]]:
     events: List[Tuple[int, int, str, int, int, int]] = []
     for track_note, channel in track_notes:
-        midi_note, pitch_bend = edo.to_midi(track_note.note.pitch_height)
+        if is_drum:
+            midi_note, pitch_bend = drum_midi_key(track_note.note.pitch_height), 0
+        else:
+            midi_note, pitch_bend = edo.to_midi(track_note.note.pitch_height)
         start_tick = int(track_note.note.start_time * ticks_per_beat)
         end_tick = int(track_note.note.end_time * ticks_per_beat)
 
@@ -390,6 +444,7 @@ def _build_multitrack_midi(
         events: list[tuple[int, int, str, int, int, int]] = []
         if spec.program is not None:
             events.extend(_program_change_events(spec.program, (channel for _, channel in notes_for_track)))
+        events.extend(_mix_events(track_name, (channel for _, channel in notes_for_track)))
         events.extend(
             _note_events_for_track(
                 notes_for_track,
