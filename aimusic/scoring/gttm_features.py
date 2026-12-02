@@ -152,6 +152,8 @@ class TransitionWindow:
 
     left_state: Optional[BeatState] = None
     right_state: Optional[BeatState] = None
+    #: Bars completed when the next state starts, counted exactly along the path.
+    bar_index: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -445,14 +447,15 @@ def phrase_periodicity_feature(
     transition time ``t`` (the SB problem's local clock: 0 is the start of the
     piece, leg, or section) to place phrase-level boundaries (``boundary_lvl >= 2``)
     on a ``PHRASE_BARS`` grid and section-level ones (``>= 3``) on a
-    ``SECTION_BARS`` grid.  Bars are counted in the next state's meter, which is
-    exact for a constant meter and an approximation across meter changes.
+    ``SECTION_BARS`` grid.  The graph builder supplies the exact bar
+    count in ``window.bar_index``; without it, bars are estimated in the next
+    state's meter, which is exact only for a constant meter.
     """
-    del prev_state, window, vocabularies, edo
+    del prev_state, vocabularies, edo
     if next_state.beat_in_bar != 0:
         return 0.0
     beats = beats_per_bar(next_state.meter_id, meters)
-    bar = (t + 1) // beats
+    bar = (t + 1) // beats if window is None or window.bar_index is None else window.bar_index
     on_phrase_grid = bar % PHRASE_BARS == 0
     level = next_state.boundary_lvl
     if level < 2:
@@ -716,8 +719,8 @@ def head_motion_feature(
 ) -> float:
     """Melodic motion type rho of the head token (spec notes 7.1 / 8.3).
 
-    Conjunct (stepwise) motion is the default preference; leaps belong on strong
-    beats or boundaries and should be followed by a step (gap fill); a repeated
+    Conjunct (stepwise) motion is the default preference; leaps are exceptions
+    that cost least on strong beats or boundaries and should be followed by a step (gap fill); a repeated
     head suits prolongation.  A motion the two head pitch classes cannot realise
     (e.g. a "step" between notes a fifth apart) is penalised rather than gated,
     so endpoint states with a fixed head motion always stay reachable.
@@ -742,8 +745,8 @@ def head_motion_feature(
         role = _role_token(next_state, resolved_vocabs)
         return 0.15 if role is not None and role.label == "hold" else -0.1
     if prev_head.motion == "leap":
-        return -0.6
-    return 0.1 if accented else -0.3
+        return -1.6
+    return -0.5 if accented else -1.0
 
 
 def groove_continuity_feature(

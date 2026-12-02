@@ -535,7 +535,8 @@ class TestHeadTokenDeltaKappaRho(unittest.TestCase):
         self.assertIn("fifth:leap", strong)
         weak = {VOCABS.heads.token_for_id(i).label for i in propose_head_ids(
             chord_id, meter_id, 1, 0, hold, VOCABS, prev_state=prev)}
-        self.assertFalse(any(label.endswith(":leap") for label in weak if not label.startswith("extension")))
+        self.assertIn("root:repeat", weak)
+        self.assertFalse(any(label.endswith(":leap") for label in weak))
 
     def test_motion_feature_penalises_unrealisable_motion(self):
         from aimusic.scoring.gttm_features import head_motion_feature

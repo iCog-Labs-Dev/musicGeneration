@@ -306,7 +306,11 @@ groove_id
   forms; `third:leap`, `root:repeat`, … are appended after them, so ids 0–7 are unchanged.
 
 Candidate generation only proposes motions the two head pitch classes can realise. Leaps are
-offered on strong beats and boundaries, and on weak beats only when no smoother motion exists. The `head_motion` GTTM feature prefers stepwise motion
+offered on strong beats and boundaries, and on weak beats only when no tone can be reached smoothly.
+
+The meter changes only between complete bars, at a phrase boundary. The graph builder counts
+bars along each path, so phrase boundaries fall on a 4-bar grid and section boundaries on a
+16-bar grid, also across meter changes; a piece, leg or section may end on any bar. The `head_motion` GTTM feature prefers stepwise motion
 and gap-fill after a leap. The decoders place each head note to realise its ρ.
 
 ### 6.3 Score-Level Representation

@@ -6,7 +6,7 @@ from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, Layer
 from aimusic.planning.graph import build_sparse_graph
 from aimusic.scoring.priors import NeuralPrior
-from aimusic.core.vocab import DEFAULT_VOCABULARIES
+from aimusic.core.vocab import DEFAULT_VOCABULARIES, build_default_vocabularies
 from aimusic.planning.graph import StitchAnchor, NeighborCache, GraphDiagnostics, _cached_endpoint_distance
 
 
@@ -361,28 +361,72 @@ class TestMetricalFeasibility(unittest.TestCase):
         end = Layer(time_index=128, states=(state(boundary="phrase", role="cad"),))
         return metrical_feasibility(start, end, meter_ids, VOCABS)
 
-    def test_marks_positions_that_cannot_reach_the_endpoint_beat(self):
-        from aimusic.planning.graph import _metrically_feasible
+    def _reaches(self, beat_state, time_index, bar):
+        from aimusic.planning.graph import _position
 
-        feasible = self._feasible()
+        return _position(beat_state, bar, VOCABS) in self._feasible()[time_index]
+
+    def test_marks_positions_that_cannot_reach_the_endpoint_beat(self):
         # Beat 4 of 7/4 one beat before a 4/4 downbeat cannot get there in time.
-        self.assertFalse(_metrically_feasible(state(meter="7/4", beat=4, role="prep"), 127, feasible, VOCABS))
-        self.assertTrue(_metrically_feasible(state(beat=3, role="prep"), 127, feasible, VOCABS))
-        # A downbeat with a phrase boundary may switch meter; without one it may not.
-        self.assertTrue(
-            _metrically_feasible(state(meter="7/4", boundary="phrase", role="prep"), 123, feasible, VOCABS)
-        )
-        self.assertFalse(_metrically_feasible(state(meter="7/4", role="prep"), 123, feasible, VOCABS))
-        self.assertTrue(_metrically_feasible(state(), 0, feasible, VOCABS))
+        self.assertFalse(self._reaches(state(meter="7/4", beat=4, role="prep"), 127, 0))
+        self.assertTrue(self._reaches(state(beat=3, role="prep"), 127, 0))
+        self.assertTrue(self._reaches(state(), 0, 0))
+
+    def test_meter_changes_only_on_the_phrase_grid(self):
+        # 7/4 bar ending five beats before the end: one 4/4 bar is left after it, so
+        # the switch to 4/4 must happen here, which needs the next bar to open a phrase.
+        seven = state(meter="7/4", beat=6, role="prep")
+        self.assertTrue(self._reaches(seven, 123, 3))
+        self.assertFalse(self._reaches(seven, 123, 1))
 
     def test_marks_roles_that_cannot_reach_the_endpoint_role(self):
-        from aimusic.planning.graph import _metrically_feasible
-
-        feasible = self._feasible()
         # hold -> cad is illegal, so a hold one beat before a cadence endpoint is a dead end,
         # while two beats out it can still go hold -> prep -> cad.
-        self.assertFalse(_metrically_feasible(state(beat=3, role="hold"), 127, feasible, VOCABS))
-        self.assertTrue(_metrically_feasible(state(beat=2, role="hold"), 126, feasible, VOCABS))
+        self.assertFalse(self._reaches(state(beat=3, role="hold"), 127, 0))
+        self.assertTrue(self._reaches(state(beat=2, role="hold"), 126, 0))
+
+
+class TestExactPhraseGrid(unittest.TestCase):
+    def test_every_path_keeps_whole_bars_and_the_phrase_grid(self):
+        style = StyleConfig(allowed_meters=("4/4", "3/4"), groove_families=("straight",))
+        vocabs = build_default_vocabularies(style)
+        four, three = (vocabs.meters.token_for_label(m).id for m in ("4/4", "3/4"))
+
+        def anchor(meter_id, boundary, role):
+            return BeatState(meter_id, 0, boundary, 0, 0, vocabs.roles.token_for_label(role).id, 1, 0)
+
+        # 16 beats of 4/4 (one phrase), then 24 beats of 3/4 (two phrases).
+        graph = build_sparse_graph(
+            Layer(time_index=0, states=(anchor(four, 3, "hold"),)),
+            Layer(time_index=40, states=(anchor(three, 2, "cad"),)),
+            40,
+            sb_config=SBConfig(horizon_t=40, k_max=48, d_max=12),
+            style_config=style,
+            vocabularies=vocabs,
+            rng=np.random.default_rng(1),
+            d_max=12,
+        )
+        self.assertEqual(len(graph.layers[-1].states), 1)
+        bars = {graph.layers[0].states[0]: 0}
+        meter_changes = 0
+        for time, edges in enumerate(graph.edges_by_time):
+            following = {}
+            for edge in edges:
+                if edge.source not in bars:
+                    continue
+                length = vocabs.meters.token_for_id(edge.source.meter_id).beats_per_bar
+                bar_end = edge.source.beat_in_bar == length - 1
+                bar = bars[edge.source] + int(bar_end)
+                if edge.target.beat_in_bar == 0:
+                    self.assertTrue(bar_end, "bar cut short")
+                meter_changes += edge.source.meter_id != edge.target.meter_id
+                if time + 1 < 40:
+                    if edge.target.boundary_lvl >= 2:
+                        self.assertEqual(bar % 4, 0)
+                    # every path into a state agrees on the bar count
+                    self.assertEqual(following.setdefault(edge.target, bar) % 16, bar % 16)
+            bars = following
+        self.assertGreater(meter_changes, 0)
 
 
 if __name__ == "__main__":

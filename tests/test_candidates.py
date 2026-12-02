@@ -59,7 +59,21 @@ class TestHardGatingRules(unittest.TestCase):
         )
 
         self.assertFalse(ok)
-        self.assertEqual(reason, "meter_change_requires_downbeat_source")
+        self.assertEqual(reason, "meter_change_requires_bar_end")
+
+    def test_meter_change_needs_a_complete_bar_and_a_phrase_boundary(self):
+        def check(beat, boundary):
+            return apply_meter_constraints(
+                state(meter="4/4", beat=beat),
+                state(meter="5/4", beat=0, boundary=boundary),
+                style_config=self.style,
+                vocabularies=VOCABS,
+            )
+
+        self.assertEqual(check(3, "phrase"), (True, None))
+        # A downbeat source would leave a one-beat bar behind.
+        self.assertEqual(check(0, "phrase"), (False, "meter_change_requires_bar_end"))
+        self.assertEqual(check(3, "local"), (False, "meter_change_requires_phrase_boundary"))
 
     def test_phrase_boundary_on_weak_beat_is_rejected(self):
         prev = state(beat=0, role="prep")

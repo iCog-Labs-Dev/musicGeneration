@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple, Union
 
 from aimusic.planning.candidates import (
     CandidateGenerationResult,
@@ -14,7 +14,7 @@ from aimusic.planning.candidates import (
 )
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, Edge, Layer
-from aimusic.scoring.gttm_features import is_strong_beat
+from aimusic.scoring.gttm_features import PHRASE_BARS, SECTION_BARS, TransitionWindow, is_strong_beat
 from aimusic.scoring.priors import (
     NullPrior,
     Prior,
@@ -130,7 +130,20 @@ def _fast_endpoint_distance(
     return min_dist
 
 
-MetricalPosition = Tuple[int, int, str]  # (meter_id, beat_in_bar, role label)
+MetricalPosition = Tuple[int, int, str, int]  # (meter_id, beat_in_bar, role label, bar % PHRASE_BARS)
+
+
+def next_bar_index(state: BeatState, bar: int, vocabularies: Vocabularies) -> int:
+    """Bar count (mod SECTION_BARS) of the beat after ``state``, which lies in bar ``bar``."""
+    bar_length = max(1, vocabularies.meters.token_for_id(state.meter_id).beats_per_bar)
+    return (bar + 1) % SECTION_BARS if state.beat_in_bar == bar_length - 1 else bar
+
+
+def max_boundary_level(bar: int) -> int:
+    """Largest boundary level allowed on the downbeat of bar ``bar`` (phrase / section grid)."""
+    if bar % SECTION_BARS == 0:
+        return 3
+    return 2 if bar % PHRASE_BARS == 0 else 1
 
 
 def metrical_feasibility(
@@ -139,20 +152,15 @@ def metrical_feasibility(
     meter_ids: Tuple[int, ...],
     vocabularies: Vocabularies,
 ) -> Dict[int, FrozenSet[MetricalPosition]]:
-    """Per time index, the (meter, beat, role) positions that can still land on ``end_layer`` exactly.
+    """Per time index, the positions that can still land on ``end_layer`` exactly.
 
-    Mirrors the candidate gating: inside a bar the beat advances modulo the bar
-    length, a meter change only happens from a downbeat to a downbeat, roles
-    follow ``LEGAL_ROLE_SUCCESSORS``, and a cadence needs a strong beat.  The pass
-    is optimistic about boundaries and harmony (it assumes any future strong beat
-    may carry whatever boundary a meter change or cadence needs);
-    :func:`_metrically_feasible` applies the exact boundary rule for the one step
-    it looks ahead.
+    Mirrors the gating: the meter changes only between bars and only where a
+    phrase may start (the ``PHRASE_BARS`` grid, or the endpoint itself), roles
+    follow ``LEGAL_ROLE_SUCCESSORS``, and a cadence needs a strong beat.  It is
+    optimistic about harmony and about which boundary a legal beat carries.
 
     The distance-to-go heuristic ignores time, so without this check K_max
-    pruning can keep only states that cannot reach the endpoint at exactly T:
-    e.g. beat 4 of 7/4 one beat before a 4/4 downbeat endpoint, or a layer of
-    "change" roles one beat before a "prep" endpoint (change -> prep is illegal).
+    pruning can keep only states that cannot reach the endpoint at exactly T.
     """
     meters = tuple(
         dict.fromkeys(
@@ -162,64 +170,48 @@ def metrical_feasibility(
         )
     )
     bars = {meter: max(1, vocabularies.meters.token_for_id(meter).beats_per_bar) for meter in meters}
-    roles = tuple(LEGAL_ROLE_SUCCESSORS)
     positions = tuple(
-        (meter, beat, role) for meter in meters for beat in range(bars[meter]) for role in roles
+        (meter, beat, role, phase)
+        for meter in meters
+        for beat in range(bars[meter])
+        for role in LEGAL_ROLE_SUCCESSORS
+        for phase in range(PHRASE_BARS)
     )
 
-    def successors(position: MetricalPosition) -> Tuple[MetricalPosition, ...]:
-        meter, beat, role = position
+    def successors(position: MetricalPosition, final: bool) -> Tuple[MetricalPosition, ...]:
+        meter, beat, role, phase = position
+        bar_end = beat == bars[meter] - 1
+        next_phase = (phase + 1) % PHRASE_BARS if bar_end else phase
         targets = [(meter, (beat + 1) % bars[meter])]
-        if beat == 0:
+        if bar_end and (final or next_phase == 0):
             targets += [(other, 0) for other in meters if other != meter]
-        following = []
-        for next_meter, next_beat in targets:
-            strong = is_strong_beat(next_beat, bars[next_meter])
-            for next_role in LEGAL_ROLE_SUCCESSORS[role]:
-                if next_role == "cad" and not strong:
-                    continue
-                following.append((next_meter, next_beat, next_role))
-        return tuple(following)
+        return tuple(
+            (next_meter, next_beat, next_role, next_phase)
+            for next_meter, next_beat in targets
+            for next_role in sorted(LEGAL_ROLE_SUCCESSORS[role])
+            if next_role != "cad" or is_strong_beat(next_beat, bars[next_meter])
+        )
 
-    following_map = {position: successors(position) for position in positions}
+    end_time = end_layer.time_index
     feasible: Dict[int, FrozenSet[MetricalPosition]] = {
-        end_layer.time_index: frozenset(
-            _position(state, vocabularies) for state in end_layer.states
+        end_time: frozenset(
+            _position(state, phase, vocabularies) for state in end_layer.states for phase in range(PHRASE_BARS)
         )
     }
-    for time in range(end_layer.time_index - 1, start_layer.time_index - 1, -1):
+    inner = {position: successors(position, False) for position in positions}
+    last = {position: successors(position, True) for position in positions}
+    for time in range(end_time - 1, start_layer.time_index - 1, -1):
         ahead = feasible[time + 1]
+        following = last if time == end_time - 1 else inner
         feasible[time] = frozenset(
-            position for position in positions if any(nxt in ahead for nxt in following_map[position])
+            position for position in positions if any(nxt in ahead for nxt in following[position])
         )
     return feasible
 
 
-def _position(state: BeatState, vocabularies: Vocabularies) -> MetricalPosition:
-    return (state.meter_id, state.beat_in_bar, vocabularies.roles.token_for_id(state.role_id).label)
-
-
-def _metrically_feasible(
-    state: BeatState,
-    time_index: int,
-    feasible: Mapping[int, FrozenSet[MetricalPosition]],
-    vocabularies: Vocabularies,
-) -> bool:
-    ahead = feasible.get(time_index + 1)
-    if ahead is None:  # the endpoint layer itself
-        return _position(state, vocabularies) in feasible.get(time_index, frozenset())
+def _position(state: BeatState, bar: int, vocabularies: Vocabularies) -> MetricalPosition:
     role = vocabularies.roles.token_for_id(state.role_id).label
-    next_roles = LEGAL_ROLE_SUCCESSORS[role]
-    bar = max(1, vocabularies.meters.token_for_id(state.meter_id).beats_per_bar)
-    next_beat = (state.beat_in_bar + 1) % bar
-    if any((state.meter_id, next_beat, next_role) in ahead for next_role in next_roles):
-        return True
-    if state.beat_in_bar == 0 and state.boundary_lvl >= 2:
-        return any(
-            meter != state.meter_id and beat == 0 and next_role in next_roles
-            for meter, beat, next_role in ahead
-        )
-    return False
+    return (state.meter_id, state.beat_in_bar, role, bar % PHRASE_BARS)
 
 
 # Fraction (1 / divisor) of K_max reserved for the states nearest the endpoint.
@@ -235,7 +227,8 @@ class NeighborCache:
     """Per-graph-build cache of legal BeatState successors."""
 
     def __init__(self) -> None:
-        self._store: Dict[BeatState, FrozenSet[BeatState]] = {}
+        # Keyed by source, plus the boundary cap when the caller sets one.
+        self._store: Dict[Union[BeatState, Tuple[BeatState, int]], FrozenSet[BeatState]] = {}
         self.hits: int = 0
         self.misses: int = 0
 
@@ -250,12 +243,16 @@ class NeighborCache:
         context: Optional["PriorContext"],
         rng: "np.random.Generator",
         d_max: int,
+        max_boundary_lvl: Optional[int] = None,
     ) -> "CandidateGenerationResult":
         """Return valid successors of *source*, using the cache when possible."""
-        if source in self._store:
+        key: Union[BeatState, Tuple[BeatState, int]] = (
+            source if max_boundary_lvl is None else (source, max_boundary_lvl)
+        )
+        if key in self._store:
             self.hits += 1
             cached_states = tuple(
-                sorted(self._store[source], key=_state_sort_key)
+                sorted(self._store[key], key=_state_sort_key)
             )
             return CandidateGenerationResult(
                 time_index=t,
@@ -274,8 +271,9 @@ class NeighborCache:
             vocabularies=vocabularies,
             prior=prior,
             context=context,
+            max_boundary_lvl=max_boundary_lvl,
         )
-        self._store[source] = frozenset(result.states)
+        self._store[key] = frozenset(result.states)
         return result
 
     @property
@@ -583,8 +581,15 @@ def build_sparse_graph(
         start_layer, end_layer, _allowed_meter_ids(resolved_style, resolved_vocabs), resolved_vocabs
     )
 
-    def infeasible(state: BeatState, time_index: int) -> bool:
-        return not _metrically_feasible(state, time_index, feasible_positions, resolved_vocabs)
+    def infeasible(state: BeatState, time_index: int, bar: int) -> bool:
+        return _position(state, bar, resolved_vocabs) not in feasible_positions[time_index]
+
+    # Exact form position.  A BeatState does not say how many bars have passed, so
+    # the builder labels each kept state with one bar count (mod SECTION_BARS) and
+    # keeps only incoming edges that agree with it.  Every path through the graph
+    # then has exact bar counts, also across meter changes, without enlarging the
+    # state.  The endpoint layer is exempt: the piece may end on any bar.
+    bar_of: Dict[BeatState, int] = {state: 0 for state in start_layer.states}
 
     layers = [start_layer]
     edge_layers: list[Tuple[Edge, ...]] = []
@@ -604,8 +609,11 @@ def build_sparse_graph(
         rejected: list[CandidateRejection] = []
         kept_edges: list[Edge] = []
         best_incoming: dict[BeatState, float] = {}
+        edge_bar: dict[BeatState, int] = {}  # source -> bar count of its successors
 
         for source_state in current_layer.states:
+            next_bar = next_bar_index(source_state, bar_of[source_state], resolved_vocabs)
+            edge_bar[source_state] = next_bar
             if final_step:
                 candidate_result = _candidate_result_for_target_layer(
                     source_state,
@@ -624,6 +632,7 @@ def build_sparse_graph(
                     context=_build_prior_context(source_state, end_layer, current_time),
                     rng=rng,
                     d_max=generation_budget,
+                    max_boundary_lvl=max_boundary_level(next_bar),
                 )
 
             raw_candidate_count += candidate_result.proposed_count
@@ -649,6 +658,7 @@ def build_sparse_graph(
             log_weights = calculate_transition_log_weights(
                 queries,
                 prior=resolved_prior,
+                windows=(TransitionWindow(bar_index=next_bar),) * len(queries),
                 weights=weights,
                 vocabularies=resolved_vocabs,
                 edo=resolved_edo,
@@ -664,7 +674,7 @@ def build_sparse_graph(
             ]
             source_edges.sort(
                 key=lambda edge: (
-                    infeasible(edge.target, next_time),
+                    infeasible(edge.target, next_time, next_bar),
                     -_edge_priority_score(
                         edge,
                         steps_remaining,
@@ -680,9 +690,24 @@ def build_sparse_graph(
                 outdegree_pruned_count += len(source_edges) - resolved_sb.d_max
             trimmed_edges = source_edges[: resolved_sb.d_max]
             kept_edges.extend(trimmed_edges)
-            for edge in trimmed_edges:
-                if edge.target not in best_incoming or edge.log_weight > best_incoming[edge.target]:
-                    best_incoming[edge.target] = edge.log_weight
+
+        # One bar count per target: a count that can still reach the endpoint, then
+        # the best-scoring edge.  Edges that disagree with it are dropped.
+        next_bars: dict[BeatState, int] = {}
+        for edge in sorted(
+            kept_edges,
+            key=lambda item: (
+                infeasible(item.target, next_time, edge_bar[item.source]),
+                -item.log_weight,
+                _state_sort_key(item.source),
+            ),
+        ):
+            next_bars.setdefault(edge.target, edge_bar[edge.source])
+        if not final_step:
+            kept_edges = [edge for edge in kept_edges if edge_bar[edge.source] == next_bars[edge.target]]
+        for edge in kept_edges:
+            if edge.target not in best_incoming or edge.log_weight > best_incoming[edge.target]:
+                best_incoming[edge.target] = edge.log_weight
 
         unique_candidates = tuple(sorted(best_incoming.keys(), key=_state_sort_key))
         pruned_states: list[PrunedState] = []
@@ -706,7 +731,7 @@ def build_sparse_graph(
                 ranked_candidates = sorted(
                     unique_candidates,
                     key=lambda state: (
-                        infeasible(state, next_time),
+                        infeasible(state, next_time, next_bars[state]),
                         -_pruning_score(
                             state,
                             best_incoming[state],
@@ -726,7 +751,7 @@ def build_sparse_graph(
                 closest = sorted(
                     unique_candidates,
                     key=lambda state: (
-                        infeasible(state, next_time),
+                        infeasible(state, next_time, next_bars[state]),
                         _fast_endpoint_distance(state, end_layer, resolved_vocabs, resolved_edo),
                         _state_sort_key(state),
                     ),
@@ -759,6 +784,7 @@ def build_sparse_graph(
 
         next_layer = Layer(time_index=next_time, states=tuple(sorted(kept_states, key=_state_sort_key)))
         layers.append(next_layer)
+        bar_of = next_bars
         edge_layers.append(tuple(sorted(kept_edges, key=_edge_sort_key)))
         diagnostics.append(
             LayerBuildDiagnostics(

@@ -101,6 +101,10 @@ def _allowed_meter_ids(style_config: StyleConfig, vocabularies: Vocabularies) ->
     return tuple(dict.fromkeys(allowed))
 
 
+def _is_bar_end(state: BeatState, vocabularies: Vocabularies) -> bool:
+    return state.beat_in_bar == beats_per_bar(state.meter_id, vocabularies.meters.id_map) - 1
+
+
 def _next_beat_index(
     prev_state: BeatState,
     next_meter_id: int,
@@ -222,12 +226,14 @@ def apply_meter_constraints(
         return False, "meter_not_allowed"
 
     if prev_state.meter_id != next_candidate.meter_id:
-        if prev_state.boundary_lvl < 2:
-            return False, "meter_change_requires_phrase_boundary"
-        if prev_state.beat_in_bar != 0:
-            return False, "meter_change_requires_downbeat_source"
+        # Notes 7.2: meter changes only at bar boundaries.  The old bar is completed
+        # and the new meter opens with a phrase boundary on its first downbeat.
+        if not _is_bar_end(prev_state, vocabularies):
+            return False, "meter_change_requires_bar_end"
         if next_candidate.beat_in_bar != 0:
             return False, "meter_change_requires_downbeat_target"
+        if next_candidate.boundary_lvl < 2:
+            return False, "meter_change_requires_phrase_boundary"
 
     return True, None
 
@@ -358,7 +364,7 @@ def propose_meter_ids(
     vocabularies: Vocabularies,
 ) -> Tuple[int, ...]:
     proposals = [prev_state.meter_id]
-    if prev_state.boundary_lvl >= 2 and prev_state.beat_in_bar == 0:
+    if _is_bar_end(prev_state, vocabularies):
         proposals.extend(_allowed_meter_ids(style_config, vocabularies))
     return tuple(dict.fromkeys(proposals))
 
@@ -374,8 +380,10 @@ def propose_boundary_levels(
     if is_strong_beat(next_beat_in_bar, beats):
         proposals.append(vocabularies.boundaries.token_for_label("local").id)
     if next_beat_in_bar == 0:
-        proposals.append(vocabularies.boundaries.token_for_label("phrase").id)
-        proposals.append(vocabularies.boundaries.token_for_label("section").id)
+        larger = [vocabularies.boundaries.token_for_label(label).id for label in ("phrase", "section")]
+        if next_meter_id != prev_state.meter_id:
+            return tuple(larger)
+        proposals.extend(larger)
     return tuple(dict.fromkeys(proposals))
 
 
@@ -481,7 +489,7 @@ def propose_head_ids(
 
     kappa (tone type) follows metrical strength and role; rho (motion) is limited
     to what the previous head's pitch class allows (``feasible_head_motions``).
-    Strong beats may also leap; weak beats take the one smoothest motion.
+    Strong beats may also leap; weak beats leap only if no tone can be reached smoothly.
     Without ``prev_state`` only the step-form (bare-label) tokens are proposed.
     """
     chord = _chord_token_by_id(chord_id, vocabularies)
@@ -511,6 +519,8 @@ def propose_head_ids(
     key_root = vocabularies.keys.token_for_id(prev_state.key_id if key_id is None else key_id).root_pc
     may_leap = strong or next_boundary_lvl > 0
     ids: list[int] = []
+    leaps: list[int] = []
+    moved_smoothly = False
     for tone in tones:
         if tone == "rest":
             ids.append(vocabularies.heads.token_for_label("rest").id)
@@ -521,11 +531,14 @@ def propose_head_ids(
             next_pc = head_pitch_class(tone, chord.root_pc, chord.quality, key_root, edo)
             feasible = feasible_head_motions(prev_pc, next_pc, edo)
             smooth = tuple(m for m in ("repeat", "step") if m in feasible)
-            motions = smooth + (("leap",) if may_leap or not smooth else ())
+            motions = smooth + ("leap",)
+            moved_smoothly = moved_smoothly or bool(smooth)
         for motion in motions:
             label = tone if motion == "step" else f"{tone}:{motion}"
             if label in vocabularies.heads.label_map:
-                ids.append(vocabularies.heads.token_for_label(label).id)
+                (leaps if motion == "leap" else ids).append(vocabularies.heads.token_for_label(label).id)
+    if may_leap or not moved_smoothly:
+        ids.extend(leaps)
     return tuple(dict.fromkeys(ids))
 
 
@@ -559,6 +572,7 @@ def _candidate_generator(
     prior: Prior,
     context: Optional[PriorContext],
     rng: np.random.Generator,
+    max_boundary_lvl: Optional[int] = None,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
     
@@ -570,6 +584,8 @@ def _candidate_generator(
     for meter_id in _shuffled(propose_meter_ids(prev_state, style, vocabs)):
         beat_in_bar = _next_beat_index(prev_state, meter_id, vocabs)
         for bound_lvl in _shuffled(propose_boundary_levels(prev_state, meter_id, beat_in_bar, vocabs)):
+            if max_boundary_lvl is not None and bound_lvl > max_boundary_lvl:
+                continue
             for role_id in _shuffled(propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs)):
                 for groove_id in _shuffled(propose_groove_ids(prev_state, bound_lvl, role_id, vocabs)):
                     for key_id in _shuffled(propose_key_ids(prev_state, bound_lvl, role_id, vocabs)):
@@ -601,8 +617,13 @@ def get_valid_next_states(
     vocabularies: Optional[Vocabularies] = None,
     prior: Optional[Prior] = None,
     context: Optional[PriorContext] = None,
+    max_boundary_lvl: Optional[int] = None,
 ) -> CandidateGenerationResult:
-    """Generate up to D_max legal BeatState successors for one source state."""
+    """Generate up to D_max legal BeatState successors for one source state.
+
+    ``max_boundary_lvl`` caps the boundary level, so a caller that tracks form
+    (e.g. the bar count) does not spend the proposal budget on excluded states.
+    """
     
     # 1. Resolve objects exactly once per function call
     resolved_vocabs = _resolved_vocabs(vocabularies)
@@ -614,7 +635,7 @@ def get_valid_next_states(
 
     # 2. Utilize the generator to lazily produce candidates
     candidate_gen = _candidate_generator(
-        prev_state, resolved_style, resolved_vocabs, resolved_prior, context, rng
+        prev_state, resolved_style, resolved_vocabs, resolved_prior, context, rng, max_boundary_lvl
     )
 
     # 3. Consume generator, breaking immediately upon reaching D_max capacity
