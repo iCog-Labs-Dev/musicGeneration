@@ -13,6 +13,7 @@ from aimusic.core.config import (
     PriorWeights,
 )
 from aimusic.core.core_types import BeatState
+from aimusic.core.protocols import TonalMetric
 from aimusic.core.vocab import Vocabularies
 from aimusic.planning.sections import EdgeSectionView, PlanningSection
 from aimusic.scoring.gttm_features import (
@@ -922,6 +923,7 @@ def score_transition_breakdown(
     data_logp: float,
     *,
     meters=None,
+    tonal_metric: TonalMetric | None = None,
 ) -> TransitionScoreBreakdown:
     """Compute base data and GTTM terms for one transition query and window."""
     raw = transition_feature_vector(
@@ -932,6 +934,7 @@ def score_transition_breakdown(
         meters=meters,
         vocabularies=vocabularies,
         edo=edo,
+        tonal_metric=tonal_metric,
     )
     weighted = weighted_feature_breakdown(
         query.prev_state,
@@ -942,6 +945,7 @@ def score_transition_breakdown(
         vocabularies=vocabularies,
         edo=edo,
         weights=weights,
+        tonal_metric=tonal_metric,
     )
     gttm_score = float(sum(weighted.values()))
     gttm_energy = -gttm_score
@@ -1066,6 +1070,7 @@ def calculate_transition_score_breakdown(
     meters=None,
     vocabularies=None,
     edo: Optional[int] = None,
+    tonal_metric: TonalMetric | None = None,
 ) -> TransitionScoreBreakdown:
     """Scalar transition scoring with raw and weighted feature diagnostics."""
     resolved_weights = PriorWeights() if weights is None else weights
@@ -1083,6 +1088,7 @@ def calculate_transition_score_breakdown(
         resolved_edo,
         data_logp,
         meters=meters,
+        tonal_metric=tonal_metric,
     )
     sec_view = context.section_view if context is not None else None
     return with_section_terms(
@@ -1104,6 +1110,7 @@ def calculate_transition_score_breakdowns(
     vocabularies=None,
     edo: Optional[int] = None,
     include_section_terms: bool = True,
+    tonal_metric: TonalMetric | None = None,
 ) -> Tuple[TransitionScoreBreakdown, ...]:
     """Batch transition scoring with windows aligned one-to-one with queries."""
     query_items = tuple(queries)
@@ -1133,6 +1140,7 @@ def calculate_transition_score_breakdowns(
             resolved_edo,
             data_scores[idx],
             meters=meters,
+            tonal_metric=tonal_metric,
         )
         if include_section_terms:
             sec_view = query.context.section_view if query.context is not None else None
@@ -1165,6 +1173,7 @@ def calculate_transition_log_weight(
     target_tension: Optional[float] = None,
     section: Optional[object] = None,
     section_view: Optional[EdgeSectionView] = None,
+    tonal_metric: TonalMetric | None = None,
 ) -> float:
     """Combine prior data likelihood, GTTM energy, target tension deviation, and section style energy into one edge weight."""
     effective_context = context
@@ -1204,6 +1213,7 @@ def calculate_transition_log_weight(
         meters=meters,
         vocabularies=vocabularies,
         edo=edo,
+        tonal_metric=tonal_metric,
     )
     return breakdown.final_log_weight
 
@@ -1219,6 +1229,7 @@ def calculate_transition_log_weights(
     edo: Optional[int] = None,
     target_tensions: Optional[Sequence[Optional[float]]] = None,
     sections: Optional[Sequence[Optional[object]]] = None,
+    tonal_metric: TonalMetric | None = None,
 ) -> Tuple[float, ...]:
     """Batch version of transition log-weight scoring with target tension and section style support."""
     effective_queries = list(queries)
@@ -1257,9 +1268,9 @@ def calculate_transition_log_weights(
         meters=meters,
         vocabularies=vocabularies,
         edo=edo,
+        tonal_metric=tonal_metric,
     )
     return tuple(b.final_log_weight for b in breakdowns)
 
 
 calculate_log_weight = calculate_transition_log_weight
-
