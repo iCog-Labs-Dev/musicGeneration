@@ -107,11 +107,12 @@ def _make_score_fn(state: CountPriorState):
         batch_size = packed["prev_chord"].shape[0]
         total = jnp.zeros(batch_size, dtype=jnp.float32)
         for stream in STRUCTURAL_STREAM_NAMES:
-            total = total + score_stream(
+            logp = score_stream(
                 tables[stream],
                 packed[f"prev_{stream}"],
                 packed[f"next_{stream}"],
             )
+            total = total + jnp.where(packed[f"target_mask_{stream}"], logp, 0.0)
         return total
 
     return score_packed_batch
@@ -124,8 +125,12 @@ class CountPriorModel:
     state: CountPriorState
     vocabularies: Vocabularies
     config: CountPriorConfig
+    supports_partial_targets = True
 
     def __post_init__(self) -> None:
+        for stream, size in vocab_sizes_from_vocabularies(self.vocabularies).items():
+            if self.state.tables[stream].shape != (size, size):
+                raise ValueError(f"Count prior table for {stream} must have shape {(size, size)}.")
         score_fn = _make_score_fn(self.state)
         self._score_batch_jit = jax.jit(score_fn)
 

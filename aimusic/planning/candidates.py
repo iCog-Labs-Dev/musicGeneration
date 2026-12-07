@@ -7,7 +7,7 @@ from aimusic.core.config import StyleConfig
 from aimusic.core.core_types import BeatState
 from aimusic.core.rng import RNGKey, shuffle
 from aimusic.scoring.gttm_features import beats_per_bar
-from aimusic.scoring.priors import NullPrior, Prior, PriorContext, PriorQuery, prior_logps
+from aimusic.scoring.priors import NullPrior, Prior, PriorContext, PriorQuery, prior_logps, supports_prior_target
 from aimusic.theory.tonal import get_fifth_steps, nearest_roots
 from aimusic.core.vocab import (
     ChordToken,
@@ -174,8 +174,8 @@ def _top_k_prior_chord_ids(
     time_index: Optional[int] = None,
     t: Optional[int] = None,
 ) -> Tuple[int, ...]:
-    if isinstance(prior, NullPrior):
-        return ()  # no query is made, so no time is needed
+    if not supports_prior_target(prior, "chord"):
+        return ()  # complete-candidate scoring remains available
 
     resolved_time = _resolve_query_time(time_index, t)
 
@@ -195,6 +195,7 @@ def _top_k_prior_chord_ids(
             ),
             time_index=resolved_time,
             context=context,
+            target_streams=("chord",),
         )
         for chord in vocabularies.chords
     )

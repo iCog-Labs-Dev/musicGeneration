@@ -10,7 +10,7 @@ from aimusic.core.core_types import BeatState
 from aimusic.core.vocab import Vocabularies, build_default_vocabularies
 from aimusic.ml.annotate import annotate_beat_grid
 from aimusic.ml.midi_ingest import parse_midi_beats
-from aimusic.scoring.priors import PriorContext, PriorQuery, TokenizedPriorQuery
+from aimusic.scoring.priors import PriorQuery, TokenizedPriorQuery, build_prior_context
 
 try:
     from tqdm.auto import tqdm
@@ -49,29 +49,38 @@ def build_transition_examples(
     states: Sequence[BeatState],
     *,
     history_len: int = 1,
-    future_hint_len: int = 1,
+    future_hint_len: int = 0,
 ) -> Tuple[PriorQuery, ...]:
-    """Build transition queries mirroring Method A prior context (history=1, future hint=1)."""
+    """Build causal corpus examples, optionally conditioned on the terminal beat."""
+    if not isinstance(history_len, int) or isinstance(history_len, bool) or history_len < 1:
+        raise ValueError("history_len must be a positive integer.")
+    if type(future_hint_len) is not int or future_hint_len not in (0, 1):
+        raise ValueError("future_hint_len must be 0 or 1 for terminal-only hints.")
     items = tuple(states)
     if len(items) < 2:
         return ()
 
     queries: list[PriorQuery] = []
-    for index in range(len(items) - 1):
+    end_time = len(items) - 1
+    for index in range(end_time):
         prev_state = items[index]
         next_state = items[index + 1]
         history_start = max(0, index + 1 - history_len)
         history = items[history_start : index + 1]
-        future_hints = items[index + 1 : min(len(items), index + 1 + future_hint_len)]
+        # Omit an observed terminal label when it is the target of this query.
+        future_hints = (items[-1],) if future_hint_len and index + 1 < end_time else ()
         queries.append(
             PriorQuery(
                 prev_state=prev_state,
                 next_state=next_state,
                 time_index=index,
-                context=PriorContext(
-                    history=history,
+                context=build_prior_context(
+                    prev_state,
+                    time_index=index,
+                    end_time=end_time,
+                    history=history if history_len > 1 else None,
+                    memory_order=history_len,
                     future_hints=future_hints,
-                    metadata=(("graph_time", str(index)),),
                 ),
             )
         )
@@ -97,7 +106,7 @@ def load_corpus_transitions(
     if not root.is_dir():
         raise NotADirectoryError(f"MIDI directory not found: {root}")
 
-    vocabularies = build_default_vocabularies(style_config)
+    vocabularies = build_default_vocabularies(style_config, edo=edo)
 
     files = sorted(root.glob("**/*.mid")) + sorted(root.glob("**/*.midi"))
     total = len(files)
@@ -159,37 +168,51 @@ def pack_tokenized_batch(
         raise ValueError("queries must not be empty.")
 
     packed: dict[str, object] = {"batch_size": len(items)}
-    for stream, (prev_field, next_field) in STREAM_FIELD_MAP.items():
-        packed[f"prev_{stream}"] = jnp.array(
-            [getattr(item.prev_event, prev_field) for item in items],
-            dtype=jnp.int32,
-        )
-        packed[f"next_{stream}"] = jnp.array(
-            [getattr(item.next_event, next_field) for item in items],
-            dtype=jnp.int32,
-        )
+    history_lengths = [len(item.history_tokens) for item in items]
+    history_width = max(item.bos_padding + length for item, length in zip(items, history_lengths))
+    future_width = max(len(item.future_hint_tokens) for item in items)
+    packed["history_mask"] = jnp.array(
+        [[False] * (history_width - length) + [True] * length for length in history_lengths],
+        dtype=jnp.bool_,
+    )
+    packed["history_bos_mask"] = jnp.array(
+        [
+            [False] * (history_width - length - item.bos_padding)
+            + [True] * item.bos_padding
+            + [False] * length
+            for item, length in zip(items, history_lengths)
+        ],
+        dtype=jnp.bool_,
+    )
+    packed["future_mask"] = jnp.array(
+        [
+            [True] * len(item.future_hint_tokens) + [False] * (future_width - len(item.future_hint_tokens))
+            for item in items
+        ],
+        dtype=jnp.bool_,
+    )
 
-    max_history = max(len(item.history_tokens) for item in items)
-    max_future = max(len(item.future_hint_tokens) for item in items)
-    for stream, (field_name, _) in STREAM_FIELD_MAP.items():
+    for stream, (prev_field, next_field) in STREAM_FIELD_MAP.items():
+        active = [stream in item.target_streams for item in items]
+        prev_ids = [getattr(item.prev_event, prev_field) for item in items]
+        next_ids = [getattr(item.next_event, next_field) for item in items]
+        size = vocab_sizes[stream]
+        for present, prev_id, next_id in zip(active, prev_ids, next_ids):
+            if present and (prev_id >= size or next_id >= size):
+                raise ValueError(f"{stream} token id is outside the model vocabulary of size {size}.")
+        # Inactive indices are placeholders and never contribute to a score.
+        packed[f"prev_{stream}"] = jnp.array([i if keep else 0 for i, keep in zip(prev_ids, active)], dtype=jnp.int32)
+        packed[f"next_{stream}"] = jnp.array([i if keep else 0 for i, keep in zip(next_ids, active)], dtype=jnp.int32)
+        packed[f"target_mask_{stream}"] = jnp.array(active, dtype=jnp.bool_)
+
+        attr = f"{prev_field}s"
         hist_rows = []
         fut_rows = []
-        attr = f"{field_name}s" if stream != "beat_position" else "beat_positions"
-        if stream == "meter":
-            attr = "meter_ids"
-        elif stream == "boundary":
-            attr = "boundary_levels"
         for item in items:
             history_values = getattr(item.history_tokens, attr)
             future_values = getattr(item.future_hint_tokens, attr)
-            hist_rows.append(
-                list(history_values)
-                + [0] * (max_history - len(history_values))
-            )
-            fut_rows.append(
-                list(future_values)
-                + [0] * (max_future - len(future_values))
-            )
+            hist_rows.append((0,) * (history_width - len(history_values)) + history_values)
+            fut_rows.append(future_values + (0,) * (future_width - len(future_values)))
         packed[f"history_{stream}"] = jnp.array(hist_rows, dtype=jnp.int32)
         packed[f"future_{stream}"] = jnp.array(fut_rows, dtype=jnp.int32)
 

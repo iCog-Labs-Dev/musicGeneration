@@ -58,7 +58,7 @@ def train_prior_from_corpus(
     t_total = time.monotonic()
     try:
         t0 = time.monotonic()
-        vocabularies = build_default_vocabularies(resolved_style)
+        vocabularies = build_default_vocabularies(resolved_style, edo=edo)
         logger.info(
             "[stage 1/5] vocab built in %.2fs | meters=%d keys=%d roles=%d grooves=%d",
             time.monotonic() - t0,

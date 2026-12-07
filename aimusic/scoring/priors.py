@@ -12,7 +12,8 @@ from aimusic.core.config import (
     PriorFactorization,
     PriorWeights,
 )
-from aimusic.core.core_types import BeatState
+from aimusic.core.core_types import AugmentedBeatState, BeatState, musical_state
+from aimusic.core.vocab import Vocabularies
 from aimusic.scoring.gttm_features import (
     TransitionWindow,
     transition_feature_vector,
@@ -31,6 +32,11 @@ STRUCTURAL_STREAM_NAMES: Tuple[str, ...] = (
     "groove",
 )
 
+
+_VOCABULARY_FIELDS = (
+    "meters", "beat_positions", "boundaries", "keys",
+    "chords", "roles", "heads", "grooves",
+)
 
 MetadataPairs = Tuple[Tuple[str, str], ...]
 
@@ -124,9 +130,11 @@ def _coerce_metadata(name: str, metadata: Sequence[Tuple[str, str]]) -> Metadata
     return tuple(normalized)
 
 
-def _coerce_token_streams(streams: Sequence[str]) -> Tuple[str, ...]:
+def _coerce_token_streams(
+    streams: Sequence[str], *, allow_empty: bool = False,
+) -> Tuple[str, ...]:
     items = tuple(streams)
-    if not items:
+    if not items and not allow_empty:
         raise ValueError("token_streams must not be empty.")
     for idx, stream in enumerate(items):
         _require_non_empty_str(f"token_streams[{idx}]", stream)
@@ -370,12 +378,16 @@ class PriorContext:
     def __post_init__(self) -> None:
         _require_int("bos_padding", self.bos_padding, minimum=0)
         history = _coerce_state_tuple("history", self.history)
+        if any(isinstance(state, AugmentedBeatState) for state in history):
+            raise ValueError("prior history must contain plain BeatState values.")
         order = self.memory_order if self.memory_order is not None else max(1, len(history) + self.bos_padding)
         _require_int("memory_order", order, minimum=1)
         object.__setattr__(self, "memory_order", order)
-        if history and len(history) + self.bos_padding != self.memory_order:
+        if (history or self.bos_padding) and len(history) + self.bos_padding != order:
             raise ValueError("history plus BOS padding must equal memory_order")
         future_hints = _coerce_state_tuple("future_hints", self.future_hints)
+        if len(future_hints) > 1 or any(isinstance(hint, AugmentedBeatState) for hint in future_hints):
+            raise ValueError("future_hints must contain at most one plain terminal BeatState.")
         object.__setattr__(self, "history", history)
         object.__setattr__(self, "future_hints", future_hints)
 
@@ -385,25 +397,12 @@ class PriorContext:
         metadata = _coerce_metadata("metadata", self.metadata)
         object.__setattr__(self, "metadata", metadata)
 
-        history_tokens = (
-            StructuralTokenSequence.from_states(history)
-            if self.history_tokens is None
-            else self.history_tokens
-        )
-        future_hint_tokens = (
-            StructuralTokenSequence.from_states(future_hints)
-            if self.future_hint_tokens is None
-            else self.future_hint_tokens
-        )
-
-        if not isinstance(history_tokens, StructuralTokenSequence):
-            raise TypeError("history_tokens must be a StructuralTokenSequence.")
-        if not isinstance(future_hint_tokens, StructuralTokenSequence):
-            raise TypeError("future_hint_tokens must be a StructuralTokenSequence.")
-        if len(history_tokens) != len(history):
-            raise ValueError("history_tokens length must match history length.")
-        if len(future_hint_tokens) != len(future_hints):
-            raise ValueError("future_hint_tokens length must match future_hints length.")
+        history_tokens = StructuralTokenSequence.from_states(history)
+        future_hint_tokens = StructuralTokenSequence.from_states(future_hints)
+        if self.history_tokens is not None and self.history_tokens != history_tokens:
+            raise ValueError("history_tokens must match history.")
+        if self.future_hint_tokens is not None and self.future_hint_tokens != future_hint_tokens:
+            raise ValueError("future_hint_tokens must match the terminal hint.")
 
         object.__setattr__(self, "history_tokens", history_tokens)
         object.__setattr__(self, "future_hint_tokens", future_hint_tokens)
@@ -441,11 +440,13 @@ def build_prior_context(
     """
     _require_int("time_index", time_index, minimum=0)
     _require_int("end_time", end_time, minimum=0)
+    if time_index >= end_time:
+        raise ValueError("prior source time must precede the terminal time.")
     spans = section_spans_from(sections)
     metadata = [
         ("graph_time", str(time_index)),
         ("horizon_end_time", str(end_time)),
-        ("transitions_remaining", str(max(0, end_time - time_index))),
+        ("transitions_remaining", str(end_time - time_index)),
     ]
     section_name: Optional[str] = None
     located = locate_section(spans, time_index)
@@ -500,6 +501,7 @@ class PriorQuery:
     next_state: BeatState
     time_index: int
     context: Optional[PriorContext] = None
+    target_streams: Tuple[str, ...] = STRUCTURAL_STREAM_NAMES
 
     def __post_init__(self) -> None:
         if not isinstance(self.prev_state, BeatState):
@@ -507,10 +509,18 @@ class PriorQuery:
         if not isinstance(self.next_state, BeatState):
             raise TypeError("next_state must be a BeatState.")
         _require_int("time_index", self.time_index, minimum=0)
+        if isinstance(self.prev_state, AugmentedBeatState):
+            object.__setattr__(self, "prev_state", musical_state(self.prev_state))
+        if isinstance(self.next_state, AugmentedBeatState):
+            object.__setattr__(self, "next_state", musical_state(self.next_state))
+        if self.target_streams != STRUCTURAL_STREAM_NAMES:
+            object.__setattr__(self, "target_streams", _coerce_token_streams(self.target_streams))
         if self.context is None:
             return
         if not isinstance(self.context, PriorContext):
             raise TypeError("context must be a PriorContext or None.")
+        if self.context.history and self.context.history[-1] != self.prev_state:
+            raise ValueError("prior history must end with prev_state.")
         for name, value in self.context.metadata:
             if name == "graph_time" and value != str(self.time_index):
                 raise ValueError(
@@ -536,6 +546,8 @@ class TokenizedPriorQuery:
     section_name: Optional[str] = None
     metadata: MetadataPairs = ()
     factorization_mode: PriorFactorization = PriorFactorization.FACTORIZED
+    target_streams: Tuple[str, ...] = STRUCTURAL_STREAM_NAMES
+    bos_padding: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.prev_event, StructuralEventTokens):
@@ -547,6 +559,12 @@ class TokenizedPriorQuery:
             raise TypeError("history_tokens must be a StructuralTokenSequence.")
         if not isinstance(self.future_hint_tokens, StructuralTokenSequence):
             raise TypeError("future_hint_tokens must be a StructuralTokenSequence.")
+        if len(self.future_hint_tokens) > 1:
+            raise ValueError("future_hint_tokens must contain at most one terminal event.")
+        _require_int("bos_padding", self.bos_padding, minimum=0)
+        object.__setattr__(
+            self, "target_streams", _coerce_token_streams(self.target_streams, allow_empty=True),
+        )
         if self.section_name is not None:
             _require_non_empty_str("section_name", self.section_name)
         metadata = _coerce_metadata("metadata", self.metadata)
@@ -559,6 +577,7 @@ class TokenizedPriorQuery:
         cls,
         query: PriorQuery,
         factorization_mode: PriorFactorization = PriorFactorization.FACTORIZED,
+        token_streams: Tuple[str, ...] = STRUCTURAL_STREAM_NAMES,
     ) -> "TokenizedPriorQuery":
         if not isinstance(factorization_mode, PriorFactorization):
             raise TypeError("factorization_mode must be a PriorFactorization value.")
@@ -575,11 +594,15 @@ class TokenizedPriorQuery:
             section_name=context.section_name,
             metadata=context.metadata,
             factorization_mode=factorization_mode,
+            target_streams=tuple(stream for stream in query.target_streams if stream in token_streams),
+            bos_padding=context.bos_padding,
         )
 
     def to_dict(self) -> dict[str, object]:
         return {
             "factorization_mode": self.factorization_mode.value,
+            "target_streams": list(self.target_streams),
+            "bos_padding": self.bos_padding,
             "prev_event": self.prev_event.to_dict(),
             "next_event": self.next_event.to_dict(),
             "time_index": self.time_index,
@@ -592,11 +615,12 @@ class TokenizedPriorQuery:
 
 @runtime_checkable
 class Prior(Protocol):
-    """General transition-prior contract consumed by future graph code.
+    """Deterministic transition-prior contract consumed by the planner.
 
     ``t`` is the absolute graph time of the SOURCE layer of ``prev_state -> next_state``
-    and ``context`` is built by ``build_prior_context`` (time, section and memory
-    semantics are specified in the REQ-08 block at the top of this module).
+    and ``context`` is built by ``build_prior_context``. Graph nodes are projected
+    to plain events before scoring. A prior that opts into partial targets supplies
+    ``supports_partial_targets = True`` and ``logp_query(PriorQuery)`` for scalar dispatch.
     """
 
     def logp_next(
@@ -650,6 +674,7 @@ class NeuralPriorManifest:
     supports_batch_scoring: bool = True
     expected_edo: Optional[int] = None
     metadata: MetadataPairs = ()
+    memory_order: Optional[int] = None
 
     def __post_init__(self) -> None:
         _require_int("manifest_version", self.manifest_version, minimum=1)
@@ -664,6 +689,8 @@ class NeuralPriorManifest:
             raise TypeError("supports_batch_scoring must be a bool.")
         if self.expected_edo is not None:
             _require_int("expected_edo", self.expected_edo, minimum=1)
+        if self.memory_order is not None:
+            _require_int("memory_order", self.memory_order, minimum=1)
         object.__setattr__(self, "metadata", _coerce_metadata("metadata", self.metadata))
 
     def to_dict(self) -> dict[str, object]:
@@ -677,6 +704,7 @@ class NeuralPriorManifest:
             "tokenizer_path": self.tokenizer_path,
             "supports_batch_scoring": self.supports_batch_scoring,
             "expected_edo": self.expected_edo,
+            "memory_order": self.memory_order,
             "metadata": [list(item) for item in self.metadata],
         }
 
@@ -693,7 +721,8 @@ class NeuralPriorManifest:
             checkpoint_path=data.get("checkpoint_path"),  # type: ignore[arg-type]
             tokenizer_path=data.get("tokenizer_path"),  # type: ignore[arg-type]
             supports_batch_scoring=bool(data.get("supports_batch_scoring", True)),
-            expected_edo=data.get("expected_edo"),  # type: ignore[arg-type]
+            expected_edo=cast(Optional[int], data.get("expected_edo")),
+            memory_order=cast(Optional[int], data.get("memory_order")),
             metadata=cast(MetadataPairs, tuple(tuple(item) for item in cast(Sequence[Tuple[str, str]], data.get("metadata", ())))),
         )
 
@@ -709,6 +738,7 @@ def build_neural_prior_manifest(config: NeuralPriorConfig) -> NeuralPriorManifes
         checkpoint_path=config.checkpoint_path,
         tokenizer_path=config.tokenizer_path,
         supports_batch_scoring=config.supports_batch_scoring,
+        memory_order=config.memory_order,
     )
 
 
@@ -765,6 +795,7 @@ class NeuralPrior:
     config: NeuralPriorConfig = field(default_factory=NeuralPriorConfig)
     manifest: Optional[NeuralPriorManifest] = None
     model: Optional[NeuralPriorModel] = field(default=None, repr=False, compare=False)
+    expected_vocabularies: Optional[Vocabularies] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.config, NeuralPriorConfig):
@@ -775,10 +806,24 @@ class NeuralPrior:
             raise TypeError("manifest must be a NeuralPriorManifest.")
         if manifest.factorization_mode is not self.config.factorization_mode:
             raise ValueError("config and manifest factorization_mode must match.")
+        if (
+            self.config.memory_order is not None
+            and manifest.memory_order is not None
+            and self.config.memory_order != manifest.memory_order
+        ):
+            raise ValueError("config and manifest memory_order must match.")
         object.__setattr__(self, "manifest", manifest)
 
         if self.model is not None and not isinstance(self.model, NeuralPriorModel):
             raise TypeError("model must satisfy the NeuralPriorModel protocol.")
+
+    @property
+    def supports_partial_targets(self) -> bool:
+        assert self.manifest is not None
+        return (
+            self.manifest.factorization_mode is PriorFactorization.FACTORIZED
+            and (self.model is None or getattr(self.model, "supports_partial_targets", False) is True)
+        )
 
     def _score_placeholder(self, query: TokenizedPriorQuery) -> float:
         assert self.manifest is not None
@@ -786,7 +831,7 @@ class NeuralPrior:
         if self.config.placeholder_mode is PlaceholderPriorMode.NEUTRAL:
             return score
 
-        active_streams = set(self.manifest.token_streams)
+        active_streams = query.target_streams
         prev_event = query.prev_event
         next_event = query.next_event
 
@@ -824,10 +869,21 @@ class NeuralPrior:
 
         return float(score)
 
+    def _tokenize(self, query: PriorQuery) -> TokenizedPriorQuery:
+        assert self.manifest is not None
+        if query.target_streams != STRUCTURAL_STREAM_NAMES and not self.supports_partial_targets:
+            raise ValueError("prior model does not support partial targets.")
+        return TokenizedPriorQuery.from_query(
+            query, self.manifest.factorization_mode, self.manifest.token_streams,
+        )
+
     def _score_tokenized_query(self, query: TokenizedPriorQuery) -> float:
         if self.model is not None:
             return float(self.model.score_transition(query))
         return self._score_placeholder(query)
+
+    def logp_query(self, query: PriorQuery) -> float:
+        return _checked_scores((self._score_tokenized_query(self._tokenize(query)),), 1)[0]
 
     def logp_next(
         self,
@@ -836,41 +892,64 @@ class NeuralPrior:
         t: int,
         context: Optional[PriorContext] = None,
     ) -> float:
-        assert self.manifest is not None
-        query = PriorQuery(prev_state=prev_state, next_state=next_state, time_index=t, context=context)
-        return self._score_tokenized_query(query.tokenize(self.manifest.factorization_mode))
+        return self.logp_query(PriorQuery(prev_state, next_state, t, context))
 
     def logp_next_batch(self, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
         assert self.manifest is not None
-        query_items = tuple(queries)
-        if any(not isinstance(query, PriorQuery) for query in query_items):
+        items = tuple(queries)
+        if any(not isinstance(query, PriorQuery) for query in items):
             raise TypeError("queries must contain only PriorQuery instances.")
 
-        tokenized_queries = tuple(
-            query.tokenize(self.manifest.factorization_mode) for query in query_items
-        )
         if (
-            self.model is not None
-            and self.config.supports_batch_scoring
+            self.config.supports_batch_scoring
             and self.manifest.supports_batch_scoring
             and isinstance(self.model, BatchedNeuralPriorModel)
         ):
-            scores = tuple(float(score) for score in self.model.score_transition_batch(tokenized_queries))
-            if len(scores) != len(tokenized_queries):
-                raise ValueError("score_transition_batch must return one score per query.")
-            return scores
-        return tuple(self._score_tokenized_query(query) for query in tokenized_queries)
+            scores: list[float] = []
+            size = self.config.batch_size
+            for start in range(0, len(items), size):
+                chunk = tuple(self._tokenize(query) for query in items[start:start + size])
+                scores.extend(_checked_scores(self.model.score_transition_batch(chunk), len(chunk)))
+            return tuple(scores)
+        return tuple(self.logp_query(query) for query in items)
+
+
+def supports_prior_target(prior: Prior, stream: str) -> bool:
+    """Check whether a prior can score one proposed target stream."""
+    if not getattr(prior, "supports_partial_targets", False):
+        return False
+    if isinstance(prior, NeuralPrior):
+        assert prior.manifest is not None
+        return stream in prior.manifest.token_streams
+    return True
+
+
+def _checked_scores(scores: Sequence[float], expected: int) -> Tuple[float, ...]:
+    values = tuple(float(score) for score in scores)
+    if len(values) != expected:
+        raise ValueError("prior scoring must return one score per query.")
+    if any(not isfinite(score) for score in values):
+        raise ValueError("prior scoring must return finite scores.")
+    return values
 
 
 def prior_logps(prior: Prior, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
-    """Score a batch of prior queries with or without a native batch API."""
-    query_items = tuple(queries)
+    """Return finite scores in input order, using scalar calls when needed."""
+    items = tuple(queries)
+    if not items:
+        return ()
     if isinstance(prior, BatchedPrior):
-        return tuple(float(score) for score in prior.logp_next_batch(query_items))
-    return tuple(
-        float(prior.logp_next(query.prev_state, query.next_state, query.time_index, query.context))
-        for query in query_items
-    )
+        return _checked_scores(prior.logp_next_batch(items), len(items))
+    return _checked_scores(tuple(_scalar_prior_score(prior, query) for query in items), len(items))
+
+
+def _scalar_prior_score(prior: Prior, query: PriorQuery) -> float:
+    if query.target_streams == STRUCTURAL_STREAM_NAMES:
+        return prior.logp_next(query.prev_state, query.next_state, query.time_index, query.context)
+    score_query = getattr(prior, "logp_query", None)
+    if not callable(score_query):
+        raise ValueError("a scalar prior needs logp_query to score partial targets.")
+    return float(score_query(query))
 
 
 @dataclass(frozen=True)
@@ -949,7 +1028,7 @@ def calculate_transition_score_breakdown(
     """Scalar transition scoring with raw and weighted feature diagnostics."""
     resolved_weights = PriorWeights() if weights is None else weights
     query = PriorQuery(prev_state, next_state, t, context)
-    data_logp = float(prior.logp_next(prev_state, next_state, t, context))
+    data_logp = _checked_scores((_scalar_prior_score(prior, query),), 1)[0]
     return _transition_score_breakdown_from_data_logp(
         query,
         data_logp,
@@ -974,10 +1053,6 @@ def calculate_transition_score_breakdowns(
     """Batch transition scoring with windows aligned one-to-one with queries."""
     query_items = tuple(queries)
     resolved_weights = PriorWeights() if weights is None else weights
-    data_scores = prior_logps(prior, query_items)
-    if len(data_scores) != len(query_items):
-        raise ValueError("prior scoring must return one score per query.")
-
     if windows is None:
         window_items: tuple[TransitionWindow | None, ...] = (None,) * len(query_items)
     else:
@@ -985,17 +1060,20 @@ def calculate_transition_score_breakdowns(
         if len(window_items) != len(query_items):
             raise ValueError("windows must align 1:1 with queries.")
 
+    # A repeated query can have a different GTTM window but the same data score.
+    unique_queries = tuple(dict.fromkeys(query_items))
+    data_scores = dict(zip(unique_queries, prior_logps(prior, unique_queries)))
     return tuple(
         _transition_score_breakdown_from_data_logp(
             query,
-            data_scores[idx],
-            window=window_items[idx],
+            data_scores[query],
+            window=window,
             weights=resolved_weights,
             meters=meters,
             vocabularies=vocabularies,
             edo=edo,
         )
-        for idx, query in enumerate(query_items)
+        for query, window in zip(query_items, window_items)
     )
 
 
@@ -1059,12 +1137,40 @@ def require_supported_memory_model(prior: Prior, memory_order: int = 1) -> None:
     """Reject a prior declaring a longer required history than the graph supplies."""
     _require_int("memory_order", memory_order, minimum=1)
     required = getattr(prior, "required_history_order", 1)
-    if not isinstance(required, int) or isinstance(required, bool) or required < 1:
-        raise ValueError("required_history_order must be a positive integer")
     exact = getattr(getattr(prior, "config", None), "memory_order", None)
+    if isinstance(prior, NeuralPrior):
+        assert prior.manifest is not None
+        if exact is None:
+            exact = prior.manifest.memory_order
+        required = getattr(prior.model, "required_history_order", required)
+    _require_int("required_history_order", required, minimum=1)
     if exact is not None and exact != memory_order:
         raise ValueError(f"Neural prior requires exact memory_order={exact}, got {memory_order}")
     if required > memory_order:
         raise ValueError(
             f"Prior requires {required} history states but graph memory_order={memory_order}"
         )
+
+
+def validate_prior_compatibility(
+    prior: Prior, memory_order: int, edo: int, vocabularies: Vocabularies,
+) -> None:
+    """Check declared model requirements before candidate generation."""
+    require_supported_memory_model(prior, memory_order)
+    if not isinstance(prior, NeuralPrior):
+        return
+    assert prior.manifest is not None
+    expected_edo = prior.manifest.expected_edo
+    if expected_edo is not None and expected_edo != edo:
+        raise ValueError(f"Prior expects {expected_edo}-EDO, got {edo}-EDO.")
+    if prior.expected_vocabularies is None:
+        return
+    for stream, name in zip(STRUCTURAL_STREAM_NAMES, _VOCABULARY_FIELDS):
+        if stream not in prior.manifest.token_streams:
+            continue
+        model_tokens = getattr(prior.expected_vocabularies, name).id_map
+        for token in getattr(vocabularies, name):
+            if model_tokens.get(token.id) != token:
+                raise ValueError(
+                    f"Prior vocabulary mismatch for {stream} token {token.id} ({token.label!r})."
+                )

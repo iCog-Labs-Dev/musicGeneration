@@ -1,3 +1,4 @@
+from dataclasses import replace
 import math
 import unittest
 
@@ -78,6 +79,21 @@ class TestCountPrior(unittest.TestCase):
         for left, right in zip(scalar, batched):
             self.assertAlmostEqual(left, right, places=5)
             self.assertTrue(math.isfinite(left))
+
+    def test_chord_only_scores_ignore_inactive_head_and_validate_active_ids(self):
+        vocabularies = DEFAULT_VOCABULARIES
+        example, = examples_to_tokenized(build_transition_examples((_state("Cmaj"), _state("G7"))))
+        counts = train_counts((example,), vocabularies, alpha=1.0)
+        model = CountPriorModel(counts, vocabularies, CountPriorConfig())
+        chord_only = replace(example, target_streams=("chord",))
+        missing_head = replace(chord_only, next_event=replace(chord_only.next_event, head_id=999))
+
+        expected = math.log(2.0 / (1 + len(vocabularies.chords)))
+        scalar = model.score_transition(chord_only)
+        self.assertAlmostEqual(scalar, expected, places=5)
+        self.assertEqual(model.score_transition_batch((chord_only, missing_head)), (scalar, scalar))
+        with self.assertRaisesRegex(ValueError, "head token id"):
+            model.score_transition(replace(missing_head, target_streams=("chord", "head")))
 
 
 if __name__ == "__main__":

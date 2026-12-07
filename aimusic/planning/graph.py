@@ -27,7 +27,7 @@ from aimusic.scoring.priors import (
     build_prior_context,
     calculate_transition_log_weights,
     calculate_transition_score_breakdowns,
-    require_supported_memory_model,
+    validate_prior_compatibility,
     section_spans_from,
 )
 from aimusic.scoring.gttm_features import FEATURE_REGISTRY, TransitionWindow
@@ -340,7 +340,8 @@ def _build_prior_context(
     sections: Sequence[object] = (),
     memory_order: int = 1,
 ) -> PriorContext:
-    future_hints = end_layer.states[: min(3, len(end_layer.states))]
+    # A distribution over multiple terminals does not identify one known endpoint.
+    future_hints = end_layer.states if len(end_layer) == 1 else ()
     return build_prior_context(
         musical_state(source_state),
         time_index=time_index,
@@ -579,9 +580,11 @@ def build_sparse_graph(
     resolved_style = StyleConfig() if style_config is None else style_config
     resolved_vocabs = _resolved_vocabs(vocabularies)
     resolved_prior = _resolved_prior(prior)
-    require_supported_memory_model(resolved_prior, resolved_sb.memory_order)
     resolved_edo = _edo_size(resolved_vocabs) if edo is None else edo
     validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
+    validate_prior_compatibility(
+        resolved_prior, resolved_sb.memory_order, resolved_edo, resolved_vocabs,
+    )
     resolved_proposal_budget = (
         resolved_sb.proposal_budget if proposal_budget is None else proposal_budget
     )

@@ -188,9 +188,10 @@ and multi-GPU sharding would save ~50 ms total. Verified locally:
                     +------------------------------+
 ```
 
-History/future-hint lengths match Method A (`history_len=1`,
-`future_hint_len=1`); factorization is
-`PriorFactorization.FACTORIZED` — one independent
+Count-prior examples default to the source beat as history and carry no
+future hint. An explicitly endpoint-conditioned example can carry at most
+the terminal beat. The model uses
+`PriorFactorization.FACTORIZED` with one independent
 `vocab_size × vocab_size` table per stream.
 
 The eight structural streams (from `aimusic/ml/dataset.py::STREAM_FIELD_MAP`)

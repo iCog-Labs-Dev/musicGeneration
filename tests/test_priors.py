@@ -60,11 +60,15 @@ class DummyScalarModel:
 
 
 class DummyBatchModel:
+    def __init__(self):
+        self.batch_sizes = []
+
     def score_transition(self, query: TokenizedPriorQuery) -> float:
         return float(query.time_index)
 
     def score_transition_batch(self, queries):
-        return tuple(self.score_transition(query) + 0.5 for query in queries)
+        self.batch_sizes.append(len(queries))
+        return tuple(self.score_transition(query) for query in queries)
 
 
 class TestStructuralTokenContracts(unittest.TestCase):
@@ -159,9 +163,9 @@ class TestNullPrior(unittest.TestCase):
 
 class TestNeuralPriorPlaceholder(unittest.TestCase):
     def setUp(self):
-        self.history = (state(beat=0, chord="Cmaj"), state(beat=1, chord="G7", role="prep"))
-        self.context = PriorContext(history=self.history, section_name="intro")
         self.prev = state(beat=3, chord="G7", role="prep", head="upper_approach")
+        self.history = (state(beat=0, chord="Cmaj"), self.prev)
+        self.context = PriorContext(history=self.history, section_name="intro")
         self.next_state = state(
             beat=0,
             boundary="phrase",
@@ -211,16 +215,18 @@ class TestNeuralPriorModelWrapping(unittest.TestCase):
         )
 
     def test_wrapper_prefers_external_batch_model_for_batch_queries(self):
+        model = DummyBatchModel()
         prior = NeuralPrior(
-            config=NeuralPriorConfig(supports_batch_scoring=True),
-            model=DummyBatchModel(),
+            config=NeuralPriorConfig(supports_batch_scoring=True, batch_size=1),
+            model=model,
         )
         queries = (
             PriorQuery(state(chord="Cmaj"), state(chord="G7"), 3),
             PriorQuery(state(chord="G7"), state(chord="Cmaj"), 5),
         )
 
-        self.assertEqual(prior.logp_next_batch(queries), (3.5, 5.5))
+        self.assertEqual(prior.logp_next_batch(queries), (3.0, 5.0))
+        self.assertEqual(model.batch_sizes, [1, 1])
 
 
 class TestPriorScoringIntegration(unittest.TestCase):
@@ -294,7 +300,7 @@ class TestPriorScoringIntegration(unittest.TestCase):
         prior = NeuralPrior()
         queries = (
             PriorQuery(self.prev, self.next_state, 8, self.context),
-            PriorQuery(state(chord="Cmaj"), state(chord="Cmaj", beat=1), 9, self.context),
+            PriorQuery(self.next_state, state(chord="Cmaj", beat=1), 9, PriorContext(history=(self.next_state,))),
         )
         windows = (
             self.window,
