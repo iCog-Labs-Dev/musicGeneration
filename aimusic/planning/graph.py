@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import Mapping, Optional, Sequence, Tuple
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Mapping, Optional, Sequence, Tuple
 
 _logger = logging.getLogger(__name__)
 
@@ -18,6 +18,7 @@ from aimusic.core.core_types import (
 )
 from aimusic.core.rng import RNGKey
 from aimusic.scoring.priors import (
+    APPROVED_CONTEXT_METADATA_KEYS,
     NullPrior,
     Prior,
     PriorContext,
@@ -37,6 +38,12 @@ from aimusic.core.vocab import (
     Vocabularies,
     validate_vocabulary_compatibility,
 )
+
+if TYPE_CHECKING:
+    from aimusic.core.protocols import TonalMetric
+    from aimusic.planning.protocols import CandidateGenerator
+    from aimusic.planning.stitching import StitchPolicy
+
 
 def _edge_sort_key(edge: Edge) -> tuple[float, StateSortKey]:
     return (-edge.log_weight, edge.target.sort_key())
@@ -59,10 +66,15 @@ def _estimate_endpoint_distance(
     end_layer: Layer,
     vocabularies: Vocabularies,
     edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
 ) -> float:
     """Cheap distance-to-go heuristic used for K_max pruning."""
     if len(end_layer) == 0:
         return 0.0
+
+    if tonal_metric is not None:
+        from aimusic.theory.tonal import chord_distance, root_distance
 
     resolved_edo = _edo_size(vocabularies) if edo is None else edo
     source_key = vocabularies.keys.token_for_id(state.key_id)
@@ -72,14 +84,19 @@ def _estimate_endpoint_distance(
     for target in end_layer:
         target_key = vocabularies.keys.token_for_id(target.key_id)
         target_chord = vocabularies.chords.token_for_id(target.chord_id)
-        harmonic = basic_space_distance(
-            source_chord.root_pc,
-            source_chord.quality,
-            target_chord.root_pc,
-            target_chord.quality,
-            resolved_edo,
+        chord_args = (
+            source_chord.root_pc, source_chord.quality,
+            target_chord.root_pc, target_chord.quality, resolved_edo,
         )
-        tonal = tonal_distance(source_key.root_pc, target_key.root_pc, resolved_edo)
+        if tonal_metric is None:
+            harmonic = basic_space_distance(*chord_args)
+            tonal = tonal_distance(source_key.root_pc, target_key.root_pc, resolved_edo)
+        else:
+            harmonic = chord_distance(*chord_args, tonal_metric=tonal_metric)
+            tonal = root_distance(
+                source_key.root_pc, target_key.root_pc, resolved_edo,
+                tonal_metric=tonal_metric,
+            )
         structural = (
             abs(state.boundary_lvl - target.boundary_lvl)
             + abs(state.beat_in_bar - target.beat_in_bar) * 0.25
@@ -91,14 +108,15 @@ def _estimate_endpoint_distance(
     return min(distances)
 
 
-def _pruning_score(
+def _remaining_endpoint_cost(
     state: BeatState,
-    best_incoming_log_mass: float,
     steps_remaining: int,
     end_layer: Layer,
     vocabularies: Vocabularies,
     style_config: StyleConfig,
     edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
 ) -> float:
     if steps_remaining == 1 and not any(
         is_legal_transition(
@@ -109,47 +127,36 @@ def _pruning_score(
         )[0]
         for endpoint in end_layer.states
     ):
-        return float("-inf")
+        return float("inf")
     endpoint_distance = _estimate_endpoint_distance(
         state,
         end_layer,
         vocabularies,
         edo=edo,
+        tonal_metric=tonal_metric,
     )
     horizon_scale = max(1, steps_remaining)
-    return float(best_incoming_log_mass - (endpoint_distance / horizon_scale))
+    return float(endpoint_distance / horizon_scale)
 
 
-def _edge_priority_score(
-    edge: Edge,
+def _pruning_score(
+    state: BeatState,
+    best_incoming_log_mass: float,
     steps_remaining: int,
     end_layer: Layer,
     vocabularies: Vocabularies,
     style_config: StyleConfig,
     edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
+    cached_remaining_cost: float | None = None,
 ) -> float:
-    if steps_remaining == 1 and not any(
-        is_legal_transition(
-            edge.target,
-            endpoint,
-            style_config=style_config,
-            vocabularies=vocabularies,
-        )[0]
-        for endpoint in end_layer.states
-    ):
-        return float("-inf")
-    return float(
-        edge.log_weight
-        - (
-            _estimate_endpoint_distance(
-                edge.target,
-                end_layer,
-                vocabularies,
-                edo=edo,
-            )
-            / max(1, steps_remaining)
+    if cached_remaining_cost is None:
+        cached_remaining_cost = _remaining_endpoint_cost(
+            state, steps_remaining, end_layer, vocabularies, style_config,
+            edo=edo, tonal_metric=tonal_metric,
         )
-    )
+    return best_incoming_log_mass - cached_remaining_cost
 
 
 @dataclass(frozen=True)
@@ -239,6 +246,7 @@ class EdgeScoreDiagnostics:
     final_log_weight: float
     right_contexts: Tuple[BeatState, ...] = ()
     context_strategy: str = "two_pass_successor_mean"
+    stitch_cost: float = 0.0
 
     @property
     def right_context_count(self) -> int:
@@ -260,6 +268,7 @@ class EdgeScoreDiagnostics:
             "right_context_count": self.right_context_count,
             "right_contexts": [state.to_dict(vocabularies) for state in self.right_contexts],
             "context_strategy": self.context_strategy,
+            "stitch_cost": self.stitch_cost,
         }
 
 
@@ -339,19 +348,51 @@ def _build_prior_context(
     time_index: int,
     sections: Sequence[object] = (),
     memory_order: int = 1,
+    section_metadata: tuple[tuple[str, str], ...] = (),
 ) -> PriorContext:
     # A distribution over multiple terminals does not identify one known endpoint.
     future_hints = end_layer.states if len(end_layer) == 1 else ()
-    return build_prior_context(
-        musical_state(source_state),
+    source = musical_state(source_state)
+    context = build_prior_context(
+        source,
         time_index=time_index,
         end_time=end_layer.time_index,
         future_hints=future_hints,
         sections=sections,
         history=(source_state.history if isinstance(source_state, AugmentedBeatState)
-                 else ((musical_state(source_state),) if memory_order > 1 else None)),
+                 else ((source,) if memory_order > 1 else None)),
         memory_order=memory_order,
     )
+    if not section_metadata:
+        return context
+    metadata = dict(context.metadata)
+    supplied = dict(section_metadata)
+    if "section_index" in supplied and "section_count" not in supplied:
+        metadata.pop("section_count", None)
+    metadata.update(supplied)
+    return replace(context, metadata=tuple(metadata.items()))
+
+
+def _resolve_graph_sections(
+    sections: Sequence[object],
+    section_context: Optional[PriorContext],
+    start_layer: Layer,
+    end_layer: Layer,
+) -> tuple[tuple[SectionSpan, ...], tuple[tuple[str, str], ...]]:
+    """Adapt a single-section caller to the graph's time and metadata contract."""
+    if sections or section_context is None or section_context.section_name is None:
+        return section_spans_from(sections), ()
+    metadata = dict(section_context.metadata)
+    boundary_level = int(metadata.get("section_boundary_level", metadata.get("boundary_level", "0")))
+    span = SectionSpan(
+        section_context.section_name, start_layer.time_index, end_layer.time_index, boundary_level,
+    )
+    identity_metadata = tuple(
+        (name, metadata[name])
+        for name in APPROVED_CONTEXT_METADATA_KEYS
+        if name in ("section_index", "section_count") and name in metadata
+    )
+    return (span,), identity_metadata
 
 
 def _mean_score_breakdowns(
@@ -407,6 +448,9 @@ def _rescore_retained_edges_with_windows(
     edo: int,
     sections: Sequence[object] = (),
     memory_order: int = 1,
+    section_metadata: tuple[tuple[str, str], ...] = (),
+    tonal_metric: TonalMetric | None = None,
+    stitch_costs: Mapping[tuple[int, BeatState, BeatState], float] | None = None,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -417,6 +461,7 @@ def _rescore_retained_edges_with_windows(
     provisional_layers = tuple(tuple(layer) for layer in edge_layers)
     rescored_layers: list[Tuple[Edge, ...]] = []
     diagnostic_layers: list[Tuple[EdgeScoreDiagnostics, ...]] = []
+    metric_options = {} if tonal_metric is None else {"tonal_metric": tonal_metric}
 
     for time_index, edges in enumerate(provisional_layers):
         successor_targets: dict[BeatState, Tuple[BeatState, ...]] = {}
@@ -441,7 +486,7 @@ def _rescore_retained_edges_with_windows(
             if edge.source not in prior_contexts:
                 prior_contexts[edge.source] = _build_prior_context(
                     edge.source, end_layer, edge.time_index, sections=sections,
-                    memory_order=memory_order
+                    memory_order=memory_order, section_metadata=section_metadata,
                 )
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
@@ -468,6 +513,7 @@ def _rescore_retained_edges_with_windows(
             weights=weights,
             vocabularies=vocabularies,
             edo=edo,
+            **metric_options,
         )
         offset = 0
         rescored_pairs: list[tuple[Edge, EdgeScoreDiagnostics]] = []
@@ -481,6 +527,12 @@ def _rescore_retained_edges_with_windows(
                 edge=edge,
                 right_contexts=right_contexts,
             )
+            if stitch_costs is not None:
+                cost = stitch_costs[(edge.time_index, edge.source, edge.target)]
+                diagnostic = replace(
+                    diagnostic, stitch_cost=cost,
+                    final_log_weight=diagnostic.final_log_weight - cost,
+                )
             rescored_pairs.append(
                 (
                     Edge(
@@ -532,7 +584,52 @@ def _candidate_result_for_target_layer(
         source_state=prev_state,
         states=tuple(accepted),
         rejections=tuple(rejections),
+        proposed_count=len(target_layer.states),
+        unique_count=len(target_layer.states),
     )
+
+
+def _validate_supplied_candidates(
+    result: CandidateGenerationResult,
+    key: RNGKey,
+    source: BeatState,
+    time_index: int,
+    style: StyleConfig,
+    vocabularies: Vocabularies,
+    proposal_budget: int,
+) -> None:
+    if not isinstance(result, CandidateGenerationResult):
+        raise TypeError("candidate_generator must return a CandidateGenerationResult.")
+    if not isinstance(key, RNGKey):
+        raise TypeError("candidate_generator must return an RNGKey.")
+    validate = getattr(result, "validate", None)
+    if validate is not None:
+        validate()
+    if result.source_state != source or result.time_index != time_index:
+        raise ValueError("candidate_generator result must match the requested source and time.")
+    if result.proposed_count > proposal_budget:
+        raise ValueError(
+            f"candidate_generator proposed_count ({result.proposed_count}) "
+            f"exceeds proposal_budget ({proposal_budget})."
+        )
+    for candidate in result.states:
+        if isinstance(candidate, AugmentedBeatState):
+            raise ValueError("candidate_generator must return plain musical states.")
+        identifiers = (
+            (vocabularies.meters, candidate.meter_id),
+            (vocabularies.keys, candidate.key_id),
+            (vocabularies.chords, candidate.chord_id),
+            (vocabularies.roles, candidate.role_id),
+            (vocabularies.heads, candidate.head_id),
+            (vocabularies.grooves, candidate.groove_id),
+            (vocabularies.boundaries, candidate.boundary_lvl),
+            (vocabularies.beat_positions, candidate.beat_in_bar),
+        )
+        if any(not vocabulary.has_id(identifier) for vocabulary, identifier in identifiers):
+            raise ValueError("candidate_generator returned an unknown vocabulary identifier.")
+        legal, reason = is_legal_transition(source, candidate, style, vocabularies)
+        if not legal:
+            raise ValueError(f"candidate_generator returned an illegal transition: {reason}")
 
 
 def build_sparse_graph(
@@ -551,6 +648,10 @@ def build_sparse_graph(
     proposal_budget: Optional[int] = None,
     prior_guided_proposals: Optional[bool] = None,
     sections: Sequence[object] = (),
+    section_context: Optional[PriorContext] = None,
+    tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+    stitch_policy: StitchPolicy | None = None,
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
 
@@ -570,12 +671,19 @@ def build_sparse_graph(
         raise ValueError("start_layer must contain plain BeatState values.")
     if any(isinstance(state, AugmentedBeatState) for state in end_layer):
         raise ValueError("end_layer must contain plain BeatState values.")
-    if not isinstance(total_beats, int) or total_beats < 1:
+    if isinstance(total_beats, bool) or not isinstance(total_beats, int) or total_beats < 1:
         raise ValueError("total_beats must be >= 1.")
     if not isinstance(key, RNGKey):
         raise TypeError("key must be an RNGKey.")
 
-    resolved_sb = SBConfig() if sb_config is None else sb_config
+    if isinstance(d_max, bool) or not isinstance(d_max, int) or d_max < 1:
+        raise ValueError("d_max must be a positive integer.")
+    resolved_sb = SBConfig(d_max=d_max) if sb_config is None else sb_config
+    if d_max != resolved_sb.d_max:
+        raise ValueError("d_max must equal sb_config.d_max; proposal_budget controls proposals separately.")
+    max_horizon = getattr(resolved_sb, "max_horizon_per_solve", None)
+    if max_horizon is not None and total_beats > max_horizon:
+        raise ValueError(f"Graph horizon {total_beats} exceeds max_horizon_per_solve={max_horizon}.")
     history_quota = resolved_sb.max_histories_per_state if resolved_sb.memory_order > 1 else None
     resolved_style = StyleConfig() if style_config is None else style_config
     resolved_vocabs = _resolved_vocabs(vocabularies)
@@ -588,12 +696,17 @@ def build_sparse_graph(
     resolved_proposal_budget = (
         resolved_sb.proposal_budget if proposal_budget is None else proposal_budget
     )
+    if (
+        isinstance(resolved_proposal_budget, bool)
+        or not isinstance(resolved_proposal_budget, int)
+        or resolved_proposal_budget < 1
+    ):
+        raise ValueError("proposal_budget must be a positive integer.")
     resolved_prior_guided_proposals = (
         resolved_sb.prior_guided_proposals
         if prior_guided_proposals is None
         else prior_guided_proposals
     )
-    resolved_sections = section_spans_from(sections)
 
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
@@ -603,6 +716,20 @@ def build_sparse_graph(
     if len(end_layer) > resolved_sb.k_max:
         raise ValueError("end_layer size must be <= sb_config.k_max.")
 
+    resolved_sections, section_metadata = _resolve_graph_sections(
+        sections, section_context, start_layer, end_layer,
+    )
+    resolved_candidates: CandidateGenerator = get_valid_next_states
+    if candidate_generator is not None:
+        resolved_candidates = candidate_generator
+    elif tonal_metric is not None:
+        from aimusic.planning.candidates import MetricBoundCandidates
+
+        resolved_candidates = MetricBoundCandidates(tonal_metric)
+    metric_options = {} if tonal_metric is None else {"tonal_metric": tonal_metric}
+    stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
+        {} if stitch_policy is not None else None
+    )
     layers = [start_layer]
     edge_layers: list[Tuple[Edge, ...]] = []
     diagnostics: list[LayerBuildDiagnostics] = []
@@ -615,6 +742,17 @@ def build_sparse_graph(
         final_step = next_time == end_layer.time_index
         steps_remaining = end_layer.time_index - next_time
 
+        remaining_costs: dict[BeatState, float] = {}
+
+        def remaining_cost(state: BeatState) -> float:
+            current = state.history[-1] if isinstance(state, AugmentedBeatState) else state
+            if current not in remaining_costs:
+                remaining_costs[current] = _remaining_endpoint_cost(
+                    current, steps_remaining, end_layer, resolved_vocabs,
+                    resolved_style, edo=resolved_edo, tonal_metric=tonal_metric,
+                )
+            return remaining_costs[current]
+
         raw_candidate_count = 0
         raw_edge_count = 0
         outdegree_pruned_count = 0
@@ -626,7 +764,8 @@ def build_sparse_graph(
 
         for source_state in current_layer.states:
             source_context = _build_prior_context(
-                source_state, end_layer, current_time, sections=resolved_sections, memory_order=resolved_sb.memory_order
+                source_state, end_layer, current_time, sections=resolved_sections,
+                memory_order=resolved_sb.memory_order, section_metadata=section_metadata,
             )
             if final_step:
                 candidate_result = _candidate_result_for_target_layer(
@@ -637,7 +776,7 @@ def build_sparse_graph(
                     vocabularies=resolved_vocabs,
                 )
             else:
-                candidate_result, current_key = get_valid_next_states(
+                candidate_result, current_key = resolved_candidates(
                     source_state,
                     current_time,
                     style_config=resolved_style,
@@ -651,7 +790,12 @@ def build_sparse_graph(
                     prior_guided_proposals=resolved_prior_guided_proposals,
                 )
 
-            raw_candidate_count += candidate_result.proposed_count
+                if candidate_generator is not None:
+                    _validate_supplied_candidates(
+                        candidate_result, current_key, source_state, current_time,
+                        resolved_style, resolved_vocabs, resolved_proposal_budget,
+                    )
+                raw_candidate_count += candidate_result.proposed_count
             legal_candidate_count += candidate_result.legal_count
             scored_candidate_count += candidate_result.scored_count
             rejected.extend(candidate_result.rejections)
@@ -676,34 +820,36 @@ def build_sparse_graph(
                     weights=weights,
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
+                    **metric_options,
                 )
                 if queries
                 else ()
             )
-            source_edges = [
-                Edge(
-                    time_index=current_time,
-                    source=source_state,
-                    target=(musical_state(query.next_state) if final_step else
-                            (source_state.advance(query.next_state, resolved_sb.memory_order)
-                             if isinstance(source_state, AugmentedBeatState) else
-                             augment_state((musical_state(source_state), musical_state(query.next_state)),
-                                           memory_order=resolved_sb.memory_order)
-                             if resolved_sb.memory_order > 1 else query.next_state)),
-                    log_weight=log_weight,
-                )
-                for query, log_weight in zip(queries, log_weights)
-            ]
+            source_edges: list[Edge] = []
+            costs_by_target: dict[BeatState, float] = {}
+            for query, log_weight in zip(queries, log_weights):
+                target = query.next_state
+                if stitch_policy is not None:
+                    cost = stitch_policy.cost(query.prev_state, target, current_time)
+                    if cost > stitch_policy.config.max_cost:
+                        continue
+                else:
+                    cost = 0.0
+
+                if not final_step and resolved_sb.memory_order > 1:
+                    if isinstance(source_state, AugmentedBeatState):
+                        target = source_state.advance(target, resolved_sb.memory_order)
+                    else:
+                        target = augment_state(
+                            (query.prev_state, target), memory_order=resolved_sb.memory_order,
+                        )
+                source_edges.append(Edge(current_time, source_state, target, log_weight - cost))
+                if stitch_costs is not None:
+                    costs_by_target[target] = cost
+
             source_edges.sort(
                 key=lambda edge: (
-                    -_edge_priority_score(
-                        edge,
-                        steps_remaining,
-                        end_layer,
-                        resolved_vocabs,
-                        resolved_style,
-                        edo=resolved_edo,
-                    ),
+                    -(edge.log_weight - remaining_cost(edge.target)),
                     edge.target.sort_key(),
                 )
             )
@@ -712,6 +858,8 @@ def build_sparse_graph(
             trimmed_edges = source_edges[: resolved_sb.d_max]
             kept_edges.extend(trimmed_edges)
             for edge in trimmed_edges:
+                if stitch_costs is not None:
+                    stitch_costs[(current_time, source_state, edge.target)] = costs_by_target[edge.target]
                 if edge.target not in best_incoming or edge.log_weight > best_incoming[edge.target]:
                     best_incoming[edge.target] = edge.log_weight
 
@@ -736,13 +884,9 @@ def build_sparse_graph(
             scored_candidates = [
                 (
                     _pruning_score(
-                        state,
-                        best_incoming[state],
-                        steps_remaining,
-                        end_layer,
-                        resolved_vocabs,
-                        resolved_style,
-                        edo=resolved_edo,
+                        state, best_incoming[state], steps_remaining, end_layer, resolved_vocabs,
+                        resolved_style, edo=resolved_edo, tonal_metric=tonal_metric,
+                        cached_remaining_cost=remaining_cost(state),
                     ),
                     state,
                 )
@@ -801,6 +945,9 @@ def build_sparse_graph(
         edo=resolved_edo,
         sections=resolved_sections,
         memory_order=resolved_sb.memory_order,
+        section_metadata=section_metadata,
+        tonal_metric=tonal_metric,
+        stitch_costs=stitch_costs,
     )
     return SparseGraph(
         layers=tuple(layers),

@@ -16,15 +16,22 @@ from aimusic.core.config import (
     DecodeConfig,
     EDOConfig,
     MicrotonalRendering,
+    PlanConfig,
     PriorWeights,
+    SBConfig,
+    SectioningStrategy,
     StyleConfig,
 )
 from aimusic.core.core_types import Score, ScoreValidationError
+from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
+from aimusic.core.component_types import RenderRequest
+from aimusic.app.components import ComponentConfig, create_components, load_component_config
+from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
-from aimusic.decode import decode_path_to_score
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
-from aimusic.render import TrackInstrumentConfig, render_midi
+from aimusic.planning.protocols import CandidateGenerator
+from aimusic.render import TrackInstrumentConfig
 from aimusic.scoring.priors import NullPrior, Prior
 from aimusic.render.package import write_render_package
 from aimusic.scoring.tension import (
@@ -71,6 +78,8 @@ def _build_structural_diagnostics(
     vocabularies: Any,
     edo: int,
     sections: tuple[PlanningSection, ...] = (),
+    *,
+    tonal_metric: TonalMetric | None = None,
 ) -> StructuralDiagnostics:
     decoded_states = path[:-1] if len(path) > 1 else path
     key_labels = [vocabularies.keys.token_for_id(state.key_id).label for state in decoded_states]
@@ -79,7 +88,9 @@ def _build_structural_diagnostics(
     groove_labels = [vocabularies.grooves.token_for_id(state.groove_id).label for state in decoded_states]
     boundaries = [float(index) for index, state in enumerate(decoded_states) if state.boundary_lvl > 0]
 
-    tension_curve = realized_tension_curve(decoded_states, vocabularies, edo)
+    tension_curve = realized_tension_curve(
+        decoded_states, vocabularies, edo, tonal_metric=tonal_metric,
+    )
     tension_target_curve = target_tension_curve(sections) if sections else []
     deviation = (
         compare_tension_curves(tension_target_curve, tension_curve, sections)
@@ -137,7 +148,15 @@ def _build_track_instruments(args: argparse.Namespace) -> dict[str, TrackInstrum
     return instruments
 
 
-def handle_generate(args: argparse.Namespace) -> None:
+def handle_generate(
+    args: argparse.Namespace,
+    *,
+    tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+    decoder: ScoreDecoder | None = None,
+    renderer: ScoreRenderer | None = None,
+    component_config: ComponentConfig | None = None,
+) -> None:
     """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
     style_config = StyleConfig(
         allowed_meters=(args.meter,),
@@ -161,6 +180,13 @@ def handle_generate(args: argparse.Namespace) -> None:
             lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
         ),
         edo=args.edo,
+        plan_config=PlanConfig(
+            sectioning_strategy=(SectioningStrategy.SECTION_WISE if getattr(args, "sections", None)
+                                 else SectioningStrategy.SINGLE_PASS),
+            section_names=tuple(getattr(args, "sections", None) or ()),
+        ),
+        sb_config=SBConfig(horizon_t=args.beats,
+                           max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None)),
     )
     prior: Prior | None = (
         NullPrior() if getattr(args, "null_prior", False) else None
@@ -177,8 +203,18 @@ def handle_generate(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
         prior = load_trained_neural_prior(prior_bundle)
-    plan_result, next_key = run_method_a(run_config, key=RNGKey(seed=args.seed), prior=prior)
-    score, _ = decode_path_to_score(
+    if component_config is not None and getattr(args, "components", None) is not None:
+        raise ValueError("supply one component configuration, not both an object and a file.")
+    components = create_components(
+        component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
+        midi_settings=MidiRenderSettings(_build_edo(args).config, _build_track_instruments(args)),
+        tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
+    )
+    plan_result, next_key = run_method_a(
+        run_config, key=RNGKey(seed=args.seed), prior=prior,
+        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+    )
+    score, _ = components.decoder(
         plan_result.path,
         decode_config=decode_config,
         vocabularies=plan_result.vocabularies,
@@ -191,6 +227,7 @@ def handle_generate(args: argparse.Namespace) -> None:
         plan_result.vocabularies,
         edo=args.edo,
         sections=plan_result.endpoints.sections,
+        tonal_metric=components.tonal_metric,
     )
     manifest = RunManifest(
         seed=args.seed,
@@ -203,10 +240,11 @@ def handle_generate(args: argparse.Namespace) -> None:
                 "output_dir": args.out,
                 "track_instruments": _build_track_instruments(args),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
+                "components": components.provenance,
             }
         ),
         structural_stats=structural_stats,
-        sb_stats=SBDiagnostics.from_solution(plan_result.sb_solution),
+        sb_stats=SBDiagnostics.from_plan(plan_result),
     )
 
     out_dir = Path(args.out)
@@ -219,12 +257,9 @@ def handle_generate(args: argparse.Namespace) -> None:
     with score_path.open("w", encoding="utf-8") as f:
         json.dump(score.to_dict(), f, indent=2)
 
-    render_midi(
-        score,
-        _build_edo(args),
-        str(midi_path),
-        track_instruments=track_instruments,
-    )
+    render_result = components.renderer(score, RenderRequest(str(midi_path), "midi"))
+
+    midi_path = Path(render_result.output_path)
 
     with manifest_path.open("w", encoding="utf-8") as f:
         json.dump(manifest.to_dict(), f, indent=2)
@@ -382,7 +417,12 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print("=========================================================\n")
 
 
-def handle_export(args: argparse.Namespace) -> None:
+def handle_export(
+    args: argparse.Namespace,
+    *,
+    renderer: ScoreRenderer | None = None,
+    component_config: ComponentConfig | None = None,
+) -> None:
     """Handle the export command by rendering a serialized Score to MIDI."""
     score_path = Path(args.file)
     data = _load_json_file(score_path, kind="score file")
@@ -396,37 +436,65 @@ def handle_export(args: argparse.Namespace) -> None:
     edo = _build_edo(args)
     output_path = Path(args.out) if args.out else score_path.with_suffix(".mid")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    render_midi(
-        score,
-        edo,
-        str(output_path),
-        track_instruments=_build_track_instruments(args),
+    if component_config is not None and getattr(args, "components", None) is not None:
+        raise ValueError("supply one component configuration, not both an object and a file.")
+    components = create_components(
+        component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
+        midi_settings=MidiRenderSettings(edo.config, _build_track_instruments(args)), renderer=renderer,
     )
-    print(f"Exported multitrack MIDI to: {output_path}")
+    render_result = components.renderer(score, RenderRequest(str(output_path), "midi"))
+    print(f"Exported multitrack MIDI to: {render_result.output_path}")
 
 
 def handle_render_audio(args: argparse.Namespace) -> None:
-    """Validate (or eventually render) a RenderPackage directory."""
-    package_root = Path(args.package)
-    if not package_root.is_dir():
-        print(f"Error: RenderPackage directory not found: {package_root}", file=sys.stderr)
+    """Keep audio imports optional, including during CLI help and generation."""
+    _handle_audio(args, imported=False)
+
+
+def handle_render_midi(args: argparse.Namespace) -> None:
+    _handle_audio(args, imported=True)
+
+
+def _handle_audio(args: argparse.Namespace, *, imported: bool) -> None:
+    command = "render-midi" if imported else "render-audio"
+    source = Path(args.midi if imported else args.package)
+    valid_path = source.is_file() if imported else source.is_dir()
+    if not valid_path:
+        kind = "MIDI file" if imported else "RenderPackage directory"
+        print(f"Error: {kind} not found: {source}", file=sys.stderr)
         sys.exit(1)
     try:
         entry = importlib.import_module("aimusic.audio.entry")
-    except ImportError:
+        render = entry.render_midi if imported else entry.render_audio
+        exit_code = render(
+            source,
+            profile=args.profile,
+            validate_only=args.validate_only,
+            output_dir=getattr(args, "output_dir", None),
+            soundfont=getattr(args, "soundfont", None),
+        )
+    except ImportError as exc:
         print(
-            "Error: render-audio requires optional audio dependencies.\n"
+            f"Error: {command} requires optional audio dependencies ({exc}).\n"
             "Install with: pip install -e '.[audio]'",
             file=sys.stderr,
         )
         sys.exit(1)
-    profile = Path(args.profile) if args.profile else None
-    exit_code = entry.render_audio(
-        package_root,
-        profile=profile,
-        validate_only=args.validate_only,
-    )
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"Error: {command}: {exc}", file=sys.stderr)
+        sys.exit(1)
     sys.exit(exit_code)
+
+
+def _audio_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--profile", type=str, default=None,
+                        help="Named preview/listening profile or audio config YAML path")
+    parser.add_argument("--out", "--output-dir", dest="output_dir", type=str, default=None,
+                        help="Exact audio output directory (existing artifacts are never overwritten)")
+    parser.add_argument("--soundfont", type=str, default=None,
+                        help="Local license-approved SoundFont; overrides profile/config and AIMUSIC_SOUNDFONT")
+    parser.add_argument("--validate-only", action=argparse.BooleanOptionalAction, default=True,
+                        help="Validate input only (default); --no-validate-only generates WAV stems and rough mix")
 
 
 def main() -> None:
@@ -436,6 +504,8 @@ def main() -> None:
     gen_parser = subparsers.add_parser("generate", help="Generate a new score")
     gen_parser.add_argument("--seed", type=int, default=42)
     gen_parser.add_argument("--beats", type=int, default=8)
+    gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
+    gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
     gen_parser.add_argument("--edo", type=int, default=12)
     gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
@@ -473,6 +543,7 @@ def main() -> None:
         default=None,
         help="Path to a trained prior artifact bundle (requires optional [ml] extra).",
     )
+    gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
     ins_parser = subparsers.add_parser("inspect", help="Inspect diagnostics")
@@ -515,6 +586,7 @@ def main() -> None:
         default=[],
         help="Treat the named symbolic track as percussion; repeatable.",
     )
+    exp_parser.add_argument("--components", type=str, default=None, help="JSON component configuration.")
     exp_parser.set_defaults(func=handle_export)
 
     render_parser = subparsers.add_parser(
@@ -526,19 +598,13 @@ def main() -> None:
         type=str,
         help="Path to run_<hash>/ RenderPackage directory",
     )
-    render_parser.add_argument(
-        "--profile",
-        type=str,
-        default=None,
-        help="Audio config YAML (default: config/audio.default.yaml)",
-    )
-    render_parser.add_argument(
-        "--validate-only",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Validate RenderPackage only (default). Use --no-validate-only to attempt full render.",
-    )
+    _audio_options(render_parser)
     render_parser.set_defaults(func=handle_render_audio)
+
+    midi_parser = subparsers.add_parser("render-midi", help="Validate or render supported imported MIDI")
+    midi_parser.add_argument("midi", type=str, help="Path to a type-0/type-1 MIDI file (never modified)")
+    _audio_options(midi_parser)
+    midi_parser.set_defaults(func=handle_render_midi)
 
     args = parser.parse_args()
     args.func(args)
