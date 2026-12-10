@@ -22,12 +22,13 @@ from aimusic.core.config import (
     SectioningStrategy,
     StyleConfig,
 )
-from aimusic.core.core_types import Score, ScoreValidationError
+from aimusic.core.core_types import BeatState, Score, ScoreValidationError
 from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies
 from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
+from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
 from aimusic.render import TrackInstrumentConfig, render_midi
 from aimusic.scoring.priors import NullPrior, Prior
 from aimusic.render.package import write_render_package
@@ -141,8 +142,111 @@ def _build_track_instruments(args: argparse.Namespace) -> dict[str, TrackInstrum
     return instruments
 
 
+def _override_mix(
+    mix: dict[str, TrackInstrumentConfig], overrides: dict[str, TrackInstrumentConfig],
+) -> dict[str, TrackInstrumentConfig]:
+    merged = dict(mix)
+    for name, override in overrides.items():
+        if name not in mix:
+            merged[name] = override
+            continue
+        original = mix[name]
+        merged[name] = dataclasses.replace(
+            original, program=original.program if override.program is None else override.program,
+            is_drum=original.is_drum or override.is_drum,
+            program_changes=original.program_changes if override.program is None else (),
+        )
+    return merged
+
+
+def _generate_progressive_rock(args: argparse.Namespace) -> None:
+    if args.edo != 12 or args.beats not in (None, FORM_BEATS) or args.subbeats_per_beat != 4:
+        print(f"Error: progressive-rock requires 12-EDO and its {FORM_BEATS}-quarter-note form.", file=sys.stderr)
+        sys.exit(2)
+    if (args.sections or args.max_horizon_per_solve is not None
+            or args.meter != "4/4" or args.groove_family != "straight"):
+        print("Error: progressive-rock supplies its own meters and sections; omit custom form options.",
+              file=sys.stderr)
+        sys.exit(2)
+    densities = {"bass": args.bass_density, "comping": args.comping_density,
+                 "drums": args.drum_density, "lead": args.lead_density}
+    if any(not 0.0 <= value <= 1.0 for value in densities.values()):
+        print("Error: track density must be in [0, 1].", file=sys.stderr)
+        sys.exit(2)
+    muted = frozenset(name for name, value in densities.items() if value == 0.0)
+    tempo = DEFAULT_TEMPO if args.tempo_bpm is None else args.tempo_bpm
+    vocab = None
+    prior = None
+    if args.prior_bundle:
+        try:
+            from aimusic.ml.bundle import load_vocabularies_json
+            from aimusic.ml.inference import load_trained_neural_prior
+            from aimusic.ml.midi_ingest import METER_GRID
+        except ImportError:
+            print("Error: --prior-bundle requires optional ML dependencies; install '.[ml]'.", file=sys.stderr)
+            sys.exit(1)
+        bundle = Path(args.prior_bundle)
+        prior = load_trained_neural_prior(str(bundle))
+        _, _, vocab = load_vocabularies_json(bundle / "vocabularies.json")
+        assert prior.manifest is not None
+        metadata = dict(prior.manifest.metadata)
+        if (prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
+                or not metadata.get("7/8_transitions", "").isdigit()
+                or int(metadata["7/8_transitions"]) <= 0
+                or not set(METERS).issubset(vocab.meters.label_map)
+                or not {"straight_8ths", "syncopated_8ths"}.issubset(vocab.grooves.label_map)):
+            print("Error: progressive-rock needs a 12-EDO prior trained on the denominator-aware 7/8 grid,"
+                  " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", file=sys.stderr)
+            sys.exit(2)
+
+    arrangement = compose_progressive_rock(RNGKey(args.seed), tempo_bpm=tempo, muted=muted,
+                                            vocabularies=vocab, prior=prior)
+    score = arrangement.score
+    tick = bar = pulse = 0
+    boundaries = []
+    chord_timeline = []
+    groove_timeline = []
+    for section in score.sections:
+        boundaries.append(tick / score.ticks_per_beat)
+        bar_ticks = section.bar_ticks(score.ticks_per_beat)
+        for _ in range(section.bars):
+            start, end = tick / score.ticks_per_beat, (tick + bar_ticks) / score.ticks_per_beat
+            chord_timeline.append(TimelineEvent(start, end, arrangement.chords[bar]))
+            groove_id = arrangement.path[pulse].groove_id
+            groove_timeline.append(TimelineEvent(start, end, arrangement.vocabularies.grooves.token_for_id(groove_id).label))
+            tick += bar_ticks
+            bar += 1
+            pulse += section.numerator
+    mix = _override_mix(MIX, _build_track_instruments(args))
+    manifest = RunManifest(
+        seed=args.seed,
+        config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
+                                 "beats": FORM_BEATS, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
+                                 "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
+                                 "interior_chord_candidates": {
+                                     str(bar + 1): options for bar, options in enumerate(arrangement.chord_candidates)
+                                     if len(options) > 1
+                                 },
+                                 "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
+                                 "track_instruments": mix}),
+        structural_stats=StructuralDiagnostics(
+            key_timeline=[TimelineEvent(0.0, tick / score.ticks_per_beat, arrangement.tonic)],
+            chord_timeline=chord_timeline, groove_timeline=groove_timeline, boundaries=boundaries,
+        ),
+        sb_stats=SBDiagnostics.from_solution(arrangement.solution),
+    )
+    _write_generation(args, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
+
+
 def handle_generate(args: argparse.Namespace) -> None:
-    """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
+    """Generate a score through the requested planner and export its artifacts."""
+    if getattr(args, "arrangement", "default") == "progressive-rock":
+        _generate_progressive_rock(args)
+        return
+    if args.beats is None:
+        args.beats = 8
+    if args.tempo_bpm is None:
+        args.tempo_bpm = 120.0
     fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
     if fusion_prog and (args.edo != 12 or args.meter != "4/4" or args.beats < 4
                         or args.beats % 4 or args.subbeats_per_beat != 4):
@@ -225,18 +329,7 @@ def handle_generate(args: argparse.Namespace) -> None:
         structural_stats.chord_timeline = _segment_timeline(arrangement.chords)
         structural_stats.key_timeline = _segment_timeline(arrangement.keys)
         structural_stats.groove_timeline = _segment_timeline(arrangement.grooves)
-        mix = fusion_track_mix(args.beats // 4)
-        for name, override in track_instruments.items():
-            if name in mix:
-                original = mix[name]
-                mix[name] = dataclasses.replace(
-                    original, program=original.program if override.program is None else override.program,
-                    is_drum=original.is_drum or override.is_drum,
-                    program_changes=original.program_changes if override.program is None else (),
-                )
-            else:
-                mix[name] = override
-        track_instruments = mix
+        track_instruments = _override_mix(fusion_track_mix(args.beats // 4), track_instruments)
     else:
         score, _ = decode_path_to_score(
             plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
@@ -259,7 +352,15 @@ def handle_generate(args: argparse.Namespace) -> None:
         structural_stats=structural_stats,
         sb_stats=SBDiagnostics.from_plan(plan_result),
     )
+    _write_generation(args, score, manifest, track_instruments, path=plan_result.path,
+                      vocabularies=plan_result.vocabularies)
 
+
+def _write_generation(
+    args: argparse.Namespace, score: Score, manifest: RunManifest,
+    track_instruments: dict[str, TrackInstrumentConfig], *,
+    path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
+) -> None:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -287,8 +388,8 @@ def handle_generate(args: argparse.Namespace) -> None:
         score=score,
         midi_path=midi_path,
         manifest=manifest,
-        path=plan_result.path,
-        vocabularies=plan_result.vocabularies,
+        path=path,
+        vocabularies=vocabularies,
         edo=args.edo,
         base_tuning=args.base_tuning,
         pitch_bend_range=args.pitch_bend_range,
@@ -349,16 +450,19 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print(f"\n=== Inspection Report for Run: {data.get('run_id')} ===")
 
     # --- SB Math Diagnostics ---
-    sb = data.get("sb_stats", {})
-    print("\n--- Schrödinger Bridge Health ---")
-    status = "Converged" if sb.get("converged") else "FAILED"
-    print(f"Status:      {status} (in {sb.get('iterations_run')} iterations)")
-    print(f"Max Delta:   {sb.get('final_max_delta')}")
-    entropy = sb.get("effective_entropy")
-    entropy_display = f"{entropy:.4f}" if isinstance(entropy, (int, float)) else "n/a"
-    print(f"Entropy:     {entropy_display} (Lower = More Confident)")
-    print(f"Pruned dead: {sb.get('pruned_nodes')} nodes")
-    print(f"Layer sizes: {sb.get('layer_sizes')}")
+    if (data.get("config") or {}).get("planning") == "section-form":
+        print("\nPlanning: seeded section form")
+    else:
+        sb = data.get("sb_stats", {})
+        print("\n--- Schrödinger Bridge Health ---")
+        status = "Converged" if sb.get("converged") else "FAILED"
+        print(f"Status:      {status} (in {sb.get('iterations_run')} iterations)")
+        print(f"Max Delta:   {sb.get('final_max_delta')}")
+        entropy = sb.get("effective_entropy")
+        entropy_display = f"{entropy:.4f}" if isinstance(entropy, (int, float)) else "n/a"
+        print(f"Entropy:     {entropy_display} (Lower = More Confident)")
+        print(f"Pruned dead: {sb.get('pruned_nodes')} nodes")
+        print(f"Layer sizes: {sb.get('layer_sizes')}")
 
     # --- Structural Timelines ---
     structure = data.get("structure", {})
@@ -511,16 +615,16 @@ def main() -> None:
 
     gen_parser = subparsers.add_parser("generate", help="Generate a new score")
     gen_parser.add_argument("--seed", type=int, default=42)
-    gen_parser.add_argument("--beats", type=int, default=8)
+    gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
     gen_parser.add_argument("--edo", type=int, default=12)
     gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
-    gen_parser.add_argument("--tempo-bpm", type=float, default=120.0)
+    gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")
-    gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog"), default="default",
-                            help="Use the seeded fusion/prog arrangement and mix (12-EDO, 4/4).")
+    gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog", "progressive-rock"),
+                            default="default", help="Choose a seeded 12-EDO fusion or progressive rock preset.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence, Tuple, TypedDict
+from typing import Tuple
 
 import mido
 
@@ -28,17 +28,6 @@ class MidiBeatGrid:
     beats: Tuple[BeatWindow, ...]
 
 
-class _BeatWindowData(TypedDict):
-    harmonic: set[int]
-    drum_onsets: int
-    meter_signature: str
-    beats_per_bar: int
-
-
-def _meter_signature(numerator: int, denominator: int) -> str:
-    return f"{numerator}/{denominator}"
-
-
 def _merge_tracks_to_messages(midi_file: mido.MidiFile) -> list[tuple[int, mido.Message]]:
     merged: list[tuple[int, mido.Message]] = []
     for track in midi_file.tracks:
@@ -50,24 +39,7 @@ def _merge_tracks_to_messages(midi_file: mido.MidiFile) -> list[tuple[int, mido.
     return merged
 
 
-def _initial_meter(messages: Sequence[tuple[int, mido.Message]]) -> tuple[int, int]:
-    for _, message in messages:
-        if message.type == "time_signature":
-            return int(message.numerator), int(message.denominator)
-    return 4, 4
-
-
-def _tick_to_beat(tick: int, ticks_per_beat: int) -> int:
-    return tick // ticks_per_beat
-
-
-def _empty_window(meter_signature: str, beats_per_bar: int) -> _BeatWindowData:
-    return {
-        "harmonic": set(),
-        "drum_onsets": 0,
-        "meter_signature": meter_signature,
-        "beats_per_bar": beats_per_bar,
-    }
+METER_GRID = "denominator-v1"
 
 
 def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
@@ -80,66 +52,67 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
     messages = _merge_tracks_to_messages(midi_file)
     ticks_per_beat = midi_file.ticks_per_beat
 
+    if ticks_per_beat <= 0:
+        raise ValueError("MIDI training requires a positive ticks-per-quarter resolution.")
+    signatures = {0: (4, 4)}
+    note_events = []
+    last_onset = -1
     tempo = mido.bpm2tempo(120)
-    numerator, denominator = _initial_meter(messages)
-    meter_signature = _meter_signature(numerator, denominator)
-
-    active_notes: dict[tuple[int, int], int] = {}
-    beats_per_bar = numerator
-    beat_windows: dict[int, _BeatWindowData] = {}
-
     for tick, message in messages:
-        beat_index = _tick_to_beat(tick, ticks_per_beat)
-
         if message.type == "set_tempo":
             tempo = message.tempo
         elif message.type == "time_signature":
-            numerator = int(message.numerator)
-            denominator = int(message.denominator)
-            beats_per_bar = numerator
-            meter_signature = _meter_signature(numerator, denominator)
-        elif message.type == "note_on" and message.velocity > 0:
-            channel = getattr(message, "channel", 0)
-            key = (channel, message.note)
-            active_notes[key] = beat_index
-            window = beat_windows.setdefault(
-                beat_index,
-                _empty_window(meter_signature, beats_per_bar),
-            )
-            if channel == 9:
-                window["drum_onsets"] = window["drum_onsets"] + 1
-            else:
-                window["harmonic"].add(int(message.note))
-        elif message.type in {"note_off", "note_on"}:
-            channel = getattr(message, "channel", 0)
-            key = (channel, message.note)
-            active_notes.pop(key, None)
+            if message.numerator <= 0:
+                raise ValueError("MIDI time-signature numerator must be positive.")
+            signatures[tick] = (message.numerator, message.denominator)
+        elif message.type in {"note_on", "note_off"}:
+            note_events.append((tick, message))
+            if message.type == "note_on" and message.velocity > 0:
+                last_onset = tick
 
-    if not beat_windows:
-        return MidiBeatGrid(
-            ticks_per_beat=ticks_per_beat,
-            tempo_bpm=float(mido.tempo2bpm(tempo)),
-            beats=(),
-        )
-
-    max_beat = max(beat_windows)
+    changes = sorted(signatures.items())
+    end = last_onset + 1
+    if end and changes[-1][1] == (7, 8) and changes[-1][0] < end:
+        end = max(end, note_events[-1][0])
     beats: list[BeatWindow] = []
-    for beat_index in range(max_beat + 1):
-        window = beat_windows.get(
-            beat_index,
-            _empty_window(meter_signature, beats_per_bar),
-        )
-        bpb = window["beats_per_bar"]
-        beats.append(
-            BeatWindow(
-                beat_index=beat_index,
-                meter_signature=window["meter_signature"],
-                beat_in_bar=beat_index % bpb,
-                bar_index=beat_index // bpb,
-                harmonic_pitches=tuple(sorted(window["harmonic"])),
-                drum_onsets=window["drum_onsets"],
-            )
-        )
+    active: dict[tuple[int, int], int] = {}
+    bar_offset = cursor = 0
+    for index, (origin, (numerator, denominator)) in enumerate(changes):
+        if origin >= end:
+            break
+        stop = min(end, changes[index + 1][0]) if index + 1 < len(changes) else end
+        unit = 4 * ticks_per_beat
+        pulse_count = ((stop - origin) * denominator + unit - 1) // unit
+        for pulse in range(pulse_count):
+            start = origin + (pulse * unit + denominator - 1) // denominator
+            right = min(stop, origin + ((pulse + 1) * unit + denominator - 1) // denominator)
+            if start >= right:
+                continue
+            # Short 7/8 pulses need sustained harmony to keep the grid contiguous.
+            held = set(active) if (numerator, denominator) == (7, 8) else set()
+            onsets: set[int] = set()
+            drums = 0
+            while cursor < len(note_events) and note_events[cursor][0] < right:
+                tick, message = note_events[cursor]
+                cursor += 1
+                sounding = message.type == "note_on" and message.velocity > 0
+                if message.channel == 9:
+                    drums += int(sounding)
+                    continue
+                key = (message.channel, message.note)
+                if sounding:
+                    onsets.add(message.note)
+                    active[key] = active.get(key, 0) + 1
+                elif active.get(key, 0) > 1:
+                    active[key] -= 1
+                else:
+                    active.pop(key, None)
+                    if tick == start:
+                        held.discard(key)
+            beats.append(BeatWindow(len(beats), f"{numerator}/{denominator}", pulse % numerator,
+                                    bar_offset + pulse // numerator,
+                                    tuple(sorted(onsets | {note for _, note in held})), drums))
+        bar_offset += (pulse_count + numerator - 1) // numerator
 
     return MidiBeatGrid(
         ticks_per_beat=ticks_per_beat,

@@ -192,6 +192,13 @@ def is_strong_beat(beat_in_bar: int, beats_per_bar_value: int) -> bool:
     return False
 
 
+def _state_is_strong(state: BeatState, meters: Optional[Mapping[int, MeterSpec]]) -> bool:
+    spec = (DEFAULT_METERS if meters is None else meters).get(state.meter_id)
+    if spec is not None and spec.label == "7/8":
+        return state.beat_in_bar in spec.strong_beats
+    return is_strong_beat(state.beat_in_bar, beats_per_bar(state.meter_id, meters))
+
+
 def beat_position_penalty(
     state: BeatState,
     meters: Optional[Mapping[int, MeterSpec]] = None,
@@ -206,8 +213,7 @@ def strong_beat_alignment(
     state: BeatState,
     meters: Optional[Mapping[int, MeterSpec]] = None,
 ) -> float:
-    beats = beats_per_bar(state.meter_id, meters)
-    return W_STRONG_BEAT_BIAS if is_strong_beat(state.beat_in_bar, beats) else 0.0
+    return W_STRONG_BEAT_BIAS if _state_is_strong(state, meters) else 0.0
 
 
 def boundary_alignment_score(
@@ -217,8 +223,7 @@ def boundary_alignment_score(
     if state.boundary_lvl <= 0:
         return 0.0
 
-    beats = beats_per_bar(state.meter_id, meters)
-    if is_strong_beat(state.beat_in_bar, beats):
+    if _state_is_strong(state, meters):
         return W_BOUNDARY_ON_STRONG * float(state.boundary_lvl)
     return -W_BOUNDARY_ON_WEAK_PENALTY * float(state.boundary_lvl)
 
@@ -233,8 +238,7 @@ def grouping_window_score(
         return 0.0
 
     onset_bonus = 0.25 if prev_state.boundary_lvl <= 0 else 0.0
-    next_beats = beats_per_bar(next_state.meter_id, meters)
-    next_strong = 0.35 if is_strong_beat(next_state.beat_in_bar, next_beats) else 0.0
+    next_strong = 0.35 if _state_is_strong(next_state, meters) else 0.0
     return (onset_bonus + next_strong) * float(curr_state.boundary_lvl)
 
 
@@ -418,10 +422,9 @@ def grouping_downbeat_alignment_feature(
     del prev_state, t, window, vocabularies, edo
     if next_state.boundary_lvl < 2:
         return 0.0
-    beats = beats_per_bar(next_state.meter_id, meters)
     if next_state.beat_in_bar == 0:
         return 0.55 * float(next_state.boundary_lvl)
-    if is_strong_beat(next_state.beat_in_bar, beats):
+    if _state_is_strong(next_state, meters):
         return 0.2 * float(next_state.boundary_lvl)
     return -0.4 * float(next_state.boundary_lvl)
 
@@ -540,8 +543,7 @@ def role_meter_alignment_feature(
     if role is None:
         return -0.3
 
-    beats = beats_per_bar(next_state.meter_id, meters)
-    strong = is_strong_beat(next_state.beat_in_bar, beats)
+    strong = _state_is_strong(next_state, meters)
     if role.label == "cad":
         return 1.0 if strong else -1.0
     if role.label == "prep":
@@ -587,8 +589,7 @@ def head_anchor_feature(
     if head is None or chord is None:
         return -0.3
 
-    beats = beats_per_bar(next_state.meter_id, meters)
-    strong = is_strong_beat(next_state.beat_in_bar, beats)
+    strong = _state_is_strong(next_state, meters)
     label = head.label
     if label in {"root", "third", "fifth"}:
         return 0.9 if strong else 0.35

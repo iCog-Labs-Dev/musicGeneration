@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import isclose, isfinite
 from typing import TYPE_CHECKING, Any, Iterator, Tuple
 
@@ -267,12 +267,38 @@ class NoteEvent:
 
 
 @dataclass(frozen=True)
+class ScoreSection:
+    """A run of complete bars in one meter. Score ticks count quarter notes."""
+
+    name: str
+    numerator: int
+    denominator: int
+    bars: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("Score section name must be nonempty.")
+        _require_int("section numerator", self.numerator, minimum=1)
+        _require_int("section bars", self.bars, minimum=1)
+        _require_int("section denominator", self.denominator, minimum=1)
+        if self.numerator > 255 or self.denominator > 128 or self.denominator & (self.denominator - 1):
+            raise ValueError("Score section meter is outside the supported MIDI range.")
+
+    def bar_ticks(self, ticks_per_beat: int) -> int:
+        ticks, remainder = divmod(4 * ticks_per_beat * self.numerator, self.denominator)
+        if remainder or ticks <= 0:
+            raise ValueError("Score section meter is not representable at this tick resolution.")
+        return ticks
+
+
+@dataclass(frozen=True)
 class Score:
     """Immutable symbolic score represented as note events."""
 
     note_events: Tuple[NoteEvent, ...] = ()
     ticks_per_beat: int = 480
     tempo_bpm: float = 120.0
+    sections: Tuple[ScoreSection, ...] = ()
 
     def __post_init__(self) -> None:
         note_events = tuple(self.note_events)
@@ -284,6 +310,14 @@ class Score:
         _require_real("tempo_bpm", self.tempo_bpm, minimum=0.0)
         if self.tempo_bpm == 0.0:
             raise ValueError("tempo_bpm must be > 0.")
+        sections = tuple(self.sections)
+        if any(not isinstance(section, ScoreSection) for section in sections):
+            raise TypeError("sections must contain only ScoreSection instances.")
+        object.__setattr__(self, "sections", sections)
+        if sections:
+            end = sum(section.bar_ticks(self.ticks_per_beat) * section.bars for section in sections)
+            if any(event.toff > end for event in note_events):
+                raise ValueError("Score contains a note after the end of its section form.")
 
     def __iter__(self) -> Iterator[NoteEvent]:
         return iter(self.note_events)
@@ -304,6 +338,7 @@ class Score:
             "tempo_bpm": self.tempo_bpm,
             "track_event_counts": self.track_event_counts(),
             "note_events": [event.to_dict() for event in self.note_events],
+            **({"sections": [asdict(section) for section in self.sections]} if self.sections else {}),
         }
 
     def pretty(self, *, max_events: int = 3) -> str:
@@ -341,6 +376,11 @@ class Score:
             kwargs["tempo_bpm"] = data["tempo_bpm"]
 
         try:
+            if "sections" in data:
+                kwargs["sections"] = tuple(
+                    ScoreSection(**_require_mapping("Score section", item))
+                    for item in _require_list("Score field 'sections'", data["sections"])
+                )
             score = cls(**kwargs)  # type: ignore[arg-type]
         except (TypeError, ValueError) as exc:
             raise ScoreValidationError(f"Score payload failed validation: {exc}") from exc

@@ -180,6 +180,7 @@ python3 -m aimusic.app.cli generate \
   --groove-family straight \
   --tempo-bpm 120 \
   --out ./outputs
+```
 
 #### Fusion/prog arrangement
 
@@ -203,7 +204,40 @@ the solve. Chord, key and groove timelines show the resulting arrangement;
 bridge diagnostics and tension curves describe the structural solve.
 The generated MIDI contains the full mix and program changes, which are also
 recorded in the run manifest.
+
+#### Odd-meter progressive rock
+
+```bash
+python -m aimusic.app.cli generate --arrangement progressive-rock \
+  --seed 42 --out ./outputs/progressive-rock
 ```
+
+This 12-EDO preset generates a 44-bar form (174 quarter-note beats) at 110 BPM
+by default. A 7/8 guitar riff alternates with 4/4 choruses and a 5/4 bridge.
+The seed controls the key and bridge sampling. A constrained Schrödinger
+Bridge follows fixed meters, section lengths, and cadences. At selected
+interior bars, GTTM and the optional prior score two authored chord candidates;
+the sampled chord holds for the whole bar. The bridge also selects bar grooves
+and melodic heads. The run manifest records the open chord choices by bar.
+In 7/8, each of the seven
+eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
+2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
+and bar positions. Use `--tempo-bpm` to change the speed.
+
+The preset runs with GTTM scores alone by default. To add a count prior, train
+with the denominator-aware grid and load that bundle:
+
+```bash
+python -m aimusic.ml.cli train --midi-dir ./corpus --output ./prog-prior \
+  --edo 12 --meter 4/4 --meter 5/4 --meter 7/8 \
+  --groove-family straight --groove-family syncopated
+python -m aimusic.app.cli generate --arrangement progressive-rock \
+  --seed 42 --prior-bundle ./prog-prior --out ./outputs/progressive-rock
+```
+
+Older bundles lack the corrected 7/8 pulse data and must be retrained for
+this preset. Its score duration is in quarter notes, but `beatstates.jsonl`
+uses denominator pulses (244 pulses plus the terminal state for this form).
 
 Example with instrument overrides:
 

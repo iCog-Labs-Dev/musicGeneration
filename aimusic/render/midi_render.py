@@ -447,7 +447,14 @@ def _build_multitrack_midi(
             conductor,
             _mpe_setup_events(melodic_channels, edo.config.pitch_bend_range),
         )
-    conductor.append(mido.MetaMessage("end_of_track", time=0))
+    tick = previous_tick = 0
+    for section in score.sections:
+        conductor.append(mido.MetaMessage("time_signature", numerator=section.numerator,
+                                          denominator=section.denominator, time=tick - previous_tick))
+        conductor.append(mido.MetaMessage("marker", text=section.name, time=0))
+        previous_tick = tick
+        tick += section.bar_ticks(score.ticks_per_beat) * section.bars
+    conductor.append(mido.MetaMessage("end_of_track", time=tick - previous_tick))
 
     for track_name, notes_for_track in allocated_by_track.items():
         spec = _track_spec(track_name, track_instruments)

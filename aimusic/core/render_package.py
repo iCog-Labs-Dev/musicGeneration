@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import shutil
+from bisect import bisect_right
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -192,7 +193,20 @@ def build_structure(
 
     # Sections from boundary_lvl: split when boundary_lvl >= 2 (phrase-ish).
     sections: list[dict[str, Any]] = []
-    if decoded:
+    if score.sections:
+        meter = []
+        bar_table = [[0.0, 0.0]]
+        elapsed_ticks = 0
+        start_bar = 0
+        for section in score.sections:
+            meter.append([start_bar, f"{section.numerator}/{section.denominator}"])
+            sections.append({"label": section.name, "bars": [start_bar, start_bar + section.bars],
+                             "energy": 0.4, "tension": 0.3, "boundary_lvl": 2})
+            for _ in range(section.bars):
+                elapsed_ticks += section.bar_ticks(score.ticks_per_beat)
+                bar_table.append([float(len(bar_table)), elapsed_ticks / score.ticks_per_beat * sec_per_beat])
+            start_bar += section.bars
+    elif decoded:
         sec_start = 0
         sec_idx = 0
         for beat_idx, state in enumerate(decoded):
@@ -390,6 +404,20 @@ def write_render_package(
         source_hash=f"sha256:{source_hash}",
         track_programs=track_programs,
     )
+    if score.sections:
+        bar_ticks = [round(seconds * score.tempo_bpm / 60 * score.ticks_per_beat)
+                     for _, seconds in structure.bar_table]
+
+        def locate(quarter_beat: float) -> tuple[int, float]:
+            tick = round(quarter_beat * score.ticks_per_beat)
+            bar = max(0, bisect_right(bar_ticks, tick) - 1)
+            return bar, (tick - bar_ticks[bar]) / score.ticks_per_beat
+
+        structure.key = [{"start_bar": locate(item.start_time)[0], "key_id": item.label}
+                         for item in manifest.structural_stats.key_timeline]
+        structure.chords = [{"bar": bar, "beat": beat, "chord_id": item.label}
+                            for item in manifest.structural_stats.chord_timeline
+                            for bar, beat in (locate(item.start_time),)]
     structure_bytes = _canonical_json_bytes(structure.to_dict())
     tuning = build_tuning(
         edo=edo,

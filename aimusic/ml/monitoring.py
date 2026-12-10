@@ -6,9 +6,7 @@ from typing import Mapping, Optional, Protocol, Sequence
 
 from aimusic.core.config import StyleConfig
 from aimusic.core.vocab import Vocabularies
-from aimusic.ml.dataset import build_transition_examples, vocab_sizes_from_vocabularies
-from aimusic.ml.midi_ingest import parse_midi_beats
-from aimusic.ml.annotate import annotate_beat_grid
+from aimusic.ml.dataset import corpus_file_examples, vocab_sizes_from_vocabularies
 from aimusic.scoring.priors import STRUCTURAL_STREAM_NAMES
 
 
@@ -88,9 +86,11 @@ def collect_corpus_stats(
     files = sorted(root.glob("**/*.mid")) + sorted(root.glob("**/*.midi"))
     stats: list[CorpusFileStats] = []
     for midi_path in files:
-        grid = parse_midi_beats(midi_path)
-        states = annotate_beat_grid(grid, vocabularies, edo=edo)
-        transitions = build_transition_examples(states)
+        try:
+            annotated_beats, transitions = corpus_file_examples(midi_path, vocabularies, edo=edo)
+        except Exception:
+            # The dataset loader already logged malformed files and skipped them.
+            continue
         try:
             relative_path = str(midi_path.relative_to(root))
         except ValueError:
@@ -98,7 +98,7 @@ def collect_corpus_stats(
         stats.append(
             CorpusFileStats(
                 relative_path=relative_path,
-                annotated_beats=len(states),
+                annotated_beats=annotated_beats,
                 transition_count=len(transitions),
             )
         )

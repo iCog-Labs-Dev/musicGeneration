@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
 from aimusic.core.core_types import BeatState
-from aimusic.core.vocab import ChordToken, Vocabularies
+from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, ChordToken, Vocabularies
 from aimusic.ml.midi_ingest import BeatWindow, MidiBeatGrid
 from aimusic.theory.tonal import chord_pitch_classes, is_dominant, is_fifth_down
 
@@ -91,7 +91,7 @@ def _role_id(
 
 def _boundary_level(beat: BeatWindow) -> int:
     if beat.beat_in_bar != 0:
-        return 0
+        return int(beat.meter_signature == "7/8" and beat.beat_in_bar in SEVEN_EIGHT_ACCENTS)
     if beat.bar_index > 0 and beat.bar_index % 8 == 0:
         return 3
     if beat.bar_index > 0 and beat.bar_index % 4 == 0:
@@ -116,7 +116,14 @@ def annotate_beat_grid(
     edo: int = 12,
 ) -> Tuple[BeatState, ...]:
     """Convert a beat grid into BeatState annotations using vocabulary-aware heuristics."""
-    states: list[BeatState] = []
+    return tuple(state for _, state in annotate_beat_grid_indexed(grid, vocabularies, edo=edo))
+
+
+def annotate_beat_grid_indexed(
+    grid: MidiBeatGrid, vocabularies: Vocabularies, *, edo: int = 12,
+) -> tuple[tuple[int, BeatState], ...]:
+    """Keep pulse indexes so training can distinguish skipped windows from adjacency."""
+    states: list[tuple[int, BeatState]] = []
     prev_chord: Optional[ChordToken] = None
 
     meter_labels = {token.label: token.id for token in vocabularies.meters}
@@ -145,7 +152,7 @@ def annotate_beat_grid(
             head_id=_head_id_for_melody(pitch_classes, chord, vocabularies, edo=edo),
             groove_id=_groove_id(beat, vocabularies),
         )
-        states.append(state)
+        states.append((beat.beat_index, state))
         prev_chord = chord
 
     return tuple(states)

@@ -23,6 +23,7 @@ PITCH_CLASS_NAMES_12: Tuple[str, ...] = (
 )
 
 DEFAULT_METER_SIGNATURES: Tuple[str, ...] = ("4/4", "3/4", "5/4", "7/4")
+SEVEN_EIGHT_ACCENTS = (0, 2, 4)
 DEFAULT_GROOVE_FAMILIES: Tuple[str, ...] = ("straight", "syncopated", "swing")
 CORE_CHORD_QUALITIES: Tuple[str, ...] = ("maj", "min", "7", "dim")
 
@@ -312,7 +313,7 @@ def _build_meter_vocabulary(signatures: Sequence[str]) -> TokenVocabulary[MeterT
                 id=token_id,
                 label=signature,
                 beats_per_bar=beats_per_bar,
-                strong_beats=_strong_beats_for_meter(beats_per_bar),
+                strong_beats=SEVEN_EIGHT_ACCENTS if signature == "7/8" else _strong_beats_for_meter(beats_per_bar),
             )
         )
     return TokenVocabulary(name="meters", tokens=tuple(tokens))

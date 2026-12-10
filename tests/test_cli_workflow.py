@@ -94,6 +94,46 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertIn("fusion-prog requires 12-EDO", result.stderr)
         self.assertEqual(list(self._tmp.iterdir()), [])
 
+    def test_progressive_rock_preserves_odd_meters_and_sections_on_export(self) -> None:
+        result = _run_cli("generate", "--arrangement", "progressive-rock", "--seed", "42",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        self.assertAlmostEqual(midi.length, 174 * 60 / 110, places=3)
+        expected = [(7, 8), (7, 8), (4, 4), (5, 4), (7, 8), (4, 4)]
+
+        def meters(midi_file: mido.MidiFile) -> list[tuple[int, int]]:
+            return [(msg.numerator, msg.denominator) for msg in midi_file.tracks[0]
+                    if msg.type == "time_signature"]
+
+        self.assertEqual(meters(midi), expected)
+        structure = json.loads(next(self._tmp.glob("run_*/structure.json")).read_text())
+        self.assertEqual(len(structure["bar_table"]), 45)
+        self.assertEqual([section["bars"] for section in structure["sections"]],
+                         [[0, 4], [4, 12], [12, 20], [20, 28], [28, 36], [36, 44]])
+        self.assertAlmostEqual(structure["bar_table"][1][1], 3.5 * 60 / 110)
+        self.assertEqual(len(structure["chords"]), 44)
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertTrue(manifest["sb_stats"]["converged"])
+        self.assertEqual(manifest["config"]["path_pulses"], 244)
+        candidates = manifest["config"]["interior_chord_candidates"]
+        self.assertEqual(set(candidates), {"3", "7", "11", "19", "23", "27", "31"})
+        self.assertTrue(all(manifest["structure"]["chord_timeline"][int(bar) - 1]["label"] in options
+                            for bar, options in candidates.items()))
+        path = [json.loads(line) for line in next(self._tmp.glob("run_*/beatstates.jsonl")).read_text().splitlines()]
+        self.assertEqual([item["beat_in_bar"] for item in path[:8]], list(range(7)) + [0])
+        result = _run_cli("export", str(next(self._tmp.glob("*_score.json"))),
+                          "--out", str(self._tmp / "export.mid"))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(meters(mido.MidiFile(self._tmp / "export.mid")), expected)
+
+    def test_progressive_rock_rejects_custom_sections(self) -> None:
+        result = _run_cli("generate", "--arrangement", "progressive-rock", "--sections", "unused",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("omit custom form options", result.stderr)
+        self.assertEqual(list(self._tmp.iterdir()), [])
+
     def test_section_wise_generate_exports_four_section_diagnostics(self) -> None:
         result = _run_cli(
             "generate", "--seed", "11", "--beats", "16",
