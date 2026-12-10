@@ -24,7 +24,9 @@ from aimusic.core.config import (
 )
 from aimusic.core.core_types import BeatState, Score, ScoreValidationError
 from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies
+from aimusic.core.vocab import (
+    DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
+)
 from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
@@ -33,6 +35,7 @@ from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_ru
 from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
 from aimusic.render import TrackInstrumentConfig, render_midi
 from aimusic.scoring.priors import NullPrior, Prior
+from aimusic.scoring.projected_prior import ProjectedCountPrior
 from aimusic.render.package import write_render_package
 from aimusic.scoring.tension import (
     compare_tension_curves,
@@ -251,6 +254,10 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
 def handle_generate(args: argparse.Namespace) -> None:
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
+    expressive_drums = getattr(args, "fusion_drums", False)
+    if expressive_drums and getattr(args, "arrangement", "default") != "fusion-prog":
+        print("Error: --fusion-drums requires the fusion-prog arrangement.", file=sys.stderr)
+        sys.exit(2)
     if getattr(args, "melodic_rules", False) and harmony_name not in MELODIC_RULE_CHARTS:
         print("Error: --melodic-rules requires major-ii-v-i, minor-line-cliche, or a modal vamp.",
               file=sys.stderr)
@@ -267,10 +274,13 @@ def handle_generate(args: argparse.Namespace) -> None:
     if args.tempo_bpm is None:
         args.tempo_bpm = 120.0
     fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
-    if fusion_prog and (args.edo != 12 or args.meter != "4/4" or args.beats < 4
+    if fusion_prog and (args.edo not in (12, 19) or args.meter != "4/4" or args.beats < 4
                         or args.beats % 4 or args.subbeats_per_beat != 4):
-        print("Error: fusion-prog requires 12-EDO, 4/4, a whole number of bars, and four subbeats per beat.",
+        print("Error: fusion-prog requires 12-EDO or 19-EDO, 4/4, a whole number of bars, and four subbeats per beat.",
               file=sys.stderr)
+        sys.exit(2)
+    if getattr(args, "melodic_rules", False) and args.edo != 12:
+        print("Error: --melodic-rules requires 12-EDO.", file=sys.stderr)
         sys.exit(2)
     style_config = StyleConfig(
         allowed_meters=(args.meter,),
@@ -308,6 +318,7 @@ def handle_generate(args: argparse.Namespace) -> None:
         NullPrior() if getattr(args, "null_prior", False) else None
     )
     bundle_vocab = None
+    projected_prior = False
     prior_bundle = getattr(args, "prior_bundle", None)
     if prior_bundle:
         try:
@@ -324,18 +335,29 @@ def handle_generate(args: argparse.Namespace) -> None:
         if fusion_prog:
             from aimusic.ml.bundle import load_vocabularies_json
 
-            _, _, bundle_vocab = load_vocabularies_json(Path(prior_bundle) / "vocabularies.json")
+            _, _, trained_vocab = load_vocabularies_json(Path(prior_bundle) / "vocabularies.json")
             assert loaded_prior.manifest is not None
-            if (loaded_prior.manifest.expected_edo not in (None, args.edo)
-                    or args.meter not in bundle_vocab.meters.label_map
-                    or not {"straight", "syncopated"}.issubset({g.family for g in bundle_vocab.grooves})):
-                print("Error: fusion-prog needs a compatible 12-EDO prior with 4/4 and straight/syncopated grooves.",
+            trained_edo = len(trained_vocab.keys)
+            if (loaded_prior.manifest.expected_edo not in (None, trained_edo)
+                    or args.meter not in trained_vocab.meters.label_map
+                    or not {"straight", "syncopated"}.issubset({g.family for g in trained_vocab.grooves})):
+                print("Error: fusion-prog needs a compatible prior with 4/4 and straight/syncopated grooves.",
+                      file=sys.stderr)
+                sys.exit(2)
+            if trained_edo == args.edo:
+                bundle_vocab = trained_vocab
+            elif args.edo == 19 and trained_edo == 12 and loaded_prior.manifest.model_family == "jax_count_prior":
+                bundle_vocab = build_default_vocabularies(style_config, edo=args.edo)
+                prior = ProjectedCountPrior(loaded_prior, bundle_vocab, trained_vocab)
+                projected_prior = True
+            else:
+                print("Error: prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.",
                       file=sys.stderr)
                 sys.exit(2)
     harmony = harmony_pulses(harmony_name, (4 for _ in range(args.beats // 4)))
     plan_result, next_key = run_method_a(
         run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
-        harmony_form=tuple(chord.bridge_chord for chord in harmony),
+        harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony),
     )
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
@@ -347,7 +369,7 @@ def handle_generate(args: argparse.Namespace) -> None:
     if fusion_prog:
         arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
                                           tempo_bpm=args.tempo_bpm, decode_config=decode_config,
-                                          harmony=harmony)
+                                          harmony=harmony, expressive_drums=expressive_drums, edo=args.edo)
         score = arrangement.score
         structural_stats.chord_timeline = _segment_timeline(arrangement.chords)
         structural_stats.key_timeline = _segment_timeline(arrangement.keys)
@@ -370,6 +392,8 @@ def handle_generate(args: argparse.Namespace) -> None:
                 "track_instruments": track_instruments,
                 **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
                 **({"harmony": harmony_name} if harmony else {}),
+                **({"drum_mode": "fusion-contour"} if expressive_drums else {}),
+                **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior else {}),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
             }
         ),
@@ -652,11 +676,13 @@ def main() -> None:
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")
     gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog", "progressive-rock"),
-                            default="default", help="Choose a seeded 12-EDO fusion or progressive rock preset.")
+                            default="default", help="Choose a seeded fusion or progressive rock preset.")
     gen_parser.add_argument("--harmony", choices=tuple(HARMONY_CHARTS),
                             help="Play a named jazz progression in either arrangement preset.")
     gen_parser.add_argument("--melodic-rules", action="store_true",
                             help="Use a lead-only bridge with melodic rules for supported harmony charts.")
+    gen_parser.add_argument("--fusion-drums", action="store_true",
+                            help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)

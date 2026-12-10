@@ -10,6 +10,7 @@ from aimusic.core.core_types import BeatState, NoteEvent, Score
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies
 from aimusic.decode import head_pitch_class
+from aimusic.fusion_drums import contour_fusion_drums
 from aimusic.harmony import HarmonyChord
 from aimusic.render.midi_render import TrackInstrumentConfig
 
@@ -38,9 +39,9 @@ def _is_bridge(bar: int) -> bool:
     return 16 <= bar % 32 < 24
 
 
-def _nearest(pc: int, anchor: int, register: tuple[int, int]) -> int:
+def _nearest(pc: int, anchor: int, register: tuple[int, int], edo: int) -> int:
     low, high = register
-    candidates = [p for p in range(low, high + 1) if p % 12 == pc % 12]
+    candidates = [p for p in range(low, high + 1) if p % edo == pc % edo]
     return min(candidates, key=lambda p: (abs(p - anchor), p)) if candidates else min(high, max(low, anchor))
 
 
@@ -56,6 +57,8 @@ def arrange_fusion_prog(
     path: Sequence[BeatState], vocabularies: Vocabularies, *, key: RNGKey,
     tempo_bpm: float, decode_config: DecodeConfig,
     harmony: tuple[HarmonyChord, ...] = (),
+    expressive_drums: bool = False,
+    edo: int = 12,
 ) -> FusionArrangement:
     """Voice and phrase the bridge's harmony and lead targets in a fusion style."""
     states = path[:-1]
@@ -66,6 +69,12 @@ def arrange_fusion_prog(
     melody_rng = key.derive("fusion-prog.melody").generator()
     rhythm_rng = key.derive("fusion-prog.rhythm").generator()
     bars = len(states) // 4
+    def scale(value: int) -> int:
+        return round(value * edo / 12)
+
+    bass_register = (scale(decode_config.bass_register[0]), scale(decode_config.bass_register[1]))
+    comping_register = (scale(decode_config.comping_register[0]), scale(decode_config.comping_register[1]))
+    lead_register = (scale(decode_config.lead_register[0]), scale(decode_config.lead_register[1]))
     chords = []
     chord_labels = []
     groove_labels: list[str] = []
@@ -76,10 +85,11 @@ def arrange_fusion_prog(
         label, intervals = VOICINGS[token.quality]
         if harmony:
             intervals = harmony[index].intervals
-        voices = tuple(_nearest(token.root_pc + interval, 58, decode_config.comping_register)
+        voices = tuple(_nearest(token.root_pc + scale(interval), scale(58), comping_register, edo)
                        for interval in intervals)
         chords.append(Chord(token.root_pc, voices))
-        chord_labels.append(harmony[index].label if harmony else PITCH_NAMES[token.root_pc] + label)
+        root_label = PITCH_NAMES[token.root_pc] if edo == 12 else vocabularies.keys.token_for_id(token.root_pc).label
+        chord_labels.append(harmony[index].label if harmony else root_label + label)
     key_labels = tuple(vocabularies.keys.token_for_id(state.key_id).label for state in states)
 
     notes: list[NoteEvent] = []
@@ -97,7 +107,7 @@ def arrange_fusion_prog(
         end = min(len(states) * ticks, start + round(duration * slot_ticks))
         notes.append(NoteEvent(start, end, pitch, min(120, max(22, velocity)) / 127, track=track))
 
-    bass_anchor, lead_anchor = 40, 72
+    bass_anchor, lead_anchor = scale(40), scale(72)
     for bar in range(bars):
         base = bar * 16
         phrase_end = bar % 4 == 3 and bar < bars - 1
@@ -118,13 +128,13 @@ def arrange_fusion_prog(
             if pickup:
                 kicks.add(3)
             token = vocabularies.chords.token_for_id(state.chord_id)
-            fifth = 6 if token.quality == "dim" else 7
+            fifth = scale(6 if token.quality == "dim" else 7)
             for onset in sorted(kicks):
                 accent = onset == 0
                 pitch_class = chord.root if accent or chord_changed else chord.root + fifth
                 if pickup and onset == 3 and following.root != chord.root:
-                    pitch_class = following.root - 1
-                bass_anchor = _nearest(pitch_class, bass_anchor, decode_config.bass_register)
+                    pitch_class = following.root - scale(1)
+                bass_anchor = _nearest(pitch_class, bass_anchor, bass_register, edo)
                 hit("bass", bass_anchor, slot + onset, 1.72 if accent else .72,
                     (101 if accent else 77) + rhythm_rng.randint(-3, 3))
                 hit("drums", 36, slot + onset, .48, (104 if accent else 94) + rhythm_rng.randint(-4, 4))
@@ -177,16 +187,18 @@ def arrange_fusion_prog(
             state = states[index]
             if vocabularies.heads.token_for_id(state.head_id).label == "rest":
                 continue
-            pitch_class = (harmony[index].lead_pitch_class(state, vocabularies) if harmony
-                           else head_pitch_class(state, vocabularies, 12))
+            pitch_class = (harmony[index].lead_pitch_class(state, vocabularies, edo) if harmony
+                           else head_pitch_class(state, vocabularies, edo))
             if note_index == 0 and phrase_bar == 0:
-                lead_anchor = 76 if _is_bridge(bar) else 71
-            pitch = _nearest(pitch_class, lead_anchor, decode_config.lead_register)
+                lead_anchor = scale(76 if _is_bridge(bar) else 71)
+            pitch = _nearest(pitch_class, lead_anchor, lead_register, edo)
             hit("lead", pitch, base + onset, length - .16,
                 (96 if onset in (0, 8) else 86) + melody_rng.randint(-4, 4))
             lead_anchor = pitch
 
     score = Score(tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h))), ticks, tempo_bpm)
+    if expressive_drums:
+        score = contour_fusion_drums(score, states, vocabularies, key=key, edo=edo)
     return FusionArrangement(score, tuple(chord_labels), key_labels, tuple(groove_labels))
 
 

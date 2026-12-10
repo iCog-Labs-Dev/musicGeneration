@@ -67,10 +67,14 @@ class HarmonyChord:
     def bridge_chord(self) -> tuple[int, str]:
         return self.root_pc, self.quality
 
-    def lead_pitch_class(self, state: BeatState, vocabularies: Vocabularies) -> int:
+    def bridge_chord_in(self, edo: int) -> tuple[int, str]:
+        return round(self.root_pc * edo / 12), self.quality
+
+    def lead_pitch_class(self, state: BeatState, vocabularies: Vocabularies, edo: int = 12) -> int:
         if vocabularies.heads.token_for_id(state.head_id).label == "fifth":
-            return (self.root_pc + self.fifth) % 12
-        return head_pitch_class(state, vocabularies, 12)
+            root = vocabularies.chords.token_for_id(state.chord_id).root_pc
+            return (root + round(self.fifth * edo / 12)) % edo
+        return head_pitch_class(state, vocabularies, edo)
 
 
 def _parse_chord(label: str) -> HarmonyChord:

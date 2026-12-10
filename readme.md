@@ -192,16 +192,24 @@ python -m aimusic.app.cli generate --arrangement fusion-prog \
 The Method A bridge chooses key, chord, melodic head, and groove on each beat.
 The arranger adds fusion chord extensions, coordinates the kick and bass, and
 sets the placement and articulation of comping and lead notes. A full 32-bar
-form includes the organ and overdriven-guitar bridge at bars 17–24. Use 12-EDO,
-4/4, and whole bars. Set a track's density to `0` to mute it.
+form includes the organ and overdriven-guitar bridge at bars 17–24. Use 12-EDO or
+19-EDO, 4/4, and whole bars. Set a track's density to `0` to mute it.
 `--track-program` can override that track's program for the whole run.
 
 An optional `--prior-bundle` can guide the bridge. The bundle must support
-12-EDO, 4/4, and both the straight and syncopated groove families. The planner
-uses the bundle's token IDs directly. The manifest's chord timeline includes
+4/4 and both the straight and syncopated groove families. Its tuning normally
+matches the run. A 19-EDO fusion run can also query a trained 12-EDO count prior
+by projecting key and chord roots to the nearest 12-EDO classes. GTTM scoring
+and note rendering use 19-EDO. Use the default MPE rendering for 19-EDO. The manifest's chord timeline includes
 the arranger's extensions on the bridge's selected chords.
 The generated MIDI contains the full mix and program changes, which are also
 recorded in the run manifest.
+
+Add `--fusion-drums` for a drum-only pass. Kick attacks follow the bass,
+with space for chromatic pickups. The kit moves from rim clicks and straight
+eighths through a build into ride bell and linear fills, then thins for the
+return. Selected dominant-to-major arrivals get a snare/crash pickup on
+the preceding bar's & of 4.
 
 #### Named jazz progressions
 
@@ -222,7 +230,7 @@ named progression defaults to one full cycle. The progressive-rock preset
 keeps its 44-bar form and maps each chart bar to the meter at that point.
 
 Add `--melodic-rules` with `major-ii-v-i`, `minor-line-cliche`, `modal-vamp`,
-or `modal-vamp-iv` to sample lead fragments with a second Schrödinger Bridge.
+or `modal-vamp-iv` in 12-EDO to sample lead fragments with a second Schrödinger Bridge.
 That pass uses the backing plan's melodic targets as a scoring preference.
 It enforces the major ii–V semitone resolution, the line cliché's descending
 downbeats, or a repeated modal cell across the vamp's chord change. The score

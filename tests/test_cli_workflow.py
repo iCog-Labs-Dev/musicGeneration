@@ -127,11 +127,47 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
                 else:
                     self.assertEqual([(tick, pitch + 1) for tick, pitch in bars[0][:3]], bars[1][:3])
 
-    def test_fusion_prog_rejects_non_12_edo(self) -> None:
-        result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "19",
+    def test_fusion_drum_pass_adds_cadence_pickup_and_keeps_other_tracks(self) -> None:
+        takes = []
+        for enabled in (False, True):
+            folder = self._tmp / str(enabled)
+            flags = ("--fusion-drums",) if enabled else ()
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "rhythm-changes",
+                              "--seed", "42", "--beats", "20", "--out", str(folder), *flags)
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            takes.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
+        off, on = takes
+        self.assertEqual([note for note in off if note["track"] != "drums"],
+                         [note for note in on if note["track"] != "drums"])
+        drums = [note for note in on if note["track"] == "drums"]
+        self.assertTrue(any(note["h"] == 37 for note in drums))
+        bass_times = {note["ton"] for note in on if note["track"] == "bass"}
+        kicks = {note["ton"] for note in drums if note["h"] == 36}
+        self.assertLessEqual(kicks, bass_times)
+        self.assertLessEqual({tick for tick in bass_times if tick % 1920 != 1800}, kicks)
+        self.assertTrue({38, 49}.issubset({note["h"] for note in drums if note["ton"] == 4 * 1920 - 240}))
+
+    def test_fusion_prog_19_edo_exports_microtonal_melody_and_gm_drums(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "major-ii-v-i",
+                          "--edo", "19", "--fusion-drums", "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        tracks = {track.name: track for track in midi.tracks}
+        self.assertTrue(any(msg.type == "pitchwheel" and msg.pitch != 0 for msg in tracks["comping"]))
+        self.assertTrue(any(msg.type == "note_on" and msg.note == 36 for msg in tracks["drums"]))
+        self.assertFalse(any(msg.type == "pitchwheel" for msg in tracks["drums"]))
+        package = next(self._tmp.glob("run_*"))
+        states = [json.loads(line) for line in (package / "beatstates.jsonl").read_text().splitlines()]
+        self.assertEqual([state["chord_label"] for state in states[:16:4]],
+                         ["pc_3min", "pc_117", "pc_0maj", "pc_0maj"])
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["run_config"]["edo"], 19)
+
+    def test_fusion_prog_rejects_unsupported_edo(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "17",
                           "--out", str(self._tmp))
         self.assertEqual(result.returncode, 2)
-        self.assertIn("fusion-prog requires 12-EDO", result.stderr)
+        self.assertIn("fusion-prog requires 12-EDO or 19-EDO", result.stderr)
         self.assertEqual(list(self._tmp.iterdir()), [])
 
     def test_progressive_rock_preserves_odd_meters_and_sections_on_export(self) -> None:
