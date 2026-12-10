@@ -35,39 +35,31 @@ class _TrackNote:
 
 
 @dataclass(frozen=True)
-class _TrackSpec:
-    track_name: str
-    program: int | None
-    is_drum: bool = False
-
-
-@dataclass(frozen=True)
 class TrackInstrumentConfig:
-    """Optional per-track instrument override for score-based MIDI export."""
+    """Instrument and mix settings for a track. Automation times are in beats."""
 
     program: int | None = None
     is_drum: bool = False
+    volume: int | None = None
+    pan: int | None = None
+    program_changes: tuple[tuple[int, int], ...] = ()
+    expression: tuple[tuple[int, int], ...] = ()
 
 
 def _track_spec(
     track_name: str,
     track_instruments: Mapping[str, TrackInstrumentConfig] | None = None,
-) -> _TrackSpec:
+) -> TrackInstrumentConfig:
     normalized = track_name.strip().lower()
     if track_instruments is not None and normalized in track_instruments:
-        override = track_instruments[normalized]
-        return _TrackSpec(
-            track_name=track_name,
-            program=override.program,
-            is_drum=override.is_drum,
-        )
+        return track_instruments[normalized]
     specs = {
-        "bass": _TrackSpec(track_name=track_name, program=33),
-        "comping": _TrackSpec(track_name=track_name, program=4),
-        "lead": _TrackSpec(track_name=track_name, program=81),
-        "drums": _TrackSpec(track_name=track_name, program=None, is_drum=True),
+        "bass": TrackInstrumentConfig(program=33),
+        "comping": TrackInstrumentConfig(program=4),
+        "lead": TrackInstrumentConfig(program=81),
+        "drums": TrackInstrumentConfig(is_drum=True),
     }
-    return specs.get(normalized, _TrackSpec(track_name=track_name, program=0))
+    return specs.get(normalized, TrackInstrumentConfig(program=0))
 
 
 def _clamp_midi_value(value: int) -> int:
@@ -463,8 +455,17 @@ def _build_multitrack_midi(
         mid.tracks.append(midi_track)
         midi_track.append(mido.MetaMessage("track_name", name=track_name, time=0))
         events: list[tuple[int, int, str, int, int, int]] = []
+        channels = sorted({channel for _, channel in notes_for_track})
         if spec.program is not None:
-            events.extend(_program_change_events(spec.program, (channel for _, channel in notes_for_track)))
+            events.extend(_program_change_events(spec.program, channels))
+        for channel in channels:
+            for controller, value in ((7, spec.volume), (10, spec.pan)):
+                if value is not None:
+                    events.append((0, -4, "control_change", controller, value, channel))
+            events.extend((beat * score.ticks_per_beat, -5, "program_change", program, 0, channel)
+                          for beat, program in spec.program_changes)
+            events.extend((beat * score.ticks_per_beat, -4, "control_change", 11, value, channel)
+                          for beat, value in spec.expression)
         events.extend(
             _note_events_for_track(
                 notes_for_track,

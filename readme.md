@@ -180,6 +180,29 @@ python3 -m aimusic.app.cli generate \
   --groove-family straight \
   --tempo-bpm 120 \
   --out ./outputs
+
+#### Fusion/prog arrangement
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --seed 42 --beats 128 --tempo-bpm 100 --sample-path --out ./outputs/fusion-prog
+```
+
+This preset uses the Method A beat path for groove selection and realizes a
+seeded phrase-level chord form, coordinated kick and bass parts, offbeat comping,
+and a lead with recurring motifs. A full 32-bar form includes the organ and
+overdriven-guitar bridge at bars 17–24. The seed controls key, selected
+reharmonizations, and performance details. Use 12-EDO, 4/4, and whole bars.
+The preset uses straight and syncopated grooves. Set a track's density to `0`
+to mute it. `--track-program` can override that track's program for the whole run.
+
+An optional `--prior-bundle` can guide the bridge. For this preset the bundle
+must support 12-EDO, 4/4, and both groove families. The planner uses the bundle's
+token IDs directly. The preset writes the expanded harmony and melody after
+the solve. Chord, key and groove timelines show the resulting arrangement;
+bridge diagnostics and tension curves describe the structural solve.
+The generated MIDI contains the full mix and program changes, which are also
+recorded in the run manifest.
 ```
 
 Example with instrument overrides:

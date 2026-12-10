@@ -26,6 +26,7 @@ from aimusic.core.core_types import Score, ScoreValidationError
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
 from aimusic.decode import decode_path_to_score
+from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.render import TrackInstrumentConfig, render_midi
 from aimusic.scoring.priors import NullPrior, Prior
@@ -142,9 +143,15 @@ def _build_track_instruments(args: argparse.Namespace) -> dict[str, TrackInstrum
 
 def handle_generate(args: argparse.Namespace) -> None:
     """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
+    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
+    if fusion_prog and (args.edo != 12 or args.meter != "4/4" or args.beats < 4
+                        or args.beats % 4 or args.subbeats_per_beat != 4):
+        print("Error: fusion-prog requires 12-EDO, 4/4, a whole number of bars, and four subbeats per beat.",
+              file=sys.stderr)
+        sys.exit(2)
     style_config = StyleConfig(
         allowed_meters=(args.meter,),
-        groove_families=(args.groove_family,),
+        groove_families=("straight", "syncopated") if fusion_prog else (args.groove_family,),
     )
     decode_config = DecodeConfig(
         subbeats_per_beat=args.subbeats_per_beat,
@@ -170,11 +177,14 @@ def handle_generate(args: argparse.Namespace) -> None:
             section_names=tuple(getattr(args, "sections", None) or ()),
         ),
         sb_config=SBConfig(horizon_t=args.beats,
+                           k_max=24 if fusion_prog else SBConfig().k_max,
+                           proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
                            max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None)),
     )
     prior: Prior | None = (
         NullPrior() if getattr(args, "null_prior", False) else None
     )
+    bundle_vocab = None
     prior_bundle = getattr(args, "prior_bundle", None)
     if prior_bundle:
         try:
@@ -186,22 +196,52 @@ def handle_generate(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        prior = load_trained_neural_prior(prior_bundle)
-    plan_result, next_key = run_method_a(run_config, key=RNGKey(seed=args.seed), prior=prior)
-    score, _ = decode_path_to_score(
-        plan_result.path,
-        decode_config=decode_config,
-        vocabularies=plan_result.vocabularies,
-        edo=args.edo,
-        tempo_bpm=args.tempo_bpm,
-        key=next_key,
-    )
+        loaded_prior = load_trained_neural_prior(prior_bundle)
+        prior = loaded_prior
+        if fusion_prog:
+            from aimusic.ml.bundle import load_vocabularies_json
+
+            _, _, bundle_vocab = load_vocabularies_json(Path(prior_bundle) / "vocabularies.json")
+            assert loaded_prior.manifest is not None
+            if (loaded_prior.manifest.expected_edo not in (None, args.edo)
+                    or args.meter not in bundle_vocab.meters.label_map
+                    or not {"straight", "syncopated"}.issubset({g.family for g in bundle_vocab.grooves})):
+                print("Error: fusion-prog needs a compatible 12-EDO prior with 4/4 and straight/syncopated grooves.",
+                      file=sys.stderr)
+                sys.exit(2)
+    plan_result, next_key = run_method_a(run_config, key=RNGKey(seed=args.seed), prior=prior,
+                                        vocabularies=bundle_vocab)
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
         plan_result.vocabularies,
         edo=args.edo,
         sections=plan_result.endpoints.sections,
     )
+    track_instruments = _build_track_instruments(args)
+    if fusion_prog:
+        arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
+                                          tempo_bpm=args.tempo_bpm, decode_config=decode_config)
+        score = arrangement.score
+        structural_stats.chord_timeline = _segment_timeline(arrangement.chords)
+        structural_stats.key_timeline = _segment_timeline(arrangement.keys)
+        structural_stats.groove_timeline = _segment_timeline(arrangement.grooves)
+        mix = fusion_track_mix(args.beats // 4)
+        for name, override in track_instruments.items():
+            if name in mix:
+                original = mix[name]
+                mix[name] = dataclasses.replace(
+                    original, program=original.program if override.program is None else override.program,
+                    is_drum=original.is_drum or override.is_drum,
+                    program_changes=original.program_changes if override.program is None else (),
+                )
+            else:
+                mix[name] = override
+        track_instruments = mix
+    else:
+        score, _ = decode_path_to_score(
+            plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
+            edo=args.edo, tempo_bpm=args.tempo_bpm, key=next_key,
+        )
     manifest = RunManifest(
         seed=args.seed,
         config_dump=_json_ready(
@@ -211,7 +251,8 @@ def handle_generate(args: argparse.Namespace) -> None:
                 "groove_family": args.groove_family,
                 "tempo_bpm": args.tempo_bpm,
                 "output_dir": args.out,
-                "track_instruments": _build_track_instruments(args),
+                "track_instruments": track_instruments,
+                **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
             }
         ),
@@ -224,8 +265,6 @@ def handle_generate(args: argparse.Namespace) -> None:
     score_path = out_dir / f"{manifest.run_id}_score.json"
     midi_path = out_dir / f"{manifest.run_id}.mid"
     manifest_path = out_dir / f"{manifest.run_id}_manifest.json"
-    track_instruments = _build_track_instruments(args)
-
     with score_path.open("w", encoding="utf-8") as f:
         json.dump(score.to_dict(), f, indent=2)
 
@@ -480,6 +519,8 @@ def main() -> None:
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, default=120.0)
     gen_parser.add_argument("--sample-path", action="store_true")
+    gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog"), default="default",
+                            help="Use the seeded fusion/prog arrangement and mix (12-EDO, 4/4).")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)

@@ -61,6 +61,39 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertIn("structure", manifest_data)
         self.assertIn("sb_stats", manifest_data)
 
+    def test_fusion_prog_exports_arranged_chords_and_midi_mix(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--beats", "8",
+                          "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        tracks = {track.name: track for track in midi.tracks}
+        self.assertEqual({name for name in tracks if name != "Conductor"}, {"bass", "comping", "lead", "drums"})
+        for name, program in (("bass", 35), ("comping", 5), ("lead", 27)):
+            self.assertEqual(next(msg.program for msg in tracks[name] if msg.type == "program_change"), program)
+        for name in ("bass", "comping", "lead", "drums"):
+            self.assertTrue({7, 10, 11}.issubset({msg.control for msg in tracks[name] if msg.type == "control_change"}))
+
+        def attacks(track: mido.MidiTrack, pitch: int | None = None) -> set[int]:
+            tick = 0
+            times = set()
+            for msg in track:
+                tick += msg.time
+                if msg.type == "note_on" and msg.velocity and (pitch is None or msg.note == pitch):
+                    times.add(tick)
+            return times
+
+        self.assertEqual(attacks(tracks["bass"]), attacks(tracks["drums"], 36))
+        self.assertTrue(any(t % midi.ticks_per_beat for t in attacks(tracks["comping"])))
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertTrue(manifest["structure"]["chord_timeline"][-1]["label"].endswith("m6/9"))
+
+    def test_fusion_prog_rejects_non_12_edo(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "19",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("fusion-prog requires 12-EDO", result.stderr)
+        self.assertEqual(list(self._tmp.iterdir()), [])
+
     def test_section_wise_generate_exports_four_section_diagnostics(self) -> None:
         result = _run_cli(
             "generate", "--seed", "11", "--beats", "16",
