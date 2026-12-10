@@ -37,6 +37,9 @@ audio-render = [
   # LGPL-2.1-or-later; public Synth API. Native library/asset installed separately.
   "pyfluidsynth==1.3.4",
 ]
+audio-vst3 = [
+  "pedalboard>=0.9.26,<1",
+]
 audio-bridge = [
   "aimusic[audio]",
   # Pin public main tip with M1–M3 spine; retag v0.1.0 later when local m2a commits push.
