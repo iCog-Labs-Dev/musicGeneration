@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import argparse
+from functools import partial
 import base64
 import html
 import json
@@ -21,18 +23,23 @@ from aimusic.core.config import (
     DecodeConfig,
     EDOConfig,
     MicrotonalRendering,
+    PlanConfig,
+    SectioningStrategy,
     StyleConfig,
 )
 from aimusic.core.diagnostics import RunManifest, SBDiagnostics
+from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
+from aimusic.app.components import ComponentConfig, create_components, load_component_config
+from aimusic.core.component_types import RenderRequest, RenderResult
+from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
-from aimusic.decode import decode_path_to_score
 from aimusic.planning.plans import MethodARunConfig, run_method_a
-from aimusic.render import render_midi
+from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render.midi_render import TrackInstrumentConfig
-from aimusic.theory.edo import EDO
 
 
+DEFAULT_SECTION_NAMES = ("intro", "theme", "bridge", "return")
 OUTPUT_DIR = Path("./outputs")
 SOUNDFONT_PATH = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
 PREVIEW_SAMPLE_RATE = 22050
@@ -69,6 +76,7 @@ class GenerationParams:
     comping_program: int
     lead_program: int
     drum_track: list[str]
+    section_wise: bool = True
 
 
 @dataclass(frozen=True)
@@ -78,6 +86,7 @@ class GeneratedArtifacts:
     midi_path: Path
     manifest_path: Path
     wav_path: Path
+    render_result: RenderResult | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +168,7 @@ def _normalize_inputs(
     comping_program: Any,
     lead_program: Any,
     drum_track: list[str],
+    section_wise: bool = True,
 ) -> GenerationParams:
     meter = str(meter).strip()
     groove_family = str(groove_family).strip()
@@ -195,6 +205,7 @@ def _normalize_inputs(
         comping_program=_as_int("comping program", comping_program, minimum=0, maximum=127),
         lead_program=_as_int("lead program", lead_program, minimum=0, maximum=127),
         drum_track=drum_track,
+        section_wise=bool(section_wise),
     )
 
 
@@ -217,7 +228,20 @@ def _build_track_instruments(params: GenerationParams) -> dict[str, TrackInstrum
     return instruments
 
 
-def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
+def _generate_artifacts(
+    params: GenerationParams,
+    *,
+    tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+    decoder: ScoreDecoder | None = None,
+    renderer: ScoreRenderer | None = None,
+    component_config: ComponentConfig | None = None,
+) -> GeneratedArtifacts:
+    if params.section_wise and params.beats < len(DEFAULT_SECTION_NAMES):
+        raise ValueError(
+            "Section-wise planning needs at least 4 beats for intro/theme/bridge/return. "
+            "Increase beats or turn off section-wise planning."
+        )
     style_config = StyleConfig(
         allowed_meters=(params.meter,),
         groove_families=(params.groove_family,),
@@ -235,10 +259,27 @@ def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
         style_config=style_config,
         decode_config=decode_config,
         edo=params.edo,
+        plan_config=PlanConfig(
+            sectioning_strategy=(SectioningStrategy.SECTION_WISE if params.section_wise
+                                 else SectioningStrategy.SINGLE_PASS),
+            section_names=DEFAULT_SECTION_NAMES if params.section_wise else (),
+        ),
     )
 
-    plan_result, next_key = run_method_a(run_config, key=RNGKey(seed=params.seed))
-    score, _ = decode_path_to_score(
+    components = create_components(
+        component_config,
+        midi_settings=MidiRenderSettings(
+            EDOConfig(n=params.edo, base_tuning=0, pitch_bend_range=params.pitch_bend_range,
+                      microtonal_rendering_method=MicrotonalRendering[params.rendering_method]),
+            _build_track_instruments(params),
+        ),
+        tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
+    )
+    plan_result, next_key = run_method_a(
+        run_config, key=RNGKey(seed=params.seed),
+        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+    )
+    score, _ = components.decoder(
         plan_result.path,
         decode_config=decode_config,
         vocabularies=plan_result.vocabularies,
@@ -251,6 +292,7 @@ def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
         plan_result.vocabularies,
         edo=params.edo,
         sections=plan_result.endpoints.sections,
+        tonal_metric=components.tonal_metric,
     )
     track_instruments = _build_track_instruments(params)
     manifest = RunManifest(
@@ -264,11 +306,12 @@ def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
                 "output_dir": str(OUTPUT_DIR),
                 "pitch_bend_range": params.pitch_bend_range,
                 "rendering_method": params.rendering_method,
+                "components": components.provenance,
                 "track_instruments": track_instruments,
             }
         ),
         structural_stats=structural_stats,
-        sb_stats=SBDiagnostics.from_solution(plan_result.sb_solution),
+        sb_stats=SBDiagnostics.from_plan(plan_result),
     )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -280,19 +323,7 @@ def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
     with score_path.open("w", encoding="utf-8") as f:
         json.dump(score.to_dict(), f, indent=2)
 
-    render_midi(
-        score,
-        EDO(
-            EDOConfig(
-                n=params.edo,
-                base_tuning=0,
-                pitch_bend_range=params.pitch_bend_range,
-                microtonal_rendering_method=MicrotonalRendering[params.rendering_method],
-            )
-        ),
-        str(midi_path),
-        track_instruments=track_instruments,
-    )
+    render_result = components.renderer(score, RenderRequest(str(midi_path), "midi"))
 
     with manifest_path.open("w", encoding="utf-8") as f:
         json.dump(manifest.to_dict(), f, indent=2)
@@ -303,6 +334,7 @@ def _generate_artifacts(params: GenerationParams) -> GeneratedArtifacts:
         midi_path=midi_path,
         manifest_path=manifest_path,
         wav_path=wav_path,
+        render_result=render_result,
     )
 
 
@@ -848,6 +880,8 @@ def generate_music(
     comping_program: Any,
     lead_program: Any,
     drum_track: list[str],
+    section_wise: bool = True,
+    *, component_config: ComponentConfig | None = None,
 ) -> tuple[
     str,
     dict[str, Any],
@@ -876,8 +910,9 @@ def generate_music(
             comping_program,
             lead_program,
             drum_track,
+            section_wise,
         )
-        artifacts = _generate_artifacts(params)
+        artifacts = _generate_artifacts(params, component_config=component_config)
         summary = _score_summary(artifacts.score_path, artifacts.manifest_path)
         table = _score_table(artifacts.score_path, artifacts.manifest_path)
     except Exception:
@@ -937,12 +972,27 @@ css = """
     .drum-check .wrap { display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; gap: 12px !important; }
 """
 
+def _startup_component_config() -> ComponentConfig | None:
+    if __name__ != "__main__":
+        return None
+    parser = argparse.ArgumentParser(description="Music generation UI")
+    parser.add_argument("--components", help="Trusted local JSON component configuration")
+    return load_component_config(parser.parse_args().components)
+
+
+startup_component_config = _startup_component_config()
+
+
 with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
     gr.Markdown("## MIDI Generator <small style='font-weight:700;color:#9aa4b2;font-size:14px'>  | write configs and click 'generate'</small>")
     with gr.Row(equal_height=False):
         with gr.Column(scale=0):
             seed = gr.Number(label="seed", value=11, precision=0)
-            beats = gr.Number(label="beats", value=8, precision=0)
+            beats = gr.Number(label="beats", value=16, precision=0)
+            section_wise = gr.Checkbox(
+                label="Use section-wise planning", value=True,
+                info="Intro / theme / bridge / return. Turn off for single-pass planning.",
+            )
             edo = gr.Number(label="edo", value=12, precision=0)
             meter = gr.Dropdown(
                 label="meter",
@@ -1024,7 +1074,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                     manifest_download.visible = False
 
     generate_button.click(  # type: ignore[attr-defined]
-        fn=generate_music,
+        fn=partial(generate_music, component_config=startup_component_config),
         inputs=[
             seed,
             beats,
@@ -1043,6 +1093,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             comping_program,
             lead_program,
             drum_track,
+            section_wise,
         ],
         outputs=[
             dashboard,
