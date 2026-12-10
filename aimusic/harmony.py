@@ -1,0 +1,95 @@
+"""Named jazz progressions and their voicings over the bridge's chord vocabulary."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+from aimusic.core.core_types import BeatState
+from aimusic.core.vocab import Vocabularies
+from aimusic.decode import head_pitch_class
+
+
+# A slash between chart symbols splits the bar. Named variants are selectable
+# independently so the same progression can be compared across seeds.
+HARMONY_CHARTS = {
+    "major-ii-v-i": "Dm7 G7 Cmaj7 Cmaj7",
+    "minor-ii-v-i": "Bm7b5 E7 Am7 Am7",
+    "turnaround": "Cmaj7 Am7 Dm7 G7",
+    "turnaround-secondary": "Cmaj7 A7 Dm7 G7",
+    "turnaround-iii": "Em7 Am7 Dm7 G7",
+    "rhythm-changes": (
+        "Cmaj7/Am7 Dm7/G7 Cmaj7/A7 Dm7/G7 "
+        "Cmaj7/Am7 Dm7/G7 Cmaj7/A7 Dm7/G7 "
+        "Cmaj7/A7 Dm7/G7 Em7/A7 Dm7/G7 "
+        "Cmaj7/A7 Dm7/G7 Cmaj7 Cmaj7 "
+        "E7 E7 A7 A7 D7 D7 G7 G7 "
+        "Cmaj7/Am7 Dm7/G7 Cmaj7/A7 Dm7/G7 "
+        "Cmaj7/A7 Dm7/G7 Cmaj7 Cmaj7"
+    ),
+    "autumn-leaves": "Dm7 G7 Cmaj7 Fmaj7 Bm7b5 E7 Am7 Am7",
+    "backdoor-ii-v": "Fm7 Bb7 Cmaj7 Cmaj7",
+    "tritone-sub-ii-v": "Dm7 Db7 Cmaj7 Cmaj7",
+    "jazz-blues": "C7 F7 C7 Gm7/C7 F7 F7 C7 A7 Dm7 G7 C7/A7 Dm7/G7",
+    "minor-line-cliche": "Am AmMaj7 Am7 Am6",
+    "minor-line-bass": "Am7 G#dim7 Gm7 F#dim7",
+    "modal-vamp": "Dm7 Eb7 Dm7 Eb7",
+    "modal-vamp-iv": "Dm7 G7 Dm7 G7",
+}
+
+ROOTS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+# Intervals put thirds and color tones first for the fusion shell voicings.
+QUALITIES = {
+    "maj7": ("maj", (4, 11, 7, 0)),
+    "m": ("min", (3, 0, 7)),
+    "m7": ("min", (3, 10, 7, 0)),
+    "mMaj7": ("min", (3, 11, 7, 0)),
+    "m6": ("min", (3, 9, 7, 0)),
+    "m7b5": ("dim", (3, 10, 6, 0)),
+    "dim7": ("dim", (3, 9, 6, 0)),
+    "7": ("7", (4, 10, 7, 0)),
+}
+
+
+@dataclass(frozen=True)
+class HarmonyChord:
+    label: str
+    root_pc: int
+    quality: str
+    intervals: tuple[int, ...]
+
+    @property
+    def fifth(self) -> int:
+        return 6 if self.quality == "dim" else 7
+
+    @property
+    def bridge_chord(self) -> tuple[int, str]:
+        return self.root_pc, self.quality
+
+    def lead_pitch_class(self, state: BeatState, vocabularies: Vocabularies) -> int:
+        if vocabularies.heads.token_for_id(state.head_id).label == "fifth":
+            return (self.root_pc + self.fifth) % 12
+        return head_pitch_class(state, vocabularies, 12)
+
+
+def _parse_chord(label: str) -> HarmonyChord:
+    root = ROOTS[label[0]]
+    quality = label[1:]
+    if quality[0] in "b#":
+        root += -1 if quality[0] == "b" else 1
+        quality = quality[1:]
+    base, intervals = QUALITIES[quality]
+    return HarmonyChord(label, root % 12, base, intervals)
+
+
+def harmony_pulses(name: str | None, bar_widths: Iterable[int]) -> tuple[HarmonyChord, ...]:
+    """Repeat a chosen chart over the supplied bars on their native pulse grid."""
+    if name is None:
+        return ()
+    bars = tuple(tuple(map(_parse_chord, bar.split("/"))) for bar in HARMONY_CHARTS[name].split())
+    chords: list[HarmonyChord] = []
+    for index, width in enumerate(bar_widths):
+        bar = bars[index % len(bars)]
+        chords.extend(bar[pulse * len(bar) // width] for pulse in range(width))
+    return tuple(chords)

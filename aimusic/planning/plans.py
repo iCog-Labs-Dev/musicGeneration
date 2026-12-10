@@ -673,15 +673,30 @@ def select_singleton_endpoints(
     return start_choice, end_choice, next_key
 
 
+def _with_endpoint_chord(endpoint: EndpointDistribution, chord_id: int) -> EndpointDistribution:
+    masses: dict[BeatState, float] = {}
+    for state, mass in zip(endpoint.layer.states, endpoint.probabilities):
+        state = replace(state, chord_id=chord_id)
+        masses[state] = masses.get(state, 0.0) + mass
+    return EndpointDistribution(
+        layer=replace(endpoint.layer, states=tuple(masses)),
+        probabilities=tuple(masses.values()),
+    )
+
+
 def run_method_a(
     run_config: MethodARunConfig,
     *,
     key: RNGKey,
     prior: Optional[Prior] = None,
     vocabularies: Optional[Vocabularies] = None,
+    meter_form: tuple[tuple[str, int], ...] = (),
+    harmony_form: tuple[tuple[int, str], ...] = (),
 ) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
-    """Run Method A from endpoint planning through SB path extraction."""
+    """Run Method A, optionally fixing the meter and pulse count of each section."""
     if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
+        if meter_form or harmony_form:
+            raise ValueError("Meter and harmony forms require a single bridge across all sections.")
         return run_section_wise(run_config, key=key, prior=prior, vocabularies=vocabularies)
     _logger.info(f"Method A: {run_config.total_beats} beats, seed={run_config.seed}")
     tonal_context = build_tonal_context(
@@ -699,6 +714,41 @@ def run_method_a(
     )
     streams, next_key = allocate_named_keys(key, stream_ids)
     endpoints = generate_method_a_endpoints(run_config, vocabularies=resolved_vocabs)
+    meter_schedule: tuple[int, ...] = ()
+    section_starts: set[int] = set()
+    if meter_form:
+        schedule: list[int] = []
+        for meter, pulses in meter_form:
+            if pulses < 1:
+                raise ValueError("Meter form sections must contain at least one pulse.")
+            if schedule:
+                section_starts.add(len(schedule))
+            schedule.extend([resolved_vocabs.meters.token_for_label(meter).id] * pulses)
+        start_config = replace(run_config, style_config=replace(
+            run_config.style_config, allowed_meters=(meter_form[0][0],),
+        ))
+        end_config = replace(
+            run_config, total_beats=meter_form[-1][1], sb_config=None,
+            style_config=replace(run_config.style_config, allowed_meters=(meter_form[-1][0],)),
+        )
+        terminal = generate_end_endpoint_distribution(end_config, vocabularies=resolved_vocabs)
+        endpoints = replace(
+            endpoints,
+            pi0=generate_start_endpoint_distribution(start_config, vocabularies=resolved_vocabs),
+            piT=replace(terminal, layer=replace(terminal.layer, time_index=run_config.total_beats)),
+        )
+        meter_schedule = (*schedule, schedule[-1])
+    chord_schedule: tuple[int, ...] = ()
+    if harmony_form:
+        if len(harmony_form) != run_config.total_beats:
+            raise ValueError("Harmony form must cover every sounding pulse.")
+        chord_ids = {(token.root_pc, token.quality): token.id for token in resolved_vocabs.chords}
+        chord_schedule = tuple(chord_ids[chord] for chord in harmony_form)
+        endpoints = replace(
+            endpoints,
+            pi0=_with_endpoint_chord(endpoints.pi0, chord_schedule[0]),
+            piT=_with_endpoint_chord(endpoints.piT, chord_schedule[-1]),
+        )
     start_choice: Optional[EndpointChoice] = None
     end_choice: Optional[EndpointChoice] = None
     if run_config.endpoint_mode is EndpointMode.SINGLETON:
@@ -733,6 +783,9 @@ def run_method_a(
         edo=run_config.edo,
         key=streams["candidate_proposal"],
         d_max=resolved_sb.d_max,
+        meter_schedule=meter_schedule,
+        chord_schedule=chord_schedule,
+        section_starts=frozenset(section_starts),
     )
     _logger.info(f"Graph built: {len(graph.layers)} layers, {sum(len(l.states) for l in graph.layers)} states")
     # feasibility (L1 + L2 max-flow) -> fallback by policy -> build_sb_problem ->

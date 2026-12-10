@@ -25,7 +25,7 @@ from aimusic.scoring.priors import (
     calculate_transition_log_weights,
     calculate_transition_score_breakdowns,
 )
-from aimusic.scoring.gttm_features import FEATURE_REGISTRY, TransitionWindow
+from aimusic.scoring.gttm_features import FEATURE_REGISTRY, MeterSpec, TransitionWindow
 from aimusic.theory.tonal import basic_space_distance, tonal_distance
 from aimusic.core.vocab import (
     DEFAULT_VOCABULARIES,
@@ -413,6 +413,7 @@ def _rescore_retained_edges_with_windows(
     edo: int,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    meters: Mapping[int, MeterSpec] | None = None,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -467,6 +468,7 @@ def _rescore_retained_edges_with_windows(
             weights=weights,
             vocabularies=vocabularies,
             edo=edo,
+            meters=meters,
         )
         offset = 0
         rescored_pairs: list[tuple[Edge, EdgeScoreDiagnostics]] = []
@@ -557,6 +559,9 @@ def build_sparse_graph(
     prior_guided_proposals: Optional[bool] = None,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    meter_schedule: Tuple[int, ...] = (),
+    chord_schedule: Tuple[int, ...] = (),
+    section_starts: frozenset[int] = frozenset(),
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
 
@@ -596,6 +601,11 @@ def build_sparse_graph(
         else prior_guided_proposals
     )
 
+    if meter_schedule and len(meter_schedule) != total_beats + 1:
+        raise ValueError("Meter schedule must specify a meter for every layer.")
+    if chord_schedule and len(chord_schedule) != total_beats:
+        raise ValueError("Chord schedule must specify a chord for every sounding pulse.")
+    meters = resolved_vocabs.meters.id_map if meter_schedule else None
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
         raise ValueError("end_layer.time_index must equal start_layer.time_index + total_beats.")
@@ -615,7 +625,6 @@ def build_sparse_graph(
         next_time = current_time + 1
         final_step = next_time == end_layer.time_index
         steps_remaining = end_layer.time_index - next_time
-
         # Many sources propose the same target. Its distance/legality relative
         # to the fixed endpoint layer is identical for every incoming edge.
         # Cache only within this layer so multi-state endpoints do not multiply
@@ -661,6 +670,9 @@ def build_sparse_graph(
                     d_max=d_max,
                     proposal_budget=resolved_proposal_budget,
                     prior_guided_proposals=resolved_prior_guided_proposals,
+                    form_meter_id=meter_schedule[step + 1] if meter_schedule else None,
+                    form_join=step + 1 in section_starts,
+                    form_chord_id=chord_schedule[step + 1] if chord_schedule else None,
                 )
 
             raw_candidate_count += candidate_result.proposed_count
@@ -689,6 +701,7 @@ def build_sparse_graph(
                     weights=weights,
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
+                    meters=meters,
                 )
                 if queries
                 else ()
@@ -794,6 +807,7 @@ def build_sparse_graph(
         edo=resolved_edo,
         section_context=section_context,
         stitch_policy=stitch_policy,
+        meters=meters,
     )
     return SparseGraph(
         layers=tuple(layers),

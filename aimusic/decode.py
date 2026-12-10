@@ -346,7 +346,7 @@ def _nearest_pitch(
     return min(candidates, key=lambda pitch: (abs(pitch - prev_pitch), pitch))
 
 
-def _head_pitch_class(state: BeatState, vocabularies: Vocabularies, edo: int) -> int:
+def head_pitch_class(state: BeatState, vocabularies: Vocabularies, edo: int) -> int:
     chord = _chord_token(state, vocabularies)
     major_seventh = round(11 * edo / 12)
     minor_seventh = round(10 * edo / 12)
@@ -659,7 +659,7 @@ def gen_lead(
         return TrackStepResult(events=(), decoder_state=decoder_state, key=key)
 
     prev_pitch = decoder_state.prev_pitch
-    head_pc = _head_pitch_class(state, vocabularies, edo)
+    head_pc = head_pitch_class(state, vocabularies, edo)
     # Start near the register center so descending motion has room as well.
     anchor = prev_pitch if prev_pitch is not None else sum(decode_config.lead_register) // 2
     pitch = _nearest_pitch(anchor, (head_pc,), decode_config.lead_register, edo)

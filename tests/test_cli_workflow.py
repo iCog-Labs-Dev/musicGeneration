@@ -85,7 +85,47 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertEqual(attacks(tracks["bass"]), attacks(tracks["drums"], 36))
         self.assertTrue(any(t % midi.ticks_per_beat for t in attacks(tracks["comping"])))
         manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
-        self.assertTrue(manifest["structure"]["chord_timeline"][-1]["label"].endswith("m6/9"))
+        self.assertTrue(manifest["structure"]["chord_timeline"][-1]["label"].endswith(("maj9", "m9", "13", "dim7")))
+
+    def test_named_minor_ii_v_i_sets_bridge_chords_and_renders_half_diminished_seventh(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "minor-ii-v-i",
+                          "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        package = next(self._tmp.glob("run_*"))
+        rows = [json.loads(line) for line in (package / "beatstates.jsonl").read_text().splitlines()]
+        self.assertEqual([row["chord_label"] for row in rows[:16:4]], ["Bdim", "E7", "Amin", "Amin"])
+        structure = json.loads((package / "structure.json").read_text())
+        self.assertEqual([event["chord_id"] for event in structure["chords"]], ["Bm7b5", "E7", "Am7"])
+        score = json.loads(next(self._tmp.glob("*_score.json")).read_text())
+        first_beat_comping = {note["h"] % 12 for note in score["note_events"]
+                              if note["track"] == "comping" and note["ton"] < 480}
+        self.assertTrue({2, 5, 9}.issubset(first_beat_comping))
+
+    def test_chart_melodic_rules_keep_the_backing_and_enforce_lead_connections(self) -> None:
+        for chart in ("major-ii-v-i", "minor-line-cliche", "modal-vamp"):
+            with self.subTest(chart=chart):
+                scores = []
+                for enabled in (False, True):
+                    folder = self._tmp / f"{chart}-{enabled}"
+                    flags = ("--melodic-rules",) if enabled else ()
+                    result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", chart,
+                                      "--seed", "42", "--out", str(folder), *flags)
+                    self.assertEqual(result.returncode, 0, msg=result.stderr)
+                    scores.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
+                off, on = scores
+                self.assertEqual([note for note in off if note["track"] != "lead"],
+                                 [note for note in on if note["track"] != "lead"])
+                bars = [[(note["ton"] % 1920, note["h"]) for note in on
+                         if note["track"] == "lead" and note["ton"] // 1920 == bar]
+                        for bar in range(4)]
+                if chart == "major-ii-v-i":
+                    self.assertEqual((bars[0][-1][1] % 12, bars[1][0][1] % 12), (0, 11))
+                    self.assertEqual(bars[0][-1][1] - bars[1][0][1], 1)
+                    self.assertIn(bars[2][0][1] % 12, {4, 11})
+                elif chart == "minor-line-cliche":
+                    self.assertEqual([bar[0] for bar in bars], [(0, 81), (0, 80), (0, 79), (0, 78)])
+                else:
+                    self.assertEqual([(tick, pitch + 1) for tick, pitch in bars[0][:3]], bars[1][:3])
 
     def test_fusion_prog_rejects_non_12_edo(self) -> None:
         result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "19",
@@ -112,16 +152,16 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertEqual([section["bars"] for section in structure["sections"]],
                          [[0, 4], [4, 12], [12, 20], [20, 28], [28, 36], [36, 44]])
         self.assertAlmostEqual(structure["bar_table"][1][1], 3.5 * 60 / 110)
-        self.assertEqual(len(structure["chords"]), 44)
         manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
         self.assertTrue(manifest["sb_stats"]["converged"])
         self.assertEqual(manifest["config"]["path_pulses"], 244)
-        candidates = manifest["config"]["interior_chord_candidates"]
-        self.assertEqual(set(candidates), {"3", "7", "11", "19", "23", "27", "31"})
-        self.assertTrue(all(manifest["structure"]["chord_timeline"][int(bar) - 1]["label"] in options
-                            for bar, options in candidates.items()))
         path = [json.loads(line) for line in next(self._tmp.glob("run_*/beatstates.jsonl")).read_text().splitlines()]
         self.assertEqual([item["beat_in_bar"] for item in path[:8]], list(range(7)) + [0])
+        self.assertEqual(len(path), 245)
+        joins = (28, 84, 116, 156, 212)
+        self.assertTrue(all(path[i]["beat_in_bar"] == 0 and path[i]["boundary_lvl"] == 3 for i in joins))
+        self.assertTrue(any(state["beat_in_bar"] > 0 and state["chord_id"] != previous["chord_id"]
+                            for previous, state in zip(path, path[1:-1])))
         result = _run_cli("export", str(next(self._tmp.glob("*_score.json"))),
                           "--out", str(self._tmp / "export.mid"))
         self.assertEqual(result.returncode, 0, msg=result.stderr)

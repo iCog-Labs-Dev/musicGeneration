@@ -9,6 +9,8 @@ from aimusic.core.config import DecodeConfig
 from aimusic.core.core_types import BeatState, NoteEvent, Score
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies
+from aimusic.decode import head_pitch_class
+from aimusic.harmony import HarmonyChord
 from aimusic.render.midi_render import TrackInstrumentConfig
 
 
@@ -19,40 +21,21 @@ class Chord:
     voices: tuple[int, ...]
 
 
-CHORDS = {
-    "Cm9": Chord(0, (51, 58, 62, 55)), "F13": Chord(5, (57, 51, 62, 55)),
-    "Dbmaj7#11": Chord(1, (53, 60, 55, 56)), "G7b9": Chord(7, (59, 53, 56, 62)),
-    "G7alt": Chord(7, (59, 53, 56, 63)), "Abmaj9": Chord(8, (60, 55, 58, 63)),
-    "Dm7b5": Chord(2, (53, 60, 56, 50)), "Bb13": Chord(10, (50, 56, 55, 60)),
-    "Ebmaj9": Chord(3, (55, 50, 65, 58)), "Am9": Chord(9, (60, 55, 59, 64)),
-    "Fmaj7#11": Chord(5, (57, 52, 59, 60)), "D13": Chord(2, (54, 60, 59, 64)),
-    "E7#9": Chord(4, (56, 50, 55, 59)), "Cm6/9": Chord(0, (51, 57, 62, 55)),
-}
-FORM = (
-    "Cm9", "Cm9 F13", "Dbmaj7#11", "G7b9", "Cm9", "Abmaj9", "Dm7b5 G7alt", "Cm9",
-    "Cm9", "F13", "Abmaj9 Bb13", "Ebmaj9", "Dbmaj7#11", "Cm9", "Dm7b5 G7alt", "Cm9 E7#9",
-    "Am9", "Fmaj7#11", "D13", "E7#9", "Am9", "Fmaj7#11", "Dm7b5", "G7alt",
-    "Cm9", "Cm9 F13", "Dbmaj7#11", "G7b9", "Cm9 Abmaj9", "Dm7b5 G7alt", "Cm9 G7b9", "Cm6/9",
-)
-VARIATIONS = {
-    2: ("Dbmaj7#11", "Abmaj9 Dbmaj7#11"),
-    9: ("F13", "Cm9 F13"),
-    12: ("Dbmaj7#11", "Abmaj9 Dbmaj7#11"),
-    18: ("D13", "Fmaj7#11 D13"),
-    22: ("Dm7b5", "Dm7b5 G7alt"),
-    28: ("Cm9 Abmaj9", "Abmaj9 F13"),
+VOICINGS: dict[str, tuple[str, tuple[int, ...]]] = {
+    "maj": ("maj9", (4, 11, 2, 7)), "min": ("m9", (3, 10, 2, 7)),
+    "7": ("13", (4, 10, 9, 2)), "dim": ("dim7", (3, 6, 9, 0)),
 }
 PITCH_NAMES = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 KICKS = (((0,), (), (0, 2), ()), ((0, 3), (), (2,), ()))
 COMPING = (((2,), (), (3,), (2,)), ((), (2,), (3,), (1,)))
-CALL = ((2, 2, 0), (4, 3, 1), (8, 2, 2), (11, 3, 0))
-ANSWER = ((0, 3, 1), (5, 2, 0), (8, 3, 2), (13, 2, 1))
-BRIDGE = ((0, 2, 0), (3, 2, 2), (6, 2, 1), (10, 2, 2), (13, 2, 0))
-CADENCE = ((2, 2, 2), (5, 2, 1), (8, 6, 0))
+CALL = ((2, 2), (4, 3), (8, 2), (11, 3))
+ANSWER = ((0, 3), (5, 2), (8, 3), (13, 2))
+BRIDGE = ((0, 2), (3, 2), (6, 2), (10, 2), (13, 2))
+CADENCE = ((2, 2), (5, 2), (8, 6))
 
 
 def _is_bridge(bar: int) -> bool:
-    return 16 <= bar % len(FORM) < 24
+    return 16 <= bar % 32 < 24
 
 
 def _nearest(pc: int, anchor: int, register: tuple[int, int]) -> int:
@@ -72,28 +55,32 @@ class FusionArrangement:
 def arrange_fusion_prog(
     path: Sequence[BeatState], vocabularies: Vocabularies, *, key: RNGKey,
     tempo_bpm: float, decode_config: DecodeConfig,
+    harmony: tuple[HarmonyChord, ...] = (),
 ) -> FusionArrangement:
-    """Use the bridge's groove and boundaries with a seeded phrase-level chord form."""
+    """Voice and phrase the bridge's harmony and lead targets in a fusion style."""
     states = path[:-1]
     if not states or len(states) % 4 or any(
         vocabularies.meters.token_for_id(state.meter_id).label != "4/4" for state in states
     ):
         raise ValueError("The fusion-prog arrangement needs whole bars in 4/4.")
-    harmony_rng = key.derive("fusion-prog.harmony").generator()
     melody_rng = key.derive("fusion-prog.melody").generator()
     rhythm_rng = key.derive("fusion-prog.rhythm").generator()
-    shift = harmony_rng.choice((-3, -2, 0, 2, 3, 5))
     bars = len(states) // 4
-    symbols: list[str] = []
-    key_labels: list[str] = []
+    chords = []
+    chord_labels = []
     groove_labels: list[str] = []
-    for bar in range(bars):
-        index = bar % len(FORM)
-        phrase = harmony_rng.choice(VARIATIONS.get(index, (FORM[index],)))
-        changes = ("Cm6/9" if bar == bars - 1 else phrase).split()
-        symbols.extend((changes[0], changes[0], changes[-1], changes[-1]))
-        center = 9 if _is_bridge(bar) and bar != bars - 1 else 0
-        key_labels.extend((PITCH_NAMES[(center + shift) % 12] + " minor",) * 4)
+    if harmony and len(harmony) != len(states):
+        raise ValueError("Harmony must cover every fusion beat.")
+    for index, state in enumerate(states):
+        token = vocabularies.chords.token_for_id(state.chord_id)
+        label, intervals = VOICINGS[token.quality]
+        if harmony:
+            intervals = harmony[index].intervals
+        voices = tuple(_nearest(token.root_pc + interval, 58, decode_config.comping_register)
+                       for interval in intervals)
+        chords.append(Chord(token.root_pc, voices))
+        chord_labels.append(harmony[index].label if harmony else PITCH_NAMES[token.root_pc] + label)
+    key_labels = tuple(vocabularies.keys.token_for_id(state.key_id).label for state in states)
 
     notes: list[NoteEvent] = []
     ticks = 480
@@ -114,30 +101,30 @@ def arrange_fusion_prog(
     for bar in range(bars):
         base = bar * 16
         phrase_end = bar % 4 == 3 and bar < bars - 1
-        barsync = sum(
-            vocabularies.grooves.token_for_id(state.groove_id).family == "syncopated"
-            for state in states[bar * 4:bar * 4 + 4]
-        ) >= 2
-        sync = int(barsync or bar % 4 in (1, 2) or (_is_bridge(bar) and bar % 2 == 0))
-        groove_labels.extend(("syncopated" if sync else "straight",) * 4)
         for beat in range(4):
             index = bar * 4 + beat
+            state = states[index]
+            groove = vocabularies.grooves.token_for_id(state.groove_id)
+            sync = int(groove.family == "syncopated")
+            groove_labels.append(groove.label)
             slot = base + beat * 4
-            chord = CHORDS[symbols[index]]
-            following = CHORDS[symbols[min(index + 1, len(states) - 1)]]
-            chord_changed = index == 0 or symbols[index] != symbols[index - 1]
+            chord = chords[index]
+            following = chords[min(index + 1, len(states) - 1)]
+            chord_changed = index == 0 or chord_labels[index] != chord_labels[index - 1]
             pickup = beat == 3 and bar < bars - 1 and (phrase_end or following.root != chord.root)
             kicks = set(KICKS[sync][beat])
-            if chord_changed and beat != 3:
+            if chord_changed:
                 kicks.add(0)
             if pickup:
                 kicks.add(3)
+            token = vocabularies.chords.token_for_id(state.chord_id)
+            fifth = 6 if token.quality == "dim" else 7
             for onset in sorted(kicks):
                 accent = onset == 0
-                pitch_class = chord.root if accent or chord_changed else chord.root + 7
+                pitch_class = chord.root if accent or chord_changed else chord.root + fifth
                 if pickup and onset == 3 and following.root != chord.root:
                     pitch_class = following.root - 1
-                bass_anchor = _nearest(pitch_class + shift, bass_anchor, decode_config.bass_register)
+                bass_anchor = _nearest(pitch_class, bass_anchor, decode_config.bass_register)
                 hit("bass", bass_anchor, slot + onset, 1.72 if accent else .72,
                     (101 if accent else 77) + rhythm_rng.randint(-3, 3))
                 hit("drums", 36, slot + onset, .48, (104 if accent else 94) + rhythm_rng.randint(-4, 4))
@@ -159,42 +146,48 @@ def arrange_fusion_prog(
             comp_slots = (0,) if beat == 0 and bar % 4 == 0 else COMPING[sync][beat]
             if phrase_end and beat == 3:
                 comp_slots = ()
+            if chord_changed:
+                if harmony:
+                    comp_slots = tuple(sorted({0, *comp_slots}))
+                elif not comp_slots:
+                    comp_slots = (0,)
             if bar == bars - 1 and beat == 3:
                 comp_slots = (0,)
-            voices = sorted(chord.voices[:3 if sync else 4], reverse=True)
-            for onset in comp_slots:
-                for voice, pitch in enumerate(voices):
-                    hit("comping", pitch + shift, slot + onset, 2.32 if onset == 0 else .8,
+            comp_voicing = sorted(chord.voices[:3 if sync else 4], reverse=True)
+            for attack, onset in enumerate(comp_slots):
+                duration = 2.32 if onset == 0 else .8
+                if attack + 1 < len(comp_slots):
+                    duration = min(duration, comp_slots[attack + 1] - onset)
+                for voice, pitch in enumerate(comp_voicing):
+                    hit("comping", pitch, slot + onset, duration,
                         (96 if onset == 0 else 85) - 5 * voice, delay=4)
 
         phrase_bar = bar % 8
-        lead_pattern: tuple[tuple[int, int, int], ...]
+        lead_pattern: tuple[tuple[int, int], ...]
         if bar == bars - 1:
-            lead_pattern = ((0, 3, 2), (5, 2, 1), (8, 7, -1))
+            lead_pattern = ((0, 3), (5, 2), (8, 7))
         elif phrase_bar in (3, 7):
             lead_pattern = CADENCE
         elif _is_bridge(bar):
             lead_pattern = BRIDGE if phrase_bar % 2 == 0 else ANSWER
         else:
             lead_pattern = CALL if phrase_bar in (0, 2, 4) else ANSWER
-        for note_index, (onset, length, tone) in enumerate(lead_pattern):
-            chord = CHORDS[symbols[bar * 4 + onset // 4]]
-            pitch_class = chord.root if tone < 0 else chord.voices[tone] % 12
+        for note_index, (onset, length) in enumerate(lead_pattern):
+            index = bar * 4 + onset // 4
+            state = states[index]
+            if vocabularies.heads.token_for_id(state.head_id).label == "rest":
+                continue
+            pitch_class = (harmony[index].lead_pitch_class(state, vocabularies) if harmony
+                           else head_pitch_class(state, vocabularies, 12))
             if note_index == 0 and phrase_bar == 0:
                 lead_anchor = 76 if _is_bridge(bar) else 71
-            pitch = _nearest(pitch_class + shift, lead_anchor, decode_config.lead_register)
-            if phrase_bar in (3, 7) and note_index == len(lead_pattern) - 1:
-                hit("lead", pitch + melody_rng.choice((-1, 1)), base + onset - 1, 1, 66)
+            pitch = _nearest(pitch_class, lead_anchor, decode_config.lead_register)
             hit("lead", pitch, base + onset, length - .16,
                 (96 if onset in (0, 8) else 86) + melody_rng.randint(-4, 4))
             lead_anchor = pitch
 
-    names = []
-    for symbol in symbols:
-        root_len = 2 if symbol[1] == "b" else 1
-        names.append(PITCH_NAMES[(CHORDS[symbol].root + shift) % 12] + symbol[root_len:])
     score = Score(tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h))), ticks, tempo_bpm)
-    return FusionArrangement(score, tuple(names), tuple(key_labels), tuple(groove_labels))
+    return FusionArrangement(score, tuple(chord_labels), key_labels, tuple(groove_labels))
 
 
 def fusion_track_mix(bars: int) -> dict[str, TrackInstrumentConfig]:

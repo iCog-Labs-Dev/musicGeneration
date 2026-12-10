@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from aimusic.core.config import StyleConfig
+from aimusic.core.config import SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, NoteEvent, Score, ScoreSection
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, Vocabularies, build_default_vocabularies
-from aimusic.planning.metered_form import FormBar, solve_metered_form
+from aimusic.decode import head_pitch_class
+from aimusic.harmony import HarmonyChord, harmony_pulses
+from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, run_method_a
 from aimusic.planning.sb import SBSolution
 from aimusic.render import TrackInstrumentConfig
-from aimusic.scoring.priors import NullPrior, Prior
+from aimusic.scoring.priors import Prior
 
 
 DEFAULT_TEMPO = 110.0
@@ -19,17 +21,18 @@ FORM_BEATS = 174
 TICKS = 480
 EIGHTH = TICKS // 2
 SECTIONS = (
-    ("Intro", (7, 8), ("Em", "Em", "Cmaj7", "B7")),
-    ("Main riff", (7, 8), ("Em", "Em", "Cmaj7", "D", "Em", "G", "F", "B7")),
-    ("Chorus", (4, 4), ("G", "D", "Em", "Cmaj7", "G", "Am", "Cmaj7", "B7")),
-    ("Bridge", (5, 4), ("Am", "Fmaj7", "Cmaj7", "E7", "Am", "D", "Fmaj7", "B7")),
-    ("Riff reprise", (7, 8), ("Em", "G", "Cmaj7", "D", "Em", "F", "Am", "B7")),
-    ("Final chorus", (4, 4), ("G", "D", "Em", "Cmaj7", "Am", "F", "B7", "Em")),
+    ScoreSection("Intro", 7, 8, 4),
+    ScoreSection("Main riff", 7, 8, 8),
+    ScoreSection("Chorus", 4, 4, 8),
+    ScoreSection("Bridge", 5, 4, 8),
+    ScoreSection("Riff reprise", 7, 8, 8),
+    ScoreSection("Final chorus", 4, 4, 8),
 )
-CHORDS = {
-    "Em": (4, (0, 3, 7, 12)), "Cmaj7": (0, (0, 4, 7, 11)), "B7": (11, (0, 4, 7, 10)),
-    "D": (2, (0, 4, 7, 12)), "G": (7, (0, 4, 7, 12)), "F": (5, (0, 4, 7, 12)),
-    "Am": (9, (0, 3, 7, 12)), "Fmaj7": (5, (0, 4, 7, 11)), "E7": (4, (0, 4, 7, 10)),
+CHORD_INTERVALS: dict[str, tuple[int, ...]] = {
+    "maj": (0, 4, 7, 11),
+    "min": (0, 3, 7, 12),
+    "7": (0, 4, 7, 10),
+    "dim": (0, 3, 6, 9),
 }
 MIX = {
     "bass": TrackInstrumentConfig(program=34, volume=103, pan=64),
@@ -45,31 +48,16 @@ def _closest(pc: int, anchor: int, low: int, high: int) -> int:
                key=lambda pitch: (abs(pitch - anchor), pitch))
 
 
-PITCH_NAMES = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
-ALTERNATES = {"Cmaj7": "Am", "D": "Fmaj7", "F": "Cmaj7", "Fmaj7": "D"}
 METERS = ("4/4", "5/4", "7/8")
-
-
-def _chord_spec(symbol: str, shift: int) -> tuple[int, str]:
-    root, intervals = CHORDS[symbol]
-    quality = "7" if intervals[-1] == 10 else "min" if intervals[1] == 3 else "maj"
-    return (root + shift) % 12, quality
-
-
-def _chord_label(symbol: str, shift: int) -> str:
-    root, _ = _chord_spec(symbol, shift)
-    return PITCH_NAMES[root] + symbol[1:]
 
 
 @dataclass(frozen=True)
 class ProgressiveRockResult:
     score: Score
-    chords: tuple[str, ...]
-    chord_candidates: tuple[tuple[str, ...], ...]
-    tonic: str
     path: tuple[BeatState, ...]
     solution: SBSolution
     vocabularies: Vocabularies
+    harmony_labels: tuple[str, ...] = ()
 
 
 def compose_progressive_rock(
@@ -77,59 +65,58 @@ def compose_progressive_rock(
     muted: frozenset[str] = frozenset(),
     vocabularies: Vocabularies | None = None, prior: Prior | None = None,
     sample_path: bool = True,
+    harmony_name: str | None = None,
 ) -> ProgressiveRockResult:
-    harmonic = key.derive("progressive-rock.harmony").generator()
-    rhythm = key.derive("progressive-rock.rhythm").generator()
     dynamics = key.derive("progressive-rock.dynamics").generator()
-    melody = key.derive("progressive-rock.melody").generator()
-    shift = harmonic.choice((-3, -2, 0, 2, 3))
-    tonic = (4 + shift) % 12
-    vocab = vocabularies or build_default_vocabularies(
-        StyleConfig(allowed_meters=METERS, groove_families=("straight", "syncopated")), edo=12,
+    style = StyleConfig(allowed_meters=METERS, groove_families=("straight", "syncopated"))
+    vocab = vocabularies or build_default_vocabularies(style, edo=12)
+    form = tuple((f"{section.numerator}/{section.denominator}",
+                  section.numerator * section.bars) for section in SECTIONS)
+    pulses = sum(length for _, length in form)
+    harmony = harmony_pulses(harmony_name, (section.numerator for section in SECTIONS
+                                           for _ in range(section.bars)))
+    plan, _ = run_method_a(
+        MethodARunConfig(
+            total_beats=pulses, use_sampling=sample_path, style_config=style,
+            sb_config=SBConfig(horizon_t=pulses, k_max=24, proposal_budget=96),
+        ),
+        key=key.derive("progressive-rock.bridge"), prior=prior, vocabularies=vocab,
+        meter_form=form,
+        harmony_form=tuple(chord.bridge_chord for chord in harmony),
     )
-    candidate_chart = []
-    form: list[FormBar] = []
-    for name, meter, authored_chart in SECTIONS:
-        section_candidates = []
-        for bar, original in enumerate(authored_chart):
-            # Keep entries, exits, dominants and their arrivals on the authored chart.
-            flexible = 0 < bar < len(authored_chart) - 1 and bar % 4 == 2 and original in ALTERNATES
-            symbols = (original, ALTERNATES[original]) if flexible else (original,)
-            section_candidates.append(symbols)
-            form.append(FormBar(f"{meter[0]}/{meter[1]}", tuple(_chord_spec(s, shift) for s in symbols), bar == 0))
-        candidate_chart.append((name, meter, tuple(section_candidates)))
-    path, solution = solve_metered_form(form, tonic=tonic, vocabularies=vocab,
-                                        prior=prior if prior is not None else NullPrior(),
-                                        key=key.derive("progressive-rock.bridge"), sample=sample_path)
+    assert isinstance(plan, MethodAPlanResult)
+    path = plan.path
     notes: list[NoteEvent] = []
-    sections: list[ScoreSection] = []
-    chord_labels: list[str] = []
-    candidate_labels: list[tuple[str, ...]] = []
     tick = pulse_offset = 0
     bass_anchor, lead_anchor = 39, 75
 
-    for section, meter, chart in candidate_chart:
-        sections.append(ScoreSection(section, *meter, len(chart)))
-        width = meter[0] * (8 // meter[1])
+    for segment in SECTIONS:
+        section, meter = segment.name, (segment.numerator, segment.denominator)
+        pulse_slots = 8 // segment.denominator
+        width = segment.numerator * pulse_slots
         chorus = section in {"Chorus", "Final chorus"}
         odd = meter == (7, 8)
         bridge = meter == (5, 4)
 
-        for bar, symbols in enumerate(chart):
-            planned = vocab.chords.token_for_id(path[pulse_offset].chord_id)
-            symbol = next(s for s in symbols if _chord_spec(s, shift) == (planned.root_pc, planned.quality))
-            root, intervals = CHORDS[symbol]
-            root = (root + shift) % 12
-            chord_labels.append(_chord_label(symbol, shift))
-            candidate_labels.append(tuple(_chord_label(s, shift) for s in symbols))
-            minor = intervals[1] == 3
-            last_bar = section == "Final chorus" and bar == len(chart) - 1
-            groove = vocab.grooves.token_for_id(path[pulse_offset].groove_id).family
-            riff = (0, 2, 4, 6) if odd else (0, 3, 6, 8) if bridge else (0, 3, 4, 6)
-            if groove == "syncopated":
-                riff = (0, 2, 4, 5) if odd else (0, 3, 6, 9) if bridge else (0, 3, 4, 7)
-            elif odd and bar % 4 == 1 and rhythm.random() < .5:
-                riff = (0, 2, 4, 5)
+        for bar in range(segment.bars):
+            last_bar = section == "Final chorus" and bar == segment.bars - 1
+            straight = (0, 2, 4, 6) if odd else (0, 3, 6, 8) if bridge else (0, 3, 4, 6)
+            sync = (0, 2, 4, 5) if odd else (0, 3, 6, 9) if bridge else (0, 3, 4, 7)
+
+            def state_at(slot: int) -> BeatState:
+                return path[pulse_offset + slot // pulse_slots]
+
+            def is_syncopated(slot: int) -> bool:
+                return vocab.grooves.token_for_id(state_at(slot).groove_id).family == "syncopated"
+
+            def chart_chord_at(slot: int) -> HarmonyChord:
+                return harmony[pulse_offset + slot // pulse_slots]
+
+            chord_changes = {slot for slot in range(pulse_slots, width, pulse_slots)
+                             if (chart_chord_at(slot - 1) != chart_chord_at(slot) if harmony else
+                                 state_at(slot - 1).chord_id != state_at(slot).chord_id)}
+            riff = sorted({slot for slot in set(straight + sync)
+                           if slot in (sync if is_syncopated(slot) else straight)} | chord_changes)
 
             def hit(
                 track: str, pitch: int, slot: int, length: float, velocity: int, delay: int = 0,
@@ -143,17 +130,25 @@ def compose_progressive_rock(
             for index, slot in enumerate(riff):
                 accent = slot == 0
                 group_accent = odd and slot in SEVEN_EIGHT_ACCENTS and not accent
-                interval = (0, 0, 7, 3 if minor else 4)[index] if odd else (0, 0, 7, 0)[index]
-                if bar % 4 == 3 and index == len(riff) - 1:
-                    interval = 0
-                bass_anchor = _closest(root + interval, bass_anchor, 28, 48)
-                hit("bass", bass_anchor, slot, 1.32 if accent else .72,
+                chord = vocab.chords.token_for_id(state_at(slot).chord_id)
+                intervals = CHORD_INTERVALS[chord.quality]
+                interval = 0
+                if slot not in chord_changes and slot == (4 if odd else 6):
+                    interval = intervals[2]
+                elif odd and slot not in chord_changes and slot in (5, 6) and bar % 4 != 3:
+                    interval = intervals[1]
+                space = (riff[index + 1] if index + 1 < len(riff) else width) - slot
+                pitch_class = chord.root_pc + interval
+                bass_anchor = _closest(pitch_class, bass_anchor, 28, 48)
+                hit("bass", bass_anchor, slot, min(space, 1.32 if accent else .72),
                     (104 if accent else 96 if group_accent else 86) + dynamics.randint(-3, 3))
                 hit("drums", 36, slot, .28, 112 if accent else 102 if group_accent else 90)
-                guitar = _closest(root + interval, 52, 43, 63)
-                hit("guitar", guitar, slot, 1.50 if accent else .69, 101 if accent else 94 if group_accent else 86)
+                guitar = _closest(pitch_class, 52, 43, 63)
+                hit("guitar", guitar, slot, min(space, 1.50 if accent else .69),
+                    101 if accent else 94 if group_accent else 86)
                 if accent or (chorus and slot == 4):
-                    hit("guitar", guitar + 7, slot, 1.36 if accent else .68, 89)
+                    fifth = _closest(chord.root_pc + intervals[2], guitar + 7, guitar + 1, guitar + 12)
+                    hit("guitar", fifth, slot, min(space, 1.36 if accent else .68), 89)
 
             backbeat = (2, 5) if odd else (2, 7) if bridge else (2, 6)
             for slot in backbeat:
@@ -176,38 +171,41 @@ def compose_progressive_rock(
                 organ_slots = ()
             else:
                 organ_slots = (1,)
-            voicing = sorted({_closest(root + interval, 64, 56, 75) for interval in intervals})
-            for slot in organ_slots:
+            attacks = sorted(set(organ_slots) | chord_changes) if organ_slots else []
+            for index, slot in enumerate(attacks):
+                chord = vocab.chords.token_for_id(state_at(slot).chord_id)
+                intervals = chart_chord_at(slot).intervals if harmony else CHORD_INTERVALS[chord.quality]
+                voicing = sorted({_closest(chord.root_pc + interval, 64, 56, 75)
+                                  for interval in intervals})
+                space = (attacks[index + 1] if index + 1 < len(attacks) else width) - slot
                 for voice, pitch in enumerate(voicing):
-                    hit("comping", pitch, slot, 3.4 if chorus or bridge else 1.35, 78 - voice * 3, delay=4)
+                    hit("comping", pitch, slot, min(space, 3.4 if chorus or bridge else 1.35),
+                        78 - voice * 3, delay=4)
 
-            lead_pattern: tuple[tuple[int, float, int], ...]
+            lead_pattern: tuple[tuple[int, float], ...]
             if section == "Intro" and bar < 3:
                 lead_pattern = ()
             elif last_bar:
-                lead_pattern = ((0, 2, 2), (3, 1, 1), (4, 3.6, 0))
+                lead_pattern = ((0, 2), (3, 1), (4, 3.6))
             elif odd:
-                lead_pattern = ((1, .85, 0), (2, 1.55, 1), (4, .7, 2), (5, 1.5, 1))
+                lead_pattern = ((1, .85), (2, 1.55), (4, .7), (5, 1.5))
             elif bridge:
-                lead_pattern = ((0, 2.6, 1), (3, 1.4, 2), (5, .85, 1), (6, 2.7, 0))
+                lead_pattern = ((0, 2.6), (3, 1.4), (5, .85), (6, 2.7))
             else:
-                lead_pattern = ((0, 2.5, 2), (3, 1.6, 1), (5, .8, 2), (6, 1.7, 0))
-            for index, (slot, duration, tone) in enumerate(lead_pattern):
+                lead_pattern = ((0, 2.5), (3, 1.6), (5, .8), (6, 1.7))
+            for index, (slot, duration) in enumerate(lead_pattern):
+                state = state_at(slot)
+                if vocab.heads.token_for_id(state.head_id).label == "rest":
+                    continue
                 arc = 76 if chorus or bridge else 72
-                if index == 2 and not last_bar:
-                    state = path[pulse_offset + slot // (8 // meter[1])]
-                    head = vocab.heads.token_for_id(state.head_id).label
-                    tone = {"root": 0, "third": 1, "fifth": 2}[head]
-                pc = (root + intervals[tone]) % 12
+                pc = (chart_chord_at(slot).lead_pitch_class(state, vocab) if harmony
+                      else head_pitch_class(state, vocab, 12))
                 pitch = _closest(pc, arc if index == 0 and bar % 4 == 0 else lead_anchor, 66, 88)
-                if index == 0 and bar % 4 == 3 and slot > 0:
-                    hit("lead", pitch + melody.choice((-1, 1)), slot - 1, .8, 67)
                 hit("lead", pitch, slot, duration, (94 if index == 0 else 84) + dynamics.randint(-4, 4))
                 lead_anchor = pitch
             tick += width * EIGHTH
             pulse_offset += meter[0]
 
     score = Score(tuple(sorted(notes, key=lambda note: (note.ton, note.track, note.h))),
-                  TICKS, tempo_bpm, tuple(sections))
-    return ProgressiveRockResult(score, tuple(chord_labels), tuple(candidate_labels),
-                                 PITCH_NAMES[tonic] + " minor", path, solution, vocab)
+                  TICKS, tempo_bpm, SECTIONS)
+    return ProgressiveRockResult(score, path, plan.sb_solution, vocab, tuple(chord.label for chord in harmony))

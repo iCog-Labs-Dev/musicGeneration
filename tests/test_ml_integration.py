@@ -57,7 +57,7 @@ class TestMLIntegration(unittest.TestCase):
             arranged = compose_progressive_rock(RNGKey(42), prior=prior, vocabularies=vocab)
             self.assertTrue(arranged.solution.trace.converged)
             self.assertEqual(len(arranged.path), 245)
-            self.assertEqual(len(arranged.chords), 44)
+            self.assertEqual(sum(section.bars for section in arranged.score.sections), 44)
 
     def test_loaded_prior_runs_method_a(self):
         with tempfile.TemporaryDirectory() as tmp_dir:

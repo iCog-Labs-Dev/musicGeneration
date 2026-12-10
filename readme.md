@@ -189,21 +189,44 @@ python -m aimusic.app.cli generate --arrangement fusion-prog \
   --seed 42 --beats 128 --tempo-bpm 100 --sample-path --out ./outputs/fusion-prog
 ```
 
-This preset uses the Method A beat path for groove selection and realizes a
-seeded phrase-level chord form, coordinated kick and bass parts, offbeat comping,
-and a lead with recurring motifs. A full 32-bar form includes the organ and
-overdriven-guitar bridge at bars 17–24. The seed controls key, selected
-reharmonizations, and performance details. Use 12-EDO, 4/4, and whole bars.
-The preset uses straight and syncopated grooves. Set a track's density to `0`
-to mute it. `--track-program` can override that track's program for the whole run.
+The Method A bridge chooses key, chord, melodic head, and groove on each beat.
+The arranger adds fusion chord extensions, coordinates the kick and bass, and
+sets the placement and articulation of comping and lead notes. A full 32-bar
+form includes the organ and overdriven-guitar bridge at bars 17–24. Use 12-EDO,
+4/4, and whole bars. Set a track's density to `0` to mute it.
+`--track-program` can override that track's program for the whole run.
 
-An optional `--prior-bundle` can guide the bridge. For this preset the bundle
-must support 12-EDO, 4/4, and both groove families. The planner uses the bundle's
-token IDs directly. The preset writes the expanded harmony and melody after
-the solve. Chord, key and groove timelines show the resulting arrangement;
-bridge diagnostics and tension curves describe the structural solve.
+An optional `--prior-bundle` can guide the bridge. The bundle must support
+12-EDO, 4/4, and both the straight and syncopated groove families. The planner
+uses the bundle's token IDs directly. The manifest's chord timeline includes
+the arranger's extensions on the bridge's selected chords.
 The generated MIDI contains the full mix and program changes, which are also
 recorded in the run manifest.
+
+#### Named jazz progressions
+
+Use `--harmony` with either `fusion-prog` or `progressive-rock` to constrain
+the bridge to a repeating chord chart. The bridge still chooses the groove
+and melodic targets from the legal states at each pulse. The preset voices
+the full written chord, using the corresponding basic chord family for
+bridge scores and for trained-checkpoint compatibility.
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony minor-ii-v-i --seed 42 --sample-path --beats 32 \
+  --out ./outputs/minor-ii-v-i
+```
+
+`generate --help` lists the progressions and variants. A fusion run with a
+named progression defaults to one full cycle. The progressive-rock preset
+keeps its 44-bar form and maps each chart bar to the meter at that point.
+
+Add `--melodic-rules` with `major-ii-v-i`, `minor-line-cliche`, `modal-vamp`,
+or `modal-vamp-iv` to sample lead fragments with a second Schrödinger Bridge.
+That pass uses the backing plan's melodic targets as a scoring preference.
+It enforces the major ii–V semitone resolution, the line cliché's descending
+downbeats, or a repeated modal cell across the vamp's chord change. The score
+and MIDI contain the new lead. BeatState exports describe the backing plan.
 
 #### Odd-meter progressive rock
 
@@ -214,12 +237,10 @@ python -m aimusic.app.cli generate --arrangement progressive-rock \
 
 This 12-EDO preset generates a 44-bar form (174 quarter-note beats) at 110 BPM
 by default. A 7/8 guitar riff alternates with 4/4 choruses and a 5/4 bridge.
-The seed controls the key and bridge sampling. A constrained Schrödinger
-Bridge follows fixed meters, section lengths, and cadences. At selected
-interior bars, GTTM and the optional prior score two authored chord candidates;
-the sampled chord holds for the whole bar. The bridge also selects bar grooves
-and melodic heads. The run manifest records the open chord choices by bar.
-In 7/8, each of the seven
+The Method A bridge runs across the fixed section lengths and meters. It
+chooses key, chord, groove, and melodic head at each native pulse. The guitar,
+bass, and organ follow the selected harmony, and the lead uses the selected
+melodic heads at the arranger's note onsets. In 7/8, each of the seven
 eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
 2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
 and bar positions. Use `--tempo-bpm` to change the speed.

@@ -28,6 +28,8 @@ from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
 from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
+from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
+from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
 from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
 from aimusic.render import TrackInstrumentConfig, render_midi
 from aimusic.scoring.priors import NullPrior, Prior
@@ -200,37 +202,45 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
             sys.exit(2)
 
     arrangement = compose_progressive_rock(RNGKey(args.seed), tempo_bpm=tempo, muted=muted,
-                                            vocabularies=vocab, prior=prior)
+                                            vocabularies=vocab, prior=prior,
+                                            harmony_name=getattr(args, "harmony", None))
     score = arrangement.score
-    tick = bar = pulse = 0
+    tick = pulse = 0
     boundaries = []
-    chord_timeline = []
-    groove_timeline = []
+    key_timeline: list[TimelineEvent] = []
+    chord_timeline: list[TimelineEvent] = []
+    groove_timeline: list[TimelineEvent] = []
     for section in score.sections:
         boundaries.append(tick / score.ticks_per_beat)
-        bar_ticks = section.bar_ticks(score.ticks_per_beat)
-        for _ in range(section.bars):
-            start, end = tick / score.ticks_per_beat, (tick + bar_ticks) / score.ticks_per_beat
-            chord_timeline.append(TimelineEvent(start, end, arrangement.chords[bar]))
-            groove_id = arrangement.path[pulse].groove_id
-            groove_timeline.append(TimelineEvent(start, end, arrangement.vocabularies.grooves.token_for_id(groove_id).label))
-            tick += bar_ticks
-            bar += 1
-            pulse += section.numerator
+        pulse_ticks = section.bar_ticks(score.ticks_per_beat) // section.numerator
+        for _ in range(section.bars * section.numerator):
+            start, end = tick / score.ticks_per_beat, (tick + pulse_ticks) / score.ticks_per_beat
+            state = arrangement.path[pulse]
+            vocab = arrangement.vocabularies
+            labels = {"key": vocab.keys.token_for_id(state.key_id).label,
+                      "chord": (arrangement.harmony_labels[pulse] if arrangement.harmony_labels
+                                else vocab.chords.token_for_id(state.chord_id).label),
+                      "groove": vocab.grooves.token_for_id(state.groove_id).label}
+            for timeline, label in ((key_timeline, "key"), (chord_timeline, "chord"),
+                                    (groove_timeline, "groove")):
+                if timeline and timeline[-1].label == labels[label]:
+                    previous = timeline[-1]
+                    timeline[-1] = TimelineEvent(previous.start_time, end, labels[label])
+                else:
+                    timeline.append(TimelineEvent(start, end, labels[label]))
+            tick += pulse_ticks
+            pulse += 1
     mix = _override_mix(MIX, _build_track_instruments(args))
     manifest = RunManifest(
         seed=args.seed,
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
                                  "beats": FORM_BEATS, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
-                                 "interior_chord_candidates": {
-                                     str(bar + 1): options for bar, options in enumerate(arrangement.chord_candidates)
-                                     if len(options) > 1
-                                 },
                                  "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
-                                 "track_instruments": mix}),
+                                 "track_instruments": mix,
+                                 **({"harmony": args.harmony} if arrangement.harmony_labels else {})}),
         structural_stats=StructuralDiagnostics(
-            key_timeline=[TimelineEvent(0.0, tick / score.ticks_per_beat, arrangement.tonic)],
+            key_timeline=key_timeline,
             chord_timeline=chord_timeline, groove_timeline=groove_timeline, boundaries=boundaries,
         ),
         sb_stats=SBDiagnostics.from_solution(arrangement.solution),
@@ -240,11 +250,20 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
 
 def handle_generate(args: argparse.Namespace) -> None:
     """Generate a score through the requested planner and export its artifacts."""
+    harmony_name = getattr(args, "harmony", None)
+    if getattr(args, "melodic_rules", False) and harmony_name not in MELODIC_RULE_CHARTS:
+        print("Error: --melodic-rules requires major-ii-v-i, minor-line-cliche, or a modal vamp.",
+              file=sys.stderr)
+        sys.exit(2)
+    if harmony_name and (getattr(args, "arrangement", "default") == "default" or args.sections):
+        print("Error: --harmony requires fusion-prog or progressive-rock with no custom sections.",
+              file=sys.stderr)
+        sys.exit(2)
     if getattr(args, "arrangement", "default") == "progressive-rock":
         _generate_progressive_rock(args)
         return
     if args.beats is None:
-        args.beats = 8
+        args.beats = 4 * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
     if args.tempo_bpm is None:
         args.tempo_bpm = 120.0
     fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
@@ -313,8 +332,11 @@ def handle_generate(args: argparse.Namespace) -> None:
                 print("Error: fusion-prog needs a compatible 12-EDO prior with 4/4 and straight/syncopated grooves.",
                       file=sys.stderr)
                 sys.exit(2)
-    plan_result, next_key = run_method_a(run_config, key=RNGKey(seed=args.seed), prior=prior,
-                                        vocabularies=bundle_vocab)
+    harmony = harmony_pulses(harmony_name, (4 for _ in range(args.beats // 4)))
+    plan_result, next_key = run_method_a(
+        run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
+        harmony_form=tuple(chord.bridge_chord for chord in harmony),
+    )
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
         plan_result.vocabularies,
@@ -324,7 +346,8 @@ def handle_generate(args: argparse.Namespace) -> None:
     track_instruments = _build_track_instruments(args)
     if fusion_prog:
         arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
-                                          tempo_bpm=args.tempo_bpm, decode_config=decode_config)
+                                          tempo_bpm=args.tempo_bpm, decode_config=decode_config,
+                                          harmony=harmony)
         score = arrangement.score
         structural_stats.chord_timeline = _segment_timeline(arrangement.chords)
         structural_stats.key_timeline = _segment_timeline(arrangement.keys)
@@ -346,6 +369,7 @@ def handle_generate(args: argparse.Namespace) -> None:
                 "output_dir": args.out,
                 "track_instruments": track_instruments,
                 **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
+                **({"harmony": harmony_name} if harmony else {}),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
             }
         ),
@@ -361,6 +385,10 @@ def _write_generation(
     track_instruments: dict[str, TrackInstrumentConfig], *,
     path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
 ) -> None:
+    if getattr(args, "melodic_rules", False) and args.lead_density > 0:
+        assert vocabularies is not None
+        score = apply_melodic_rules(score, path, vocabularies, chart=args.harmony, key=RNGKey(args.seed))
+        manifest.config_dump["melody_mode"] = "structured-bridge"
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -625,6 +653,10 @@ def main() -> None:
     gen_parser.add_argument("--sample-path", action="store_true")
     gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog", "progressive-rock"),
                             default="default", help="Choose a seeded 12-EDO fusion or progressive rock preset.")
+    gen_parser.add_argument("--harmony", choices=tuple(HARMONY_CHARTS),
+                            help="Play a named jazz progression in either arrangement preset.")
+    gen_parser.add_argument("--melodic-rules", action="store_true",
+                            help="Use a lead-only bridge with melodic rules for supported harmony charts.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)

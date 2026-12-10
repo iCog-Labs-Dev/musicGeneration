@@ -404,7 +404,7 @@ def write_render_package(
         source_hash=f"sha256:{source_hash}",
         track_programs=track_programs,
     )
-    if score.sections:
+    if score.sections or manifest.config_dump.get("harmony"):
         bar_ticks = [round(seconds * score.tempo_bpm / 60 * score.ticks_per_beat)
                      for _, seconds in structure.bar_table]
 
