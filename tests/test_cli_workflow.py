@@ -127,6 +127,33 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
                 else:
                     self.assertEqual([(tick, pitch + 1) for tick, pitch in bars[0][:3]], bars[1][:3])
 
+    def test_cm7_fusion_pentatonic_modes_keep_backing_and_resolve_side_slips(self) -> None:
+        backing = []
+        leads = []
+        for mode in ("home", "superimposed", "side-slip"):
+            folder = self._tmp / mode
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "cm7-vamp",
+                              "--fusion-pentatonic", mode, "--beats", "32", "--seed", "42", "--out", str(folder))
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            midi = mido.MidiFile(next(folder.glob("*.mid")))
+            backing.append([list(track) for track in midi.tracks if track.name != "lead"])
+            score = json.loads(next(folder.glob("*_score.json")).read_text())
+            leads.append([note for note in score["note_events"] if note["track"] == "lead"])
+
+        self.assertEqual(backing[0], backing[1])
+        self.assertEqual(backing[1], backing[2])
+        phrasing = [[(n["ton"], n["toff"], n["v"]) for n in lead] for lead in leads]
+        self.assertEqual(phrasing[0], phrasing[1])
+        self.assertEqual(phrasing[1], phrasing[2])
+        self.assertLessEqual({n["h"] % 12 for n in leads[0]}, {0, 3, 5, 7, 10})
+        superimposed, side_slip = [[n["h"] for n in lead] for lead in leads[1:]]
+        responses = [set(n["h"] % 12 for n in leads[1] if n["ton"] // 1920 == bar) for bar in (1, 5)]
+        self.assertTrue(any(9 in pcs and pcs <= {2, 5, 7, 9, 0} for pcs in responses))
+        self.assertTrue(any(2 in pcs and pcs <= {7, 10, 0, 2, 5} for pcs in responses))
+        self.assertEqual(side_slip[8:12], [pitch + 1 for pitch in side_slip[:4]])
+        self.assertEqual(side_slip[12], side_slip[0])
+        self.assertEqual(side_slip[:8] + side_slip[12:], superimposed[:8] + superimposed[12:])
+
     def test_fusion_drum_pass_adds_cadence_pickup_and_keeps_other_tracks(self) -> None:
         takes = []
         for enabled in (False, True):

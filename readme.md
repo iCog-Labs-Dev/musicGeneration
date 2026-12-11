@@ -236,6 +236,20 @@ It enforces the major ii–V semitone resolution, the line cliché's descending
 downbeats, or a repeated modal cell across the vamp's chord change. The score
 and MIDI contain the new lead. BeatState exports describe the backing plan.
 
+#### Cm7 pentatonic lead
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony cm7-vamp --edo 12 --fusion-pentatonic home \
+  --seed 42 --beats 320 --tempo-bpm 100 --out ./outputs/cm7-home
+```
+
+Use `superimposed` for D- and G-minor pentatonic responses over Cm7.
+Use `side-slip` to add occasional exact semitone transpositions of the
+opening motif and a return to its opening pitch within the bar. Keep the
+seed and generation settings fixed to compare lead pitches over the same
+backing, onsets, and accents.
+
 #### Odd-meter progressive rock
 
 ```bash

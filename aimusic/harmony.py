@@ -35,6 +35,7 @@ HARMONY_CHARTS = {
     "minor-line-bass": "Am7 G#dim7 Gm7 F#dim7",
     "modal-vamp": "Dm7 Eb7 Dm7 Eb7",
     "modal-vamp-iv": "Dm7 G7 Dm7 G7",
+    "cm7-vamp": "Cm7",
 }
 
 ROOTS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}

@@ -31,6 +31,7 @@ from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
+from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
 from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
 from aimusic.render import TrackInstrumentConfig, render_midi
@@ -255,6 +256,11 @@ def handle_generate(args: argparse.Namespace) -> None:
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
     expressive_drums = getattr(args, "fusion_drums", False)
+    fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
+    if fusion_pentatonic and (getattr(args, "arrangement", "default") != "fusion-prog"
+                              or harmony_name != "cm7-vamp" or args.edo != 12):
+        print("Error: --fusion-pentatonic requires fusion-prog, cm7-vamp, and 12-EDO.", file=sys.stderr)
+        sys.exit(2)
     if expressive_drums and getattr(args, "arrangement", "default") != "fusion-prog":
         print("Error: --fusion-drums requires the fusion-prog arrangement.", file=sys.stderr)
         sys.exit(2)
@@ -413,6 +419,12 @@ def _write_generation(
         assert vocabularies is not None
         score = apply_melodic_rules(score, path, vocabularies, chart=args.harmony, key=RNGKey(args.seed))
         manifest.config_dump["melody_mode"] = "structured-bridge"
+    fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
+    if fusion_pentatonic:
+        manifest.config_dump["melody_mode"] = fusion_pentatonic
+        if args.lead_density > 0:
+            score = apply_fusion_pentatonic(score, bars=args.beats // 4, mode=fusion_pentatonic,
+                                          key=RNGKey(args.seed))
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -679,8 +691,11 @@ def main() -> None:
                             default="default", help="Choose a seeded fusion or progressive rock preset.")
     gen_parser.add_argument("--harmony", choices=tuple(HARMONY_CHARTS),
                             help="Play a named jazz progression in either arrangement preset.")
-    gen_parser.add_argument("--melodic-rules", action="store_true",
+    melody_group = gen_parser.add_mutually_exclusive_group()
+    melody_group.add_argument("--melodic-rules", action="store_true",
                             help="Use a lead-only bridge with melodic rules for supported harmony charts.")
+    melody_group.add_argument("--fusion-pentatonic", choices=FUSION_PENTATONIC_MODES,
+                              help="Choose a pentatonic lead mode for the 12-EDO fusion Cm7 vamp.")
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
