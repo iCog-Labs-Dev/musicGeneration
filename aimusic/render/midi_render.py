@@ -26,6 +26,7 @@ class SymbolicNote:
     velocity: int = 64
     timbre: int | None = None
     pressure: int | None = None
+    pitch_curve: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def _score_event_to_symbolic_note(event: NoteEvent, ticks_per_beat: int) -> Symb
         end_time=event.toff / ticks_per_beat,
         velocity=max(1, _unit_interval_to_midi(event.v)),
         timbre=timbre,
+        pitch_curve=event.pitch_curve,
     )
 
 
@@ -247,8 +249,24 @@ def _note_events_for_track(
         start_tick = int(track_note.note.start_time * ticks_per_beat)
         end_tick = int(track_note.note.end_time * ticks_per_beat)
 
+        curve = track_note.note.pitch_curve
+        if curve:
+            start_tick = round(track_note.note.start_time * ticks_per_beat)
+            end_tick = round(track_note.note.end_time * ticks_per_beat)
         events.append((end_tick, 0, "note_off", midi_note, 0, channel))
-        if not is_drum:
+        if curve:
+            if is_drum or edo.config.n != 12 or edo.config.microtonal_rendering_method != MicrotonalRendering.MPE:
+                raise ValueError("Expressive pitch curves require 12-EDO melodic MIDI with pitch-wheel rendering.")
+            if any(abs(value) > edo.config.pitch_bend_range for _, value in curve):
+                raise ValueError("Expressive pitch curve exceeds the configured pitch-bend range.")
+            if curve[0][0] != 0:
+                curve = ((0, 0.0), *curve)
+            for offset, value in curve:
+                bend = pitch_bend + round(8192 * value / edo.config.pitch_bend_range)
+                events.append((start_tick + offset, 1, "pitchwheel", max(-8192, min(8191, bend)), 0, channel))
+            # Clear the bend after note-off and before any new note at this tick.
+            events.append((end_tick, 0, "pitchwheel", 0, 0, channel))
+        elif not is_drum:
             events.append((start_tick, 1, "pitchwheel", pitch_bend, 0, channel))
 
         if track_note.note.timbre is not None and not is_drum:
@@ -424,6 +442,9 @@ def _build_multitrack_midi(
     grouped_notes: "OrderedDict[str, List[_TrackNote]]" = OrderedDict()
     for track_note in track_notes:
         grouped_notes.setdefault(track_note.track_name, []).append(track_note)
+    for notes in grouped_notes.values():
+        if any(note.note.pitch_curve for note in notes) and _max_simultaneous_notes(notes) > 1:
+            raise ValueError("Expressive pitch curves require a monophonic track.")
 
     allocated_by_track, used_channels = _allocate_score_track_channels(
         grouped_notes,

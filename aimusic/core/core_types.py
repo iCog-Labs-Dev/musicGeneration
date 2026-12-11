@@ -181,6 +181,7 @@ class NoteEvent:
     v: float
     e: ExpressiveControls = ()
     track: str = "default"
+    pitch_curve: tuple[tuple[int, float], ...] = ()  # note-relative tick, semitone offset
 
     def __post_init__(self) -> None:
         _require_int("ton", self.ton, minimum=0)
@@ -197,6 +198,16 @@ class NoteEvent:
             _require_real(f"e[{idx}]", value)
         object.__setattr__(self, "e", expressive_controls)
 
+        previous_tick = -1
+        curve = tuple((tick, value) for tick, value in self.pitch_curve)
+        for tick, value in curve:
+            _require_int("pitch curve tick", tick, minimum=0)
+            _require_real("pitch curve offset", value)
+            if not previous_tick < tick < self.toff - self.ton:
+                raise ValueError("Pitch curve ticks must increase within the note duration.")
+            previous_tick = tick
+        object.__setattr__(self, "pitch_curve", curve)
+
         if not isinstance(self.track, str) or not self.track.strip():
             raise ValueError("track must be a non-empty string.")
 
@@ -210,6 +221,7 @@ class NoteEvent:
             "v": self.v,
             "e": list(self.e),
             "track": self.track,
+            **({"pitch_curve": [list(point) for point in self.pitch_curve]} if self.pitch_curve else {}),
         }
 
     def pretty(self) -> str:
@@ -234,6 +246,7 @@ class NoteEvent:
         v = _require_key(data, "v", "NoteEvent payload")
         e = data.get("e", [])
         track = data.get("track", "default")
+        pitch_curve = data.get("pitch_curve", [])
 
         if not isinstance(ton, int) or isinstance(ton, bool):
             raise ScoreValidationError(f"NoteEvent field 'ton' must be an int, got {type(ton).__name__}.")
@@ -247,6 +260,8 @@ class NoteEvent:
             raise ScoreValidationError(f"NoteEvent field 'e' must be a list, got {type(e).__name__}.")
         if not isinstance(track, str):
             raise ScoreValidationError(f"NoteEvent field 'track' must be a string, got {type(track).__name__}.")
+        if not isinstance(pitch_curve, list):
+            raise ScoreValidationError("NoteEvent field 'pitch_curve' must be a list.")
 
         if "duration_ticks" in data:
             duration_ticks = data["duration_ticks"]
@@ -261,7 +276,8 @@ class NoteEvent:
                 )
 
         try:
-            return cls(ton=ton, toff=toff, h=h, v=float(v), e=tuple(float(x) for x in e), track=track)
+            return cls(ton=ton, toff=toff, h=h, v=float(v), e=tuple(float(x) for x in e), track=track,
+                       pitch_curve=tuple((tick, value) for tick, value in pitch_curve))
         except (TypeError, ValueError) as exc:
             raise ScoreValidationError(f"NoteEvent payload failed validation: {exc}") from exc
 
