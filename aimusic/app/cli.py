@@ -31,6 +31,9 @@ from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
+from aimusic.planning.fusion_lead_form import (
+    FusionLeadSection, apply_fusion_lead_form, parse_lead_form, schedule_lead_form,
+)
 from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
 from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
@@ -281,14 +284,31 @@ def handle_generate(args: argparse.Namespace) -> None:
         print("Error: --harmony requires fusion-prog or progressive-rock with no custom sections.",
               file=sys.stderr)
         sys.exit(2)
+    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
+    lead_form_path = getattr(args, "fusion_lead_form", None)
+    if lead_form_path is not None and not fusion_prog:
+        print("Error: --fusion-lead-form requires the fusion-prog arrangement.", file=sys.stderr)
+        sys.exit(2)
     if getattr(args, "arrangement", "default") == "progressive-rock":
         _generate_progressive_rock(args)
         return
+    lead_form: tuple[FusionLeadSection, ...] = ()
+    if lead_form_path is not None:
+        try:
+            config = _load_json_file(lead_form_path, kind="fusion lead form")
+            lead_form = parse_lead_form(config.get("sections"))
+        except ValueError as exc:
+            print(f"Error: invalid fusion lead form. {exc}", file=sys.stderr)
+            sys.exit(2)
+        form_beats = 4 * sum(section.bars for section in lead_form)
+        if args.beats is not None and args.beats != form_beats:
+            print(f"Error: --beats must match the fusion lead form ({form_beats} beats).", file=sys.stderr)
+            sys.exit(2)
+        args.beats = form_beats
     if args.beats is None:
         args.beats = 4 * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
     if args.tempo_bpm is None:
         args.tempo_bpm = 120.0
-    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
     if fusion_prog and (args.edo not in (12, 19) or args.meter != "4/4" or args.beats < 4
                         or args.beats % 4 or args.subbeats_per_beat != 4):
         print("Error: fusion-prog requires 12-EDO or 19-EDO, 4/4, a whole number of bars, and four subbeats per beat.",
@@ -416,13 +436,14 @@ def handle_generate(args: argparse.Namespace) -> None:
         sb_stats=SBDiagnostics.from_plan(plan_result),
     )
     _write_generation(args, score, manifest, track_instruments, path=plan_result.path,
-                      vocabularies=plan_result.vocabularies)
+                      vocabularies=plan_result.vocabularies, lead_form=lead_form)
 
 
 def _write_generation(
     args: argparse.Namespace, score: Score, manifest: RunManifest,
     track_instruments: dict[str, TrackInstrumentConfig], *,
     path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
+    lead_form: tuple[FusionLeadSection, ...] = (),
 ) -> None:
     if getattr(args, "melodic_rules", False) and args.lead_density > 0:
         assert vocabularies is not None
@@ -440,6 +461,13 @@ def _write_generation(
         if args.lead_density > 0:
             score = apply_fusion_vocabulary(score, bars=args.beats // 4, mode=fusion_vocabulary,
                                           key=RNGKey(args.seed), bend_range=args.pitch_bend_range)
+    if lead_form:
+        active = schedule_lead_form(lead_form)
+        score = apply_fusion_lead_form(score, active)
+        manifest.config_dump["fusion_lead_form"] = {
+            "sections": _json_ready(lead_form),
+            "scheduled_lead_bars": [bar + 1 for bar in active],
+        }
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -713,6 +741,8 @@ def main() -> None:
                               help="Choose a pentatonic lead mode for the 12-EDO fusion Cm7 vamp.")
     melody_group.add_argument("--fusion-vocabulary", choices=FUSION_VOCABULARY_MODES,
                               help="Choose a 12-EDO lead mode for the fusion-scales chart.")
+    gen_parser.add_argument("--fusion-lead-form", type=Path,
+                            help="Read fusion lead sections, activity, and phrase limits from JSON.")
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)

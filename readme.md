@@ -271,6 +271,39 @@ Use a matching bend range in your instrument if it ignores MIDI pitch-bend
 sensitivity messages. A range of 12 semitones enables octave falls. The
 default range of 2 gives whole-step falls.
 
+#### Runtime fusion lead form
+
+Pass `--fusion-lead-form lead-form.json` to shape any fusion lead mode
+over its backing. The section lengths set the total duration. If you also
+pass `--beats`, it must match four times the sum of the section bars.
+
+```json
+{
+  "sections": [
+    {"name": "Intro", "bars": 8, "lead_activity": 0},
+    {"name": "Head", "bars": 16, "lead_activity": 0.5, "max_notes_per_bar": 3},
+    {"name": "Break", "bars": 8, "lead_activity": 0},
+    {"name": "Solo", "bars": 24, "lead_activity": 0.75, "max_phrase_bars": 4},
+    {"name": "Head reprise", "bars": 16, "lead_activity": 0.5, "max_notes_per_bar": 3},
+    {"name": "Outro", "bars": 8, "lead_activity": 0.25, "max_notes_per_bar": 2}
+  ]
+}
+```
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony fusion-scales --fusion-vocabulary expressive \
+  --fusion-lead-form lead-form.json --seed 42 --tempo-bpm 100 \
+  --out ./outputs/fusion-balanced
+```
+
+`lead_activity` sets the maximum share of bars with a lead entrance
+(0 to 1, rounded down). `max_phrase_bars` defaults to 2 consecutive bars.
+`min_rest_bars` defaults to 1 between phrases and carries across section
+boundaries. `max_notes_per_bar` and `max_sounding_beats_per_bar` can further
+limit the number and combined duration of lead notes in active bars.
+The run manifest records the section settings and scheduled bar numbers.
+
 #### Odd-meter progressive rock
 
 ```bash

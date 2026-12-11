@@ -154,6 +154,37 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertEqual(side_slip[12], side_slip[0])
         self.assertEqual(side_slip[:8] + side_slip[12:], superimposed[:8] + superimposed[12:])
 
+    def test_fusion_lead_form_sets_duration_and_controls_only_the_lead(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 2, "lead_activity": 0},
+            {"name": "Head", "bars": 2, "lead_activity": 1, "max_phrase_bars": 1,
+             "min_rest_bars": 2, "max_notes_per_bar": 2, "max_sounding_beats_per_bar": 0.25},
+            {"name": "Solo", "bars": 3, "lead_activity": 1, "max_phrase_bars": 2},
+            {"name": "Outro", "bars": 1, "lead_activity": 0},
+        ]}))
+        common = ("generate", "--arrangement", "fusion-prog", "--harmony", "fusion-scales",
+                  "--fusion-vocabulary", "expressive", "--tempo-bpm", "100", "--seed", "42")
+        folders = (self._tmp / "baseline", self._tmp / "shaped")
+        for folder, extra in zip(folders, (("--beats", "32"), ("--fusion-lead-form", str(form))), strict=True):
+            result = _run_cli(*common, *extra, "--out", str(folder))
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+        baseline, shaped = (json.loads(next(folder.glob("*_score.json")).read_text())["note_events"]
+                            for folder in folders)
+        self.assertEqual([n for n in baseline if n["track"] != "lead"],
+                         [n for n in shaped if n["track"] != "lead"])
+        lead = [n for n in shaped if n["track"] == "lead"]
+        self.assertEqual({n["ton"] // 1920 for n in lead}, {2, 5, 6})
+        head = [n for n in lead if n["ton"] // 1920 == 2]
+        self.assertLessEqual(len(head), 2)
+        self.assertLessEqual(sum(n["toff"] - n["ton"] for n in head), 120)
+        manifest = json.loads(next(folders[1].glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["fusion_lead_form"]["scheduled_lead_bars"], [3, 6, 7])
+
+        failed = _run_cli(*common, "--beats", "8", "--fusion-lead-form", str(form))
+        self.assertEqual(failed.returncode, 2)
+        self.assertIn("must match the fusion lead form (32 beats)", failed.stderr)
+
     def test_fusion_drum_pass_adds_cadence_pickup_and_keeps_other_tracks(self) -> None:
         takes = []
         for enabled in (False, True):
