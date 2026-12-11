@@ -36,6 +36,8 @@ HARMONY_CHARTS = {
     "modal-vamp": "Dm7 Eb7 Dm7 Eb7",
     "modal-vamp-iv": "Dm7 G7 Dm7 G7",
     "cm7-vamp": "Cm7",
+    "fusion-scales": "C7#11 C7#11 C7#11 C7#11 G7alt G7alt Cm7 Cm7 "
+                     "G7b9 G7b9 Cm7 Cm7 Cm7 Cm7 Cm7 Cm7 C7#5 C7#5 C7#5 C7#5",
 }
 
 ROOTS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -50,6 +52,10 @@ QUALITIES = {
     "m7b5": ("dim", (3, 10, 6, 0)),
     "dim7": ("dim", (3, 9, 6, 0)),
     "7": ("7", (4, 10, 7, 0)),
+    "7#11": ("7", (4, 10, 6, 2, 9)),
+    "7alt": ("7", (4, 10, 8, 1)),
+    "7b9": ("7", (4, 10, 1, 7)),
+    "7#5": ("7", (4, 10, 8, 0)),
 }
 
 
@@ -62,6 +68,8 @@ class HarmonyChord:
 
     @property
     def fifth(self) -> int:
+        if self.label.endswith(("7alt", "7#5")):
+            return 8
         return 6 if self.quality == "dim" else 7
 
     @property

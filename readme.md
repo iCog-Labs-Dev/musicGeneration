@@ -250,6 +250,27 @@ opening motif and a return to its opening pitch within the bar. Keep the
 seed and generation settings fixed to compare lead pitches over the same
 backing, onsets, and accents.
 
+#### Fusion scales, intervals, and articulation
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony fusion-scales --edo 12 --fusion-vocabulary expressive \
+  --seed 42 --beats 320 --tempo-bpm 100 --pitch-bend-range 12 \
+  --out ./outputs/fusion-vocabulary
+```
+
+The chart pairs Lydian dominant with C7#11, altered with G7alt,
+half-whole diminished with G7b9, Dorian #4 with Cm7, and whole tone with
+C7#5. The dominant-to-minor transitions lead from B to C. Select
+`scales` for scale runs or `intervallic` for fourths, fifths, diminished
+cells, and C/D triad pairs. The `expressive` mode adds groups of 5, 7, and
+9 notes, laid-back legato phrasing, and tight sixteenths and sextuplets.
+
+Expressive leads use MIDI pitch-wheel curves for bends, vibrato, and falls.
+Use a matching bend range in your instrument if it ignores MIDI pitch-bend
+sensitivity messages. A range of 12 semitones enables octave falls. The
+default range of 2 gives whole-step falls.
+
 #### Odd-meter progressive rock
 
 ```bash

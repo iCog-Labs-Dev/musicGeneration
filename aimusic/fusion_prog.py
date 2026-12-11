@@ -85,8 +85,11 @@ def arrange_fusion_prog(
         label, intervals = VOICINGS[token.quality]
         if harmony:
             intervals = harmony[index].intervals
-        voices = tuple(_nearest(token.root_pc + scale(interval), scale(58), comping_register, edo)
-                       for interval in intervals)
+        voices = tuple(
+            _nearest(token.root_pc + scale(interval), scale(70 if len(intervals) == 5 and i >= 2 else 58),
+                     comping_register, edo)
+            for i, interval in enumerate(intervals)
+        )
         chords.append(Chord(token.root_pc, voices))
         root_label = PITCH_NAMES[token.root_pc] if edo == 12 else vocabularies.keys.token_for_id(token.root_pc).label
         chord_labels.append(harmony[index].label if harmony else root_label + label)
@@ -128,7 +131,7 @@ def arrange_fusion_prog(
             if pickup:
                 kicks.add(3)
             token = vocabularies.chords.token_for_id(state.chord_id)
-            fifth = scale(6 if token.quality == "dim" else 7)
+            fifth = scale(harmony[index].fifth if harmony else 6 if token.quality == "dim" else 7)
             for onset in sorted(kicks):
                 accent = onset == 0
                 pitch_class = chord.root if accent or chord_changed else chord.root + fifth
@@ -163,7 +166,8 @@ def arrange_fusion_prog(
                     comp_slots = (0,)
             if bar == bars - 1 and beat == 3:
                 comp_slots = (0,)
-            comp_voicing = sorted(chord.voices[:3 if sync else 4], reverse=True)
+            voice_count = len(chord.voices) if len(chord.voices) > 4 else 3 if sync else 4
+            comp_voicing = sorted(chord.voices[:voice_count], reverse=True)
             for attack, onset in enumerate(comp_slots):
                 duration = 2.32 if onset == 0 else .8
                 if attack + 1 < len(comp_slots):

@@ -32,6 +32,7 @@ from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
 from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
+from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
 from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
 from aimusic.render import TrackInstrumentConfig, render_midi
@@ -257,6 +258,14 @@ def handle_generate(args: argparse.Namespace) -> None:
     harmony_name = getattr(args, "harmony", None)
     expressive_drums = getattr(args, "fusion_drums", False)
     fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
+    fusion_vocabulary = getattr(args, "fusion_vocabulary", None)
+    if fusion_vocabulary and (getattr(args, "arrangement", "default") != "fusion-prog"
+                              or harmony_name != "fusion-scales" or args.edo != 12):
+        print("Error: --fusion-vocabulary requires fusion-prog, fusion-scales, and 12-EDO.", file=sys.stderr)
+        sys.exit(2)
+    if fusion_vocabulary == "expressive" and args.rendering_method != MicrotonalRendering.MPE.name:
+        print("Error: expressive fusion vocabulary requires MPE pitch-wheel rendering.", file=sys.stderr)
+        sys.exit(2)
     if fusion_pentatonic and (getattr(args, "arrangement", "default") != "fusion-prog"
                               or harmony_name != "cm7-vamp" or args.edo != 12):
         print("Error: --fusion-pentatonic requires fusion-prog, cm7-vamp, and 12-EDO.", file=sys.stderr)
@@ -425,6 +434,12 @@ def _write_generation(
         if args.lead_density > 0:
             score = apply_fusion_pentatonic(score, bars=args.beats // 4, mode=fusion_pentatonic,
                                           key=RNGKey(args.seed))
+    fusion_vocabulary = getattr(args, "fusion_vocabulary", None)
+    if fusion_vocabulary:
+        manifest.config_dump["melody_mode"] = f"fusion-{fusion_vocabulary}"
+        if args.lead_density > 0:
+            score = apply_fusion_vocabulary(score, bars=args.beats // 4, mode=fusion_vocabulary,
+                                          key=RNGKey(args.seed), bend_range=args.pitch_bend_range)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -696,6 +711,8 @@ def main() -> None:
                             help="Use a lead-only bridge with melodic rules for supported harmony charts.")
     melody_group.add_argument("--fusion-pentatonic", choices=FUSION_PENTATONIC_MODES,
                               help="Choose a pentatonic lead mode for the 12-EDO fusion Cm7 vamp.")
+    melody_group.add_argument("--fusion-vocabulary", choices=FUSION_VOCABULARY_MODES,
+                              help="Choose a 12-EDO lead mode for the fusion-scales chart.")
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
