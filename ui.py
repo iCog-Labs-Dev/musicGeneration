@@ -34,6 +34,7 @@ from aimusic.core.component_types import RenderRequest, RenderResult
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.evaluation.ui import build_evaluation_page
 from aimusic.planning.plans import MethodARunConfig, run_method_a
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render.midi_render import TrackInstrumentConfig
@@ -1106,6 +1107,10 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
         ],
         show_progress="full",
     )
+
+# MUS-28 evaluation dashboard: a separate page, so the generation UI above is untouched.
+with demo.route("Evaluation", "evaluation"):
+    build_evaluation_page(demo)
 
 if __name__ == "__main__":
     demo.queue()
