@@ -312,6 +312,7 @@ def section_style_breakdown(
     style_weights: Optional[Any] = None,
     *,
     is_section_start: Optional[bool] = None,
+    tonal_metric: TonalMetric | None = None,
 ) -> Dict[str, float]:
     """Return an ordered mapping of non-negative component energies for section-style deviation."""
     section, is_start, _ = _extract_section_context(
@@ -338,13 +339,13 @@ def section_style_breakdown(
         else:
             meter_comp = 1.0
 
-    # 2. key_region: min over region roots of d/(1+d), d = tonal_distance(next key root, region root, edo); 0 when no region
+    # 2. key_region: min over region roots of d/(1+d), d = root_distance(next key root, region root, edo); 0 when no region
     key_comp = 0.0
     region = section.key_region
     if region:
         if vocabularies.keys.has_id(next_state.key_id):
             next_root = vocabularies.keys.token_for_id(next_state.key_id).root_pc
-            d_min = min(tonal_distance(next_root, r, edo) for r in region)
+            d_min = min(root_distance(next_root, r, edo, tonal_metric=tonal_metric) for r in region)
             key_comp = float(d_min / (1.0 + d_min))
         else:
             key_comp = 0.5
@@ -407,6 +408,7 @@ def section_style_energy(
     multi_meter: Optional[bool] = None,
     multi_meter_alignment_factor: float = 3.0,
     is_section_start: Optional[bool] = None,
+    tonal_metric: TonalMetric | None = None,
 ) -> float:
     """Compute section-style deviation energy penalty for transitioning into next_state.
 
@@ -425,6 +427,7 @@ def section_style_energy(
         edo=edo,
         style_weights=resolved_weights,
         is_section_start=is_start,
+        tonal_metric=tonal_metric,
     )
 
     alignment_factor = multi_meter_alignment_factor if is_multi else 1.0

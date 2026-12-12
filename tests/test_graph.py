@@ -167,6 +167,8 @@ class TestSparseGraphBuilder(unittest.TestCase):
                 source_state=prev_state,
                 states=(cand_match, cand_nonmatch),
                 rejections=(),
+                proposed_count=2,
+                unique_count=2,
             ), RNGKey(1)
 
         def mock_is_legal(prev, target, *args, **kwargs):
@@ -174,7 +176,7 @@ class TestSparseGraphBuilder(unittest.TestCase):
                 return False, "illegal"
             return True, None
 
-        with patch("aimusic.planning.graph.get_valid_next_states", side_effect=mock_get_valid):
+        with patch("aimusic.planning.candidates.get_valid_next_states", side_effect=mock_get_valid):
             with patch("aimusic.planning.graph.is_legal_transition", side_effect=mock_is_legal):
                 sb_off = SBConfig(horizon_t=2, d_max=2, k_max=2, section_guided_proposals=False)
                 g_off, _ = build_sparse_graph(
@@ -221,6 +223,8 @@ class TestSparseGraphBuilder(unittest.TestCase):
                 source_state=prev_state,
                 states=(cand_straight, cand_swing),
                 rejections=(),
+                proposed_count=2,
+                unique_count=2,
             ), RNGKey(1)
 
         def run_with_gw(gw: float) -> BeatState:
@@ -232,7 +236,7 @@ class TestSparseGraphBuilder(unittest.TestCase):
                 style_weights=SectionStyleWeights(groove_family=gw),
             )
             sb = SBConfig(horizon_t=2, d_max=1, k_max=2, section_guided_proposals=False)
-            with patch("aimusic.planning.graph.get_valid_next_states", side_effect=mock_get_valid):
+            with patch("aimusic.planning.candidates.get_valid_next_states", side_effect=mock_get_valid):
                 g, _ = build_sparse_graph(
                     start_layer, end_layer, 2,
                     sb_config=sb,

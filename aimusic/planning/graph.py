@@ -377,6 +377,7 @@ def _build_prior_context(
     target_tension: Optional[float] = None,
     section_view: Optional[EdgeSectionView] = None,
     section_context: Optional[PriorContext] = None,
+    section_guided_proposals: bool = False,
 ) -> PriorContext:
     future_hints = end_layer.states[: min(3, len(end_layer.states))]
     section_name = None
@@ -399,6 +400,7 @@ def _build_prior_context(
         section=section,
         section_view=section_view,
         metadata=metadata,
+        section_guided_proposals=section_guided_proposals,
     )
 
 
@@ -862,14 +864,13 @@ def build_sparse_graph(
                         target_tension=current_target_tension,
                         section_view=edge_sec_view,
                         section_context=section_context,
+                        section_guided_proposals=resolved_section_guided_proposals,
                     ),
                     edo=resolved_edo,
                     key=current_key,
                     d_max=resolved_sb.d_max,
                     proposal_budget=resolved_proposal_budget,
                     prior_guided_proposals=resolved_prior_guided_proposals,
-                    section_view=edge_sec_view,
-                    section_guided_proposals=resolved_section_guided_proposals,
                 )
                 if candidate_generator is not None:
                     _validate_supplied_candidates(

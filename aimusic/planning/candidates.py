@@ -745,6 +745,9 @@ def get_valid_next_states(
     effective_sec_view = section_view
     if effective_sec_view is None and context is not None:
         effective_sec_view = context.section_view
+    effective_section_guided = section_guided_proposals or (
+        bool(context.section_guided_proposals) if context is not None else False
+    )
 
     sec: Optional[PlanningSection] = None
     is_start = False
@@ -774,7 +777,7 @@ def get_valid_next_states(
         key_state,
         section_view=effective_sec_view,
         section=sec,
-        section_guided_proposals=section_guided_proposals,
+        section_guided_proposals=effective_section_guided,
         t=t,
         tonal_metric=tonal_metric,
     )
@@ -807,11 +810,11 @@ def get_valid_next_states(
 
     # Section-start boundary level guarantee:
     target_bnd = getattr(sec, "boundary_level", 0) if sec is not None else 0
-    if section_guided_proposals and is_start and target_bnd > 0:
+    if effective_section_guided and is_start and target_bnd > 0:
         has_target_bnd = any(c.boundary_lvl == target_bnd for c in accepted)
         if not has_target_bnd:
             fallback_candidate = None
-            sec_arg = sec if section_guided_proposals else None
+            sec_arg = sec if effective_section_guided else None
             for m_id in propose_meter_ids(prev_state, resolved_style, resolved_vocabs, section=sec_arg):
                 b_in_bar = _next_beat_index(prev_state, m_id, resolved_vocabs)
                 avail_bnds = propose_boundary_levels(
@@ -870,14 +873,17 @@ def get_valid_next_states(
                     break
 
             if fallback_candidate is not None:
-                if len(accepted) >= resolved_budget:
-                    accepted[-1] = fallback_candidate
-                else:
-                    accepted.append(fallback_candidate)
+                if len(accepted) + len(rejections) >= resolved_budget:
+                    if accepted:
+                        seen.discard(accepted.pop())
+                    elif rejections:
+                        seen.discard(rejections.pop().candidate_state)
+                accepted.append(fallback_candidate)
                 seen.add(fallback_candidate)
 
-    unique_count = len(seen)
-    if section_guided_proposals and sec is not None:
+    unique_count = len(accepted) + len(rejections)
+    proposed_count = max(proposed_count, unique_count)
+    if effective_section_guided and sec is not None:
         from aimusic.scoring.tension import section_style_energy
 
         legal_states = tuple(

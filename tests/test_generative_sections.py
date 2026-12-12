@@ -10,6 +10,7 @@ from aimusic.core.vocab import DEFAULT_VOCABULARIES
 from aimusic.planning.candidates import get_valid_next_states
 from aimusic.planning.plans import (
     EndpointMode,
+    MethodAPlanResult,
     MethodARunConfig,
     PlanningSection,
     TransitionDiagnostic,
@@ -144,6 +145,8 @@ class TestGenerativeSections(unittest.TestCase):
         )
         res_custom_zero, _ = run_method_a(cfg_custom_zero, key=self.key)
 
+        assert isinstance(res_baseline, MethodAPlanResult)
+        assert isinstance(res_custom_zero, MethodAPlanResult)
         self.assertEqual(res_baseline.graph.diagnostics.layer_sizes, res_custom_zero.graph.diagnostics.layer_sizes)
         self.assertEqual(res_baseline.path, res_custom_zero.path)
 

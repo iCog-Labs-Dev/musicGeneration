@@ -25,13 +25,12 @@ from aimusic.core.config import (
 from aimusic.core.core_types import Score, ScoreValidationError
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderRequest
-from aimusic.app.components import ComponentConfig, create_components, load_component_config
+from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.planning.protocols import CandidateGenerator
-from aimusic.render import TrackInstrumentConfig
 from aimusic.scoring.priors import NullPrior, Prior
 from aimusic.scoring.tension import (
     compare_tension_curves,
@@ -306,7 +305,8 @@ def handle_generate(
         run_config, key=RNGKey(seed=args.seed), prior=prior,
         tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
     )
-    score, _ = components.decoder(
+    score, _ = decode_path(
+        components.decoder,
         plan_result.path,
         decode_config=decode_config,
         vocabularies=plan_result.vocabularies,

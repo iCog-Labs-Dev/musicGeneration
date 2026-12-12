@@ -33,7 +33,7 @@ from aimusic.core.config import (
 )
 from aimusic.core.diagnostics import RunManifest, SBDiagnostics
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
-from aimusic.app.components import ComponentConfig, create_components, load_component_config
+from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
 from aimusic.core.component_types import RenderRequest, RenderResult
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
@@ -283,7 +283,8 @@ def _generate_artifacts(
         run_config, key=RNGKey(seed=params.seed),
         tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
     )
-    score, _ = components.decoder(
+    score, _ = decode_path(
+        components.decoder,
         plan_result.path,
         decode_config=decode_config,
         vocabularies=plan_result.vocabularies,

@@ -380,6 +380,7 @@ class PriorContext:
     metadata: MetadataPairs = ()
     history_tokens: Optional[StructuralTokenSequence] = None
     future_hint_tokens: Optional[StructuralTokenSequence] = None
+    section_guided_proposals: bool = False
 
     def __init__(
         self,
@@ -393,7 +394,11 @@ class PriorContext:
         *,
         section: Optional[object] = None,
         target_tension: Optional[float] = None,
+        section_guided_proposals: bool = False,
     ) -> None:
+        if not isinstance(section_guided_proposals, bool):
+            raise TypeError("section_guided_proposals must be a bool.")
+        object.__setattr__(self, "section_guided_proposals", section_guided_proposals)
         history_coerced = _coerce_state_tuple("history", history)
         future_hints_coerced = _coerce_state_tuple("future_hints", future_hints)
         object.__setattr__(self, "history", history_coerced)
