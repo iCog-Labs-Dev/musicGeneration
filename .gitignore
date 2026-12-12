@@ -150,6 +150,11 @@ cython_debug/
 # VS Code
 .vscode/
 
+# Project logs
+logs/
+powershell.cmd
+
+
 # OpenCode / agent tooling (per-checkout, not shared)
 .codegraph/
 opencode.jsonc
