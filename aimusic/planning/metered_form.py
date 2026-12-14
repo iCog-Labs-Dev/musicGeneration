@@ -90,7 +90,9 @@ def solve_metered_form(
                         GraphDiagnostics(tuple(len(layer) for layer in layers), ()))
     problem = build_sb_problem(graph, EndpointDistribution(layers[0], (1.0,)),
                                EndpointDistribution(layers[-1], (1.0,)), SBConfig(horizon_t=len(layers) - 1))
-    solution = solve_sb(problem).require_converged()
+    solution = solve_sb(problem)
+    if not solution.trace.converged:
+        raise RuntimeError("The bridge for the metered arrangement did not converge.")
     bridge = solution.to_bridge()
     if sample:
         sampled, _ = sample_bridge_path(bridge, key)

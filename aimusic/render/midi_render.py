@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
 import mido
 
 from aimusic.core.config import MicrotonalRendering
+from aimusic.core.component_types import SymbolicNote, TrackInstrumentConfig
 from aimusic.core.core_types import NoteEvent, Score
 from aimusic.theory.edo import EDO
 
@@ -17,34 +18,9 @@ MELODIC_CHANNELS = tuple(channel for channel in range(1, 16) if channel != DEFAU
 
 
 @dataclass(frozen=True)
-class SymbolicNote:
-    """A renderer-agnostic representation of a musical note."""
-
-    pitch_height: int
-    start_time: float
-    end_time: float
-    velocity: int = 64
-    timbre: int | None = None
-    pressure: int | None = None
-    pitch_curve: tuple[tuple[int, float], ...] = ()
-
-
-@dataclass(frozen=True)
 class _TrackNote:
     track_name: str
     note: SymbolicNote
-
-
-@dataclass(frozen=True)
-class TrackInstrumentConfig:
-    """Instrument and mix settings for a track. Automation times are in beats."""
-
-    program: int | None = None
-    is_drum: bool = False
-    volume: int | None = None
-    pan: int | None = None
-    program_changes: tuple[tuple[int, int], ...] = ()
-    expression: tuple[tuple[int, int], ...] = ()
 
 
 def _track_spec(

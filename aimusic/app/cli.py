@@ -4,7 +4,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 from aimusic.core.diagnostics import (
     RunManifest,
@@ -27,7 +27,6 @@ from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import (
     DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
 )
-from aimusic.decode import decode_path_to_score
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
@@ -38,10 +37,14 @@ from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fu
 from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
 from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
-from aimusic.render import TrackInstrumentConfig, render_midi
+from aimusic.core.component_types import TrackInstrumentConfig
 from aimusic.scoring.priors import NullPrior, Prior
 from aimusic.scoring.projected_prior import ProjectedCountPrior
-from aimusic.render.package import write_render_package
+from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
+from aimusic.core.component_types import RenderRequest
+from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
+from aimusic.render.midi_adapter import MidiRenderSettings
+from aimusic.planning.protocols import CandidateGenerator
 from aimusic.scoring.tension import (
     compare_tension_curves,
     realized_tension_curve,
@@ -86,6 +89,9 @@ def _build_structural_diagnostics(
     vocabularies: Any,
     edo: int,
     sections: tuple[PlanningSection, ...] = (),
+    transition_diagnostics: tuple[Any, ...] = (),
+    *,
+    tonal_metric: TonalMetric | None = None,
 ) -> StructuralDiagnostics:
     decoded_states = path[:-1] if len(path) > 1 else path
     key_labels = [vocabularies.keys.token_for_id(state.key_id).label for state in decoded_states]
@@ -94,7 +100,9 @@ def _build_structural_diagnostics(
     groove_labels = [vocabularies.grooves.token_for_id(state.groove_id).label for state in decoded_states]
     boundaries = [float(index) for index, state in enumerate(decoded_states) if state.boundary_lvl > 0]
 
-    tension_curve = realized_tension_curve(decoded_states, vocabularies, edo)
+    tension_curve = realized_tension_curve(
+        decoded_states, vocabularies, edo, tonal_metric=tonal_metric,
+    )
     tension_target_curve = target_tension_curve(sections) if sections else []
     deviation = (
         compare_tension_curves(tension_target_curve, tension_curve, sections)
@@ -111,6 +119,7 @@ def _build_structural_diagnostics(
         tension_curve=tension_curve,
         target_tension_curve=tension_target_curve,
         tension_deviation=dataclasses.asdict(deviation) if deviation is not None else {},
+        transition_diagnostics=_json_ready(transition_diagnostics),
     )
 
 
@@ -138,8 +147,26 @@ def _parse_track_program(value: str) -> tuple[str, int]:
     return track_name.strip(), program
 
 
-def _build_track_instruments(args: argparse.Namespace) -> dict[str, TrackInstrumentConfig]:
-    instruments: dict[str, TrackInstrumentConfig] = {}
+def _load_render_module():
+    try:
+        from aimusic.render import TrackInstrumentConfig, render_midi
+        from aimusic.render.package import write_render_package
+        return TrackInstrumentConfig, render_midi, write_render_package
+    except ImportError:
+        print(
+            "Error: MIDI rendering requires the 'mido' package.\n"
+            "Please install it by running:\n"
+            "    pip install mido\n"
+            "or:\n"
+            "    pip install -e \".[dev]\"",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def _build_track_instruments(args: argparse.Namespace) -> dict[str, Any]:
+    TrackInstrumentConfig, _, _ = _load_render_module()
+    instruments: dict[str, Any] = {}
     for track_name, program in args.track_program:
         instruments[track_name.strip().lower()] = TrackInstrumentConfig(program=program)
     for track_name in args.drum_track:
@@ -256,7 +283,72 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
     _write_generation(args, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
 
 
-def handle_generate(args: argparse.Namespace) -> None:
+def handle_generate(
+    args: argparse.Namespace,
+    *,
+    tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+    decoder: ScoreDecoder | None = None,
+    renderer: ScoreRenderer | None = None,
+    component_config: ComponentConfig | None = None,
+) -> None:
+    """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
+
+    sections: Optional[tuple[PlanningSection, ...]] = None
+    if getattr(args, "sections_file", None):
+        sections_path = Path(args.sections_file)
+        if not sections_path.exists():
+            print(f"Error: Could not find sections file at {sections_path}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            with sections_path.open("r", encoding="utf-8") as f:
+                raw_sections = json.load(f)
+        except Exception as exc:
+            print(f"Error reading sections file {sections_path}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        if not isinstance(raw_sections, list):
+            print(f"Error: {sections_path} must contain a JSON list of section objects.", file=sys.stderr)
+            sys.exit(1)
+
+        from aimusic.planning.sections import SectionPlanError, SectionTimeline
+
+        parsed_sections = []
+        for idx, item in enumerate(raw_sections):
+            if not isinstance(item, dict):
+                print(f"Error: Section item at index {idx} must be a dictionary.", file=sys.stderr)
+                sys.exit(1)
+            try:
+                sec = PlanningSection(
+                    name=str(item["name"]),
+                    start_time=int(item["start_time"]),
+                    end_time=int(item["end_time"]),
+                    boundary_level=int(item.get("boundary_level", 2)),
+                    target_tension_arc=tuple(float(v) for v in item["target_tension_arc"]),
+                    allowed_meters=tuple(str(m) for m in item["allowed_meters"]) if "allowed_meters" in item and item["allowed_meters"] is not None else None,
+                    groove_family=str(item["groove_family"]) if "groove_family" in item and item["groove_family"] is not None else None,
+                    target_key_id=int(item["target_key_id"]) if "target_key_id" in item and item["target_key_id"] is not None else None,
+                    key_region=tuple(int(k) for k in item["key_region"]) if "key_region" in item and item["key_region"] is not None else None,
+                    target_density=float(item["target_density"]) if "target_density" in item and item["target_density"] is not None else None,
+                    preferred_roles=tuple(str(r) for r in item["preferred_roles"]) if "preferred_roles" in item and item["preferred_roles"] is not None else None,
+                )
+                parsed_sections.append(sec)
+            except SectionPlanError as exc:
+                print(f"SectionPlanError: {exc}", file=sys.stderr)
+                sys.exit(1)
+            except Exception as exc:
+                print(f"SectionPlanError: Failed to construct PlanningSection at index {idx}: {exc}", file=sys.stderr)
+                sys.exit(1)
+
+        sections = tuple(parsed_sections)
+        if args.beats is None and sections:
+            args.beats = sections[-1].end_time
+
+        try:
+            SectionTimeline(sections=sections, total_beats=args.beats, edo=args.edo)
+        except SectionPlanError as exc:
+            print(f"SectionPlanError: {exc}", file=sys.stderr)
+            sys.exit(1)
+
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
     expressive_drums = getattr(args, "fusion_drums", False)
@@ -328,26 +420,39 @@ def handle_generate(args: argparse.Namespace) -> None:
         comping_density=args.comping_density,
         lead_density=args.lead_density,
     )
+    plan_config = PlanConfig(
+        sectioning_strategy=(
+            SectioningStrategy.SECTION_WISE if getattr(args, "sections", None)
+            else SectioningStrategy.SINGLE_PASS
+        ),
+        section_names=tuple(getattr(args, "sections", None) or ()),
+        section_guided_proposals=bool(getattr(args, "section_guided_proposals", False)),
+    )
+    sb_config = SBConfig(
+        horizon_t=args.beats,
+        k_max=24 if fusion_prog else SBConfig().k_max,
+        proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
+        max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None),
+        section_guided_proposals=bool(getattr(args, "section_guided_proposals", False)),
+    )
+    prior_weights = PriorWeights(
+        lambda_data=getattr(args, "lambda_data", PriorWeights().lambda_data),
+        lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
+        lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
+        lambda_section_style=getattr(args, "lambda_section_style", 0.0),
+        sigma_tension=getattr(args, "sigma_tension", 0.1),
+    )
     run_config = MethodARunConfig(
         total_beats=args.beats,
         seed=args.seed,
         use_sampling=args.sample_path,
         style_config=style_config,
         decode_config=decode_config,
-        prior_weights=PriorWeights(
-            lambda_data=getattr(args, "lambda_data", PriorWeights().lambda_data),
-            lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
-        ),
+        prior_weights=prior_weights,
+        plan_config=plan_config,
+        sb_config=sb_config,
         edo=args.edo,
-        plan_config=PlanConfig(
-            sectioning_strategy=(SectioningStrategy.SECTION_WISE if getattr(args, "sections", None)
-                                 else SectioningStrategy.SINGLE_PASS),
-            section_names=tuple(getattr(args, "sections", None) or ()),
-        ),
-        sb_config=SBConfig(horizon_t=args.beats,
-                           k_max=24 if fusion_prog else SBConfig().k_max,
-                           proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
-                           max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None)),
+        sections=sections,
     )
     prior: Prior | None = (
         NullPrior() if getattr(args, "null_prior", False) else None
@@ -389,9 +494,17 @@ def handle_generate(args: argparse.Namespace) -> None:
                 print("Error: prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.",
                       file=sys.stderr)
                 sys.exit(2)
+    if component_config is not None and getattr(args, "components", None) is not None:
+        raise ValueError("supply one component configuration, not both an object and a file.")
+    components = create_components(
+        component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
+        midi_settings=MidiRenderSettings(_build_edo(args).config, _build_track_instruments(args)),
+        tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
+    )
     harmony = harmony_pulses(harmony_name, (4 for _ in range(args.beats // 4)))
     plan_result, next_key = run_method_a(
         run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
+        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
         harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony),
     )
     structural_stats = _build_structural_diagnostics(
@@ -399,6 +512,8 @@ def handle_generate(args: argparse.Namespace) -> None:
         plan_result.vocabularies,
         edo=args.edo,
         sections=plan_result.endpoints.sections,
+        transition_diagnostics=plan_result.diagnostics.transition_diagnostics,
+        tonal_metric=components.tonal_metric,
     )
     track_instruments = _build_track_instruments(args)
     if fusion_prog:
@@ -411,9 +526,10 @@ def handle_generate(args: argparse.Namespace) -> None:
         structural_stats.groove_timeline = _segment_timeline(arrangement.grooves)
         track_instruments = _override_mix(fusion_track_mix(args.beats // 4), track_instruments)
     else:
-        score, _ = decode_path_to_score(
-            plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
+        score, _ = decode_path(
+            components.decoder, plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
             edo=args.edo, tempo_bpm=args.tempo_bpm, key=next_key,
+            sections=plan_result.endpoints.sections,
         )
     manifest = RunManifest(
         seed=args.seed,
@@ -430,13 +546,15 @@ def handle_generate(args: argparse.Namespace) -> None:
                 **({"drum_mode": "fusion-contour"} if expressive_drums else {}),
                 **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior else {}),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
+                "components": components.provenance,
             }
         ),
         structural_stats=structural_stats,
         sb_stats=SBDiagnostics.from_plan(plan_result),
     )
     _write_generation(args, score, manifest, track_instruments, path=plan_result.path,
-                      vocabularies=plan_result.vocabularies, lead_form=lead_form)
+                      vocabularies=plan_result.vocabularies, lead_form=lead_form,
+                      renderer=renderer if fusion_prog else components.renderer)
 
 
 def _write_generation(
@@ -444,6 +562,7 @@ def _write_generation(
     track_instruments: dict[str, TrackInstrumentConfig], *,
     path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
     lead_form: tuple[FusionLeadSection, ...] = (),
+    renderer: ScoreRenderer | None = None,
 ) -> None:
     if getattr(args, "melodic_rules", False) and args.lead_density > 0:
         assert vocabularies is not None
@@ -476,12 +595,13 @@ def _write_generation(
     with score_path.open("w", encoding="utf-8") as f:
         json.dump(score.to_dict(), f, indent=2)
 
-    render_midi(
-        score,
-        _build_edo(args),
-        str(midi_path),
-        track_instruments=track_instruments,
-    )
+    _, render_midi, write_render_package = _load_render_module()
+    if renderer is None:
+        render_midi(score, _build_edo(args), str(midi_path), track_instruments=track_instruments)
+    else:
+        render_result = renderer(score, RenderRequest(str(midi_path), "midi"))
+        midi_path = Path(render_result.output_path)
+
 
     with manifest_path.open("w", encoding="utf-8") as f:
         json.dump(manifest.to_dict(), f, indent=2)
@@ -509,6 +629,7 @@ def _write_generation(
     print(f"Generated multitrack MIDI: {midi_path}")
     print(f"Generated manifest: {manifest_path}")
     print(f"Generated RenderPackage: {package.root}")
+
 
 def _load_json_file(path: Path, *, kind: str) -> Any:
     """Load a JSON file, converting missing/malformed files into actionable exits."""
@@ -642,8 +763,14 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print("=========================================================\n")
 
 
-def handle_export(args: argparse.Namespace) -> None:
+def handle_export(
+    args: argparse.Namespace,
+    *,
+    renderer: ScoreRenderer | None = None,
+    component_config: ComponentConfig | None = None,
+) -> None:
     """Handle the export command by rendering a serialized Score to MIDI."""
+    _, render_midi, _ = _load_render_module()
     score_path = Path(args.file)
     data = _load_json_file(score_path, kind="score file")
 
@@ -656,13 +783,14 @@ def handle_export(args: argparse.Namespace) -> None:
     edo = _build_edo(args)
     output_path = Path(args.out) if args.out else score_path.with_suffix(".mid")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    render_midi(
-        score,
-        edo,
-        str(output_path),
-        track_instruments=_build_track_instruments(args),
+    if component_config is not None and getattr(args, "components", None) is not None:
+        raise ValueError("supply one component configuration, not both an object and a file.")
+    components = create_components(
+        component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
+        midi_settings=MidiRenderSettings(edo.config, _build_track_instruments(args)), renderer=renderer,
     )
-    print(f"Exported multitrack MIDI to: {output_path}")
+    render_result = components.renderer(score, RenderRequest(str(output_path), "midi"))
+    print(f"Exported multitrack MIDI to: {render_result.output_path}")
 
 
 def handle_render_audio(args: argparse.Namespace) -> None:
@@ -770,6 +898,21 @@ def main() -> None:
         default=[],
         help="Treat the named symbolic track as percussion; repeatable.",
     )
+    gen_parser.add_argument("--lambda-target-tension", type=float, default=0.0, help="Weight for section target tension tracking.")
+    gen_parser.add_argument("--lambda-section-style", type=float, default=0.0, help="Weight for section style preference matching.")
+    gen_parser.add_argument("--sigma-tension", type=float, default=0.1, help="Standard deviation parameter for tension tracking penalty.")
+    gen_parser.add_argument(
+        "--section-guided-proposals",
+        action="store_true",
+        default=False,
+        help="Enable proposal candidate steering toward section-preferred structural tokens.",
+    )
+    gen_parser.add_argument(
+        "--sections-file",
+        type=str,
+        default=None,
+        help="Path to JSON file containing a list of PlanningSection definitions.",
+    )
     gen_parser.add_argument("--out", type=str, default="./outputs")
     gen_parser.add_argument(
         "--prior-bundle",
@@ -777,6 +920,7 @@ def main() -> None:
         default=None,
         help="Path to a trained prior artifact bundle (requires optional [ml] extra).",
     )
+    gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
     ins_parser = subparsers.add_parser("inspect", help="Inspect diagnostics")
@@ -819,6 +963,7 @@ def main() -> None:
         default=[],
         help="Treat the named symbolic track as percussion; repeatable.",
     )
+    exp_parser.add_argument("--components", type=str, default=None, help="JSON component configuration.")
     exp_parser.set_defaults(func=handle_export)
 
     render_parser = subparsers.add_parser(
