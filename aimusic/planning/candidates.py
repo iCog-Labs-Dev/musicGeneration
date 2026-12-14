@@ -254,6 +254,12 @@ def apply_position_constraints(
     if next_candidate.beat_in_bar != expected_beat:
         return False, "non_contiguous_beat_progression"
 
+    if form_join and (
+        next_candidate.beat_in_bar != 0
+        or next_candidate.boundary_lvl != resolved_vocabs.boundaries.token_for_label("section").id
+    ):
+        return False, "form_join_requires_section_boundary"
+
     strong = _is_strong_beat(
         next_candidate.meter_id,
         next_candidate.beat_in_bar,
@@ -385,7 +391,12 @@ def propose_boundary_levels(
     section: Optional[PlanningSection] = None,
     section_guided_proposals: bool = False,
     t: Optional[int] = None,
+    *,
+    form_join: bool = False,
 ) -> Tuple[int, ...]:
+    if form_join:
+        return (vocabularies.boundaries.token_for_label("section").id,) if next_beat_in_bar == 0 else ()
+
     proposals = [vocabularies.boundaries.token_for_label("none").id]
     if _is_strong_beat(next_meter_id, next_beat_in_bar, vocabularies):
         proposals.append(vocabularies.boundaries.token_for_label("local").id)
@@ -664,6 +675,7 @@ def _candidate_generator(
                 section=sec,
                 section_guided_proposals=section_guided_proposals,
                 t=t,
+                form_join=form_join,
             ),
             sec_boundary_ids,
         ):
@@ -834,7 +846,9 @@ def get_valid_next_states(
 
     # Section-start boundary level guarantee:
     target_bnd = getattr(sec, "boundary_level", 0) if sec is not None else 0
-    if effective_section_guided and is_start and target_bnd > 0:
+    # Prescribed form joins use the structural boundary, even when the
+    # section's soft preference asks for a weaker boundary level.
+    if not form_join and effective_section_guided and is_start and target_bnd > 0:
         has_target_bnd = any(c.boundary_lvl == target_bnd for c in accepted)
         if not has_target_bnd:
             fallback_candidate = None
