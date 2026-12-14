@@ -8,6 +8,7 @@ whole matrix down.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 
 from aimusic.evaluation.runner import evaluate_run
@@ -28,4 +29,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)  # generation logs are per-edge noise at benchmark scale
     raise SystemExit(main(sys.argv[1:]))

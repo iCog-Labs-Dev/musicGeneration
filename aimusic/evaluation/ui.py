@@ -40,6 +40,7 @@ from aimusic.evaluation.schema import (
     STATUS_OK,
     STATUS_TIMEOUT,
     RunSpec,
+    canonical_hash,
 )
 from aimusic.evaluation.stats import aggregate
 
@@ -192,8 +193,10 @@ def load_benchmark_output(out_dir: Path | str) -> EvaluationDataset:
     warnings: List[str] = []
     expected = [e["run_id"] for e in manifest.get("expected_runs", []) if "run_id" in e]
     results = _read_run_files(out, expected, warnings)
-    if not results and (out / "results.jsonl").exists():
-        results = _read_results_jsonl(out / "results.jsonl", warnings)
+    live = bool(results)
+    export_path = out / "results.jsonl"
+    if not live and export_path.exists():
+        results = _read_results_jsonl(export_path, warnings)
         if results:
             warnings.append("runs/ is empty; run-level data was read from results.jsonl.")
     results.sort(key=lambda r: r["run_id"])
@@ -205,6 +208,13 @@ def load_benchmark_output(out_dir: Path | str) -> EvaluationDataset:
         or agg.get("config_hash") != manifest.get("config_hash")
         or agg.get("completed_runs") != len({r["run_id"] for r in results})
     )
+    if agg is not None and not stale:
+        if "results_hash" in agg:
+            stale = agg["results_hash"] != canonical_hash(results)
+        elif live:
+            # Older aggregates lack a fingerprint; compare against their exported snapshot.
+            snapshot = sorted(_read_results_jsonl(export_path, []), key=lambda r: r["run_id"])
+            stale = canonical_hash(snapshot) != canonical_hash(results)
     if stale:
         if agg is not None:
             warnings.append("aggregate.json is out of date for the runs on disk; recomputed live (same code as the CLI).")
@@ -443,22 +453,42 @@ class GroupedChartData:
         return not any(p is not None for pts in self.series.values() for p in pts)
 
 
-def _cell_axes(cells: Mapping[str, Any]) -> Tuple[bool, bool]:
+def _cell_axes(cells: Sequence[Mapping[str, Any]]) -> Tuple[bool, bool]:
     """Whether path_mode / graph-grid vary across cells (then labels must include them)."""
-    modes = {c["path_mode"] for c in cells.values()}
-    grids = {(c["k_max"], c["d_max"], c["proposal_budget"]) for c in cells.values()}
+    modes = {c["path_mode"] for c in cells}
+    grids = {(c["k_max"], c["d_max"], c["proposal_budget"]) for c in cells}
     return len(modes) > 1, len(grids) > 1
 
 
-def _cell_label(cell: Mapping[str, Any], with_mode: bool, with_grid: bool, with_edo: bool = True) -> str:
-    parts = [f"{cell['horizon']}b"]
-    if with_edo:
-        parts.append(f"{cell['edo']}-EDO")
+def _cell_variant(cell: Mapping[str, Any], with_mode: bool, with_grid: bool) -> List[str]:
+    parts = []
     if with_mode:
         parts.append(str(cell["path_mode"]))
     if with_grid:
         parts.append(f"K{cell['k_max']}/D{cell['d_max']}/B{cell['proposal_budget']}")
-    return " / ".join(parts)
+    return parts
+
+
+def _cell_label(cell: Mapping[str, Any], with_mode: bool, with_grid: bool) -> str:
+    return " / ".join([f"{cell['horizon']}b", f"{cell['edo']}-EDO", *_cell_variant(cell, with_mode, with_grid)])
+
+
+def _cell_series_labels(dataset: EvaluationDataset) -> Tuple[bool, bool, bool, bool]:
+    records = list(dataset.cells.values()) + [res["spec"] for res in dataset.results]
+    with_mode, with_grid = _cell_axes(records)
+    with_endpoint = len({r.get("endpoint_mode", "singleton") for r in records}) > 1
+    return len(_sectioning_modes(dataset)) > 1, with_mode, with_grid, with_endpoint
+
+
+def _cell_series(
+    cell: Mapping[str, Any], labels: Tuple[bool, bool, bool, bool]
+) -> str:
+    multi, with_mode, with_grid, with_endpoint = labels
+    name = _series_name(cell["condition"], cell.get("sectioning", "single_pass"), multi)
+    parts = _cell_variant(cell, with_mode, with_grid)
+    if with_endpoint:
+        parts.append(cell.get("endpoint_mode", "singleton"))
+    return f"{name} ({' / '.join(parts)})" if parts else name
 
 
 def _cell_sort(cell: Mapping[str, Any]) -> Tuple[Any, ...]:
@@ -468,15 +498,14 @@ def _cell_sort(cell: Mapping[str, Any]) -> Tuple[Any, ...]:
 def grouped_metric_data(dataset: EvaluationDataset, metric: str) -> GroupedChartData:
     """Per-(horizon, EDO) groups, one series per condition.  EDOs are separate groups, never pooled."""
     cells = dataset.cells
-    with_mode, with_grid = _cell_axes(cells)
     ordered = sorted(cells.values(), key=_cell_sort)
+    multi, with_mode, with_grid, with_endpoint = _cell_series_labels(dataset)
     categories: List[str] = []
     for cell in ordered:
         label = _cell_label(cell, with_mode, with_grid)
         if label not in categories:
             categories.append(label)
-    multi = len(_sectioning_modes(dataset)) > 1
-    names = [_series_name(c["condition"], c.get("sectioning", "single_pass"), multi) for c in ordered]
+    names = [_cell_series(c, (multi, False, False, with_endpoint)) for c in ordered]
     conditions = _sorted_conditions(names)
     series: Dict[str, List[Optional[Point]]] = {c: [None] * len(categories) for c in conditions}
     for cell, name in zip(ordered, names):
@@ -495,14 +524,8 @@ def runtime_chart_data(dataset: EvaluationDataset, metric: str = "runtime.wall_s
 # ---- ablation deltas --------------------------------------------------------------------
 def comparison_keys(dataset: EvaluationDataset) -> List[Tuple[int, int, str]]:
     """Distinct (horizon, edo, label) cells that have at least one ablation paired with ``full``."""
-    cells = dataset.cells
-    with_mode, with_grid = _cell_axes(cells)
-    seen: Dict[Tuple[int, int], str] = {}
-    for key in dataset.paired:
-        cell = cells.get(key)
-        if cell:
-            seen[(cell["horizon"], cell["edo"])] = _cell_label(cell, with_mode, with_grid)
-    return [(h, e, label) for (h, e), label in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+    seen = {(c["edo"], c["horizon"]) for key, c in dataset.cells.items() if key in dataset.paired}
+    return [(h, e, f"{h}b / {e}-EDO") for e, h in sorted(seen)]
 
 
 @dataclass
@@ -549,6 +572,7 @@ def ablation_delta_data(
     if horizon is None or edo is None or (horizon, edo) not in {(h, e) for h, e, _ in options}:
         horizon, edo = options[0][0], options[0][1]
     out: Dict[str, List[DeltaBar]] = {m: [] for m in metrics}
+    labels = _cell_series_labels(dataset)
     for key, entry in dataset.paired.items():
         cell = dataset.cells.get(key)
         if not cell or cell["horizon"] != horizon or cell["edo"] != edo:
@@ -561,7 +585,7 @@ def ablation_delta_data(
             has_ci = _finite(low) and _finite(high)
             out[m].append(
                 DeltaBar(
-                    cell["condition"], float(d["mean"]), low if has_ci else None, high if has_ci else None,
+                    _cell_series(cell, labels), float(d["mean"]), low if has_ci else None, high if has_ci else None,
                     int(d["n"]), d.get("ci_excludes_zero"), _tone(m, float(d["mean"]), d.get("ci_excludes_zero")),
                 )
             )
@@ -595,12 +619,8 @@ class TensionChartData:
 
 
 def tension_cells(dataset: EvaluationDataset) -> List[Tuple[int, int, str]]:
-    cells = dataset.cells
-    with_mode, with_grid = _cell_axes(cells)
-    seen: Dict[Tuple[int, int], str] = {}
-    for cell in cells.values():
-        seen[(cell["horizon"], cell["edo"])] = _cell_label(cell, with_mode, with_grid)
-    return [(h, e, label) for (h, e), label in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+    seen = {(c["edo"], c["horizon"]) for c in dataset.cells.values()}
+    return [(h, e, f"{h}b / {e}-EDO") for e, h in sorted(seen)]
 
 
 def _curve(result: Mapping[str, Any], name: str) -> Optional[List[float]]:
@@ -627,6 +647,7 @@ def tension_chart_data(
         horizon, edo = options[0][0], options[0][1]
     target: Optional[List[float]] = None
     multi = len(_sectioning_modes(dataset)) > 1
+    labels = _cell_series_labels(dataset)
     by_condition: Dict[str, List[List[float]]] = {}
     for res in dataset.results:
         spec = res["spec"]
@@ -636,7 +657,7 @@ def tension_chart_data(
         if realized is None:
             continue
         by_condition.setdefault(
-            _series_name(spec["condition"], spec.get("sectioning", "single_pass"), multi), []
+            _cell_series(spec, labels), []
         ).append(realized)
         if target is None and (not multi or spec.get("sectioning", "single_pass") == "single_pass"):
             target = _curve(res, "target_curve")
@@ -682,12 +703,12 @@ def scaling_chart_data(
     """Metric vs horizon, one line per condition, separate panel per EDO."""
     out: Dict[str, Dict[int, Dict[str, List[Tuple[int, Point]]]]] = {m: {} for m in metrics}
     edos: set[int] = set()
-    multi = len(_sectioning_modes(dataset)) > 1
+    labels = _cell_series_labels(dataset)
     for cell in dataset.cells.values():
         if conditions and cell["condition"] not in conditions:
             continue
         edos.add(cell["edo"])
-        name = _series_name(cell["condition"], cell.get("sectioning", "single_pass"), multi)
+        name = _cell_series(cell, labels)
         for m in metrics:
             pt = _point(cell["metrics"].get(m))
             if pt is not None:
@@ -726,9 +747,9 @@ def edo_comparison_data(
     if horizon not in horizons:
         horizon = horizons[-1] if horizons else None
     edos = sorted({c["edo"] for c in dataset.cells.values()})
-    multi = len(_sectioning_modes(dataset)) > 1
+    labels = _cell_series_labels(dataset)
     conditions = _sorted_conditions(
-        [_series_name(c["condition"], c.get("sectioning", "single_pass"), multi) for c in dataset.cells.values()]
+        [_cell_series(c, labels) for c in dataset.cells.values() if c["horizon"] == horizon]
     )
     out: Dict[str, Dict[int, Dict[str, Optional[Point]]]] = {
         m: {e: {c: None for c in conditions} for e in edos} for m in metrics
@@ -736,7 +757,7 @@ def edo_comparison_data(
     for cell in dataset.cells.values():
         if cell["horizon"] != horizon:
             continue
-        name = _series_name(cell["condition"], cell.get("sectioning", "single_pass"), multi)
+        name = _cell_series(cell, labels)
         for m in metrics:
             out[m][cell["edo"]][name] = _point(cell["metrics"].get(m))
     return EdoChartData(horizon, out, conditions, edos, horizons)
@@ -925,7 +946,7 @@ def make_tension_chart(dataset: EvaluationDataset, horizon: Optional[int] = None
             )
         for c in data.curves:
             x = list(range(len(c.mean)))
-            color = CONDITION_COLORS.get(c.condition, INK)
+            color = CONDITION_COLORS.get(c.condition.split(" (", 1)[0], INK)
             fig.add_scatter(x=x + x[::-1], y=c.high + c.low[::-1], fill="toself", mode="none", showlegend=False,
                             fillcolor=_rgba(color, 0.15), hoverinfo="skip")
             fig.add_scatter(x=x, y=c.mean, name=f"{c.condition} (n={c.n})", mode="lines", line={"color": color, "width": 2},
@@ -980,7 +1001,8 @@ def make_scaling_chart(dataset: EvaluationDataset, conditions: Optional[Sequence
                 fig.add_trace(
                     go.Scatter(
                         x=xs, y=ys, mode="lines+markers", name=cond, legendgroup=cond, showlegend=cond not in shown,
-                        line={"color": CONDITION_COLORS.get(cond, INK), "width": 2}, marker={"size": 8},
+                        line={"color": CONDITION_COLORS.get(cond.split(" (", 1)[0], INK), "width": 2},
+                        marker={"size": 8},
                         error_y={"type": "data", "symmetric": False, "array": plus, "arrayminus": minus, "thickness": 1.2, "width": 3},
                         customdata=_hover(pts, ""), hovertemplate=f"<b>{cond}</b><br>%{{x}} beats<br>%{{customdata}}<extra></extra>",
                     ),
@@ -2211,14 +2233,16 @@ def _dir_signature(out: Path) -> Tuple[Any, ...]:
             return 0
 
     runs = out / "runs"
-    n, newest = 0, 0
+    versions = []
     if runs.is_dir():
         with os.scandir(runs) as it:
             for entry in it:
                 if entry.name.endswith(".json") and not entry.name.startswith("."):
-                    n += 1
-                    newest = max(newest, entry.stat().st_mtime_ns)
-    return (mt(out / "manifest.json"), mt(out / "aggregate.json"), mt(out / "report.md"), n, newest)
+                    versions.append((entry.name, mt(Path(entry.path))))
+    return (
+        mt(out / "manifest.json"), mt(out / "aggregate.json"), mt(out / "report.md"),
+        mt(out / "results.jsonl"), tuple(sorted(versions)),
+    )
 
 
 def load_dataset_cached(out_dir: Path | str) -> EvaluationDataset:

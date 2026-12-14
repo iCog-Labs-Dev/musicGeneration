@@ -13,7 +13,6 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 import hashlib
-import logging
 import math
 import platform
 import resource
@@ -427,7 +426,6 @@ class _BaselinePlan:
 
 def evaluate_run(spec: RunSpec, *, trace_python_memory: bool = False) -> Dict[str, Any]:
     """Evaluate one run.  Never raises for run-level problems; returns a result dict."""
-    logging.disable(logging.CRITICAL)  # generation logs are per-edge noise at benchmark scale
     result = new_result(spec)
     result["reproducibility"] = reproducibility_info()
     stage = "setup"

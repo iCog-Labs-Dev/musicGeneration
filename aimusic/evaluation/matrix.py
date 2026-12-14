@@ -33,6 +33,7 @@ from aimusic.evaluation.schema import (
     STATUS_CRASHED,
     STATUS_TIMEOUT,
     RunSpec,
+    canonical_hash,
     new_result,
 )
 from aimusic.evaluation.stats import aggregate
@@ -216,18 +217,40 @@ def load_results(out_dir: Path) -> List[Dict[str, Any]]:
 
 
 def write_outputs(out_dir: Path) -> Dict[str, Any]:
-    """Write results.jsonl, aggregate.json and report.md from the runs on disk."""
+    """Regenerate the report from live runs or a preserved results.jsonl export."""
     from aimusic.evaluation.report import render_report
 
     manifest = _load_json(out_dir / "manifest.json")
     if manifest is None:
         raise FileNotFoundError(f"No manifest.json in {out_dir}.")
-    results = load_results(out_dir)
-    with open(out_dir / "results.jsonl", "w", encoding="utf-8") as handle:
-        for res in sorted(results, key=lambda r: r["run_id"]):
-            handle.write(json.dumps(res, sort_keys=True) + "\n")
-    agg = aggregate(results) if results else {"cells": {}, "paired_vs_control": {}}
     expected = [e["run_id"] for e in manifest["expected_runs"]]
+    expected_ids = set(expected)
+    live = load_results(out_dir)
+    live_ids = {r["run_id"] for r in live}
+    export_path = out_dir / "results.jsonl"
+    exported: Dict[str, Dict[str, Any]] = {}
+    try:
+        with export_path.open(encoding="utf-8") as handle:
+            for number, line in enumerate(handle, 1):
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                    run_id = record.get("run_id") if isinstance(record, dict) else None
+                    if (
+                        not isinstance(run_id, str) or run_id not in expected_ids or run_id in exported
+                        or not isinstance(record.get("spec"), dict) or not isinstance(record.get("status"), str)
+                    ):
+                        raise ValueError("invalid or duplicate run record")
+                except ValueError as exc:
+                    raise ValueError(f"Cannot regenerate report: invalid {export_path} line {number}.") from exc
+                exported[run_id] = record
+    except FileNotFoundError:
+        pass
+    if live and not exported.keys() <= live_ids:
+        raise ValueError(f"Cannot regenerate report: {export_path} contains runs missing from runs/.")
+    results = sorted(live or exported.values(), key=lambda r: r["run_id"])
+    agg = aggregate(results) if results else {"cells": {}, "paired_vs_control": {}}
     done = {r["run_id"] for r in results}
     agg.update(
         {
@@ -237,9 +260,20 @@ def write_outputs(out_dir: Path) -> Dict[str, Any]:
             "config_hash": manifest["config_hash"],
             "expected_runs": len(expected),
             "completed_runs": len(done),
+            "results_hash": canonical_hash(results),
             "missing_run_ids": [r for r in expected if r not in done],
         }
     )
+    report = render_report(manifest, results, agg)
+    if live or not export_path.exists():
+        fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=export_path.name, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                for res in results:
+                    handle.write(json.dumps(res, sort_keys=True) + "\n")
+            os.replace(tmp, export_path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
     _atomic_write_json(out_dir / "aggregate.json", agg)
-    (out_dir / "report.md").write_text(render_report(manifest, results, agg), encoding="utf-8")
+    (out_dir / "report.md").write_text(report, encoding="utf-8")
     return agg

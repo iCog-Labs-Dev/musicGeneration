@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -114,6 +115,63 @@ def _full_matrix(curves: bool = False, edos=(12, 19), horizons=(8, 16), seeds=(0
 
 
 class LoadingTests(unittest.TestCase):
+    def test_regenerate_export_only_report_preserves_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            result = _ok_result(_spec("full", 8, 12, 0))
+            _write_output_dir(out, [result], aggregate_files=False, runs_files=False, results_jsonl=True)
+            export = out / "results.jsonl"
+            original = export.read_bytes()
+            self.assertEqual(write_outputs(out)["completed_runs"], 1)
+            self.assertEqual(export.read_bytes(), original)
+            self.assertEqual(ui.load_benchmark_output(out).aggregate_source, "aggregate.json")
+
+    def test_malformed_export_does_not_replace_report_or_results(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            result = _ok_result(_spec("full", 8, 12, 0))
+            _write_output_dir(out, [result])
+            report = out / "report.md"
+            original_report = report.read_bytes()
+            export = out / "results.jsonl"
+            original_export = export.read_bytes() + b"{bad json\n"
+            export.write_bytes(original_export)
+            with self.assertRaisesRegex(ValueError, "line 2"):
+                write_outputs(out)
+            self.assertEqual(export.read_bytes(), original_export)
+            self.assertEqual(report.read_bytes(), original_report)
+
+    def test_missing_live_run_does_not_shrink_existing_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            results = [_ok_result(_spec("full", 8, 12, seed)) for seed in range(2)]
+            _write_output_dir(out, results)
+            export = out / "results.jsonl"
+            original = export.read_bytes()
+            (out / "runs" / f"{results[0]['run_id']}.json").unlink()
+            with self.assertRaisesRegex(ValueError, "runs missing"):
+                write_outputs(out)
+            self.assertEqual(export.read_bytes(), original)
+
+    def test_retry_refreshes_aggregate_without_changing_run_count(self) -> None:
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                spec = _spec("full", 8, 12, 0)
+                _write_output_dir(out, [_failed_result(spec)])
+                if legacy:
+                    path = out / "aggregate.json"
+                    snapshot = json.loads(path.read_text())
+                    snapshot.pop("results_hash", None)
+                    path.write_text(json.dumps(snapshot))
+                self.assertEqual(ui.load_dataset_cached(out).aggregate_source, "aggregate.json")
+                (out / "runs" / f"{spec.run_id}.json").write_text(json.dumps(_ok_result(spec)))
+                ds = ui.load_dataset_cached(out)
+                self.assertEqual(ds.aggregate_source, "recomputed")
+                self.assertEqual(ds.cells[spec.group_key]["n_ok"], 1)
+                self.assertEqual(write_outputs(out)["completed_runs"], 1)
+                self.assertEqual(ui.load_dataset_cached(out).aggregate_source, "aggregate.json")
+
     def test_load_complete_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -357,6 +415,27 @@ class ChartDataTests(unittest.TestCase):
         self.assertAlmostEqual(_pt(rt[19]["full"]).mean - _pt(rt[12]["full"]).mean, 5.0)
         self.assertEqual(data.horizon, 8)
         self.assertEqual(ui.edo_comparison_data(self.ds, 12345).horizon, 16)  # unknown -> longest
+
+    def test_charts_separate_path_modes_and_graph_settings(self) -> None:
+        out = self.out / "variants"
+        metrics = ["runtime.wall_s"]
+        specs = [
+            _spec("full", 8, 12, 0),
+            replace(_spec("full", 8, 12, 0), path_mode="map"),
+            replace(_spec("full", 8, 12, 0), k_max=128),
+        ]
+        results = [_ok_result(spec, curves=True) for spec in specs]
+        for seconds, result in enumerate(results, 1):
+            result["runtime"]["wall_s"] = seconds
+        _write_output_dir(out, results)
+        dataset = ui.load_benchmark_output(out)
+        edo = ui.edo_comparison_data(dataset, 8, metrics=metrics).metrics[metrics[0]][12]
+        scaling = ui.scaling_chart_data(dataset, metrics=metrics).metrics[metrics[0]][12]
+        tension = ui.tension_chart_data(dataset, 8, 12)
+        self.assertEqual(sorted(_pt(point).mean for point in edo.values()), [1, 2, 3])
+        self.assertEqual(sorted(series[0][1].mean for series in scaling.values()), [1, 2, 3])
+        self.assertEqual({curve.condition for curve in tension.curves}, set(edo))
+        self.assertEqual([curve.n for curve in tension.curves], [1, 1, 1])
 
     def test_status_chart_counts_raw_statuses(self) -> None:
         out = self.out / "status"

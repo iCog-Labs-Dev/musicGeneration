@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import math
 import os
 import tempfile
@@ -306,6 +307,13 @@ def _stable(result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class TestEvaluateRun(unittest.TestCase):
+    def test_in_process_run_preserves_global_logging_level(self) -> None:
+        old_level = logging.root.manager.disable
+        self.addCleanup(logging.disable, old_level)
+        logging.disable(logging.WARNING)
+        evaluate_run(_spec(condition="bad", edo=0))
+        self.assertEqual(logging.root.manager.disable, logging.WARNING)
+
     def test_repeated_runs_are_deterministic(self) -> None:
         spec = _spec(condition="det", bridge_mode="uniform")  # exercises the no-SB path too
         first = evaluate_run(spec)
