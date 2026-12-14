@@ -67,7 +67,7 @@ def cached_stage(root: Path, identity: dict[str, Any], names: list[str],
     if verified_entry(destination, key, names):
         return destination, True
     with tempfile.TemporaryDirectory(prefix='.pending-', dir=root) as tmp:
-        staging = Path(tmp)
+        staging = Path(tmp).resolve()
         produce(staging)
         verify_inputs()
         if set(p.name for p in staging.iterdir()) != set(names):
@@ -98,7 +98,7 @@ def restored_entry(source: Path, key: str, names: list[str]) -> Iterator[Path]:
     """Copy an untrusted cache into private scratch, then verify the request."""
     validate_names([*names, MANIFEST])
     with tempfile.TemporaryDirectory(prefix='.restore-') as tmp:
-        staging = Path(tmp)
+        staging = Path(tmp).resolve()
         if not verified_entry(source, key, names):
             raise ValueError('cache changed before restore; retry')
         for name in [*names, MANIFEST]:

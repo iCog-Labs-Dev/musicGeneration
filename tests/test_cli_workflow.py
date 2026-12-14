@@ -10,6 +10,9 @@ import mido
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
+    # These workflows check score and MIDI output independently of local audio assets.
+    if args[0] == "generate":
+        args = (*args, "--no-rough-mix")
     return subprocess.run(
         [sys.executable, "-m", "aimusic.app.cli", *args],
         capture_output=True,

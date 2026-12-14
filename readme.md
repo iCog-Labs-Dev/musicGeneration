@@ -355,8 +355,29 @@ eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
 2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
 and bar positions. Use `--tempo-bpm` to change the speed.
 
-The preset runs with GTTM scores alone by default. To add a count prior, train
-with the denominator-aware grid and load that bundle:
+For local genre prior defaults, put `music-generation-priors.json` beside the
+checkout. Map `fusion-prog` and `progressive-rock` to trained bundle directories
+relative to that file, or use absolute paths. Run the CLI from an environment
+with the optional prior dependencies installed. An explicit `--prior-bundle`
+selects a different trained bundle for that run.
+
+Add a `rough_mix_profiles` object to the same file to enable automatic stereo
+rough mixes. Map either genre to its headless stereo audio profile, relative
+to the defaults file. Install the `audio-vst3` extra for Analog Lab palettes
+and make the profile's sampler libraries available to the renderer. For
+12-EDO generation, the mix is written to
+`audio/<run-id>/stems/rough_mix.wav` under the generation output directory.
+Missing headless instruments are replaced per track by the portable synth
+and drum kit. The render manifest records the substitutions. On a checkout
+without local audio profiles, install `.[audio]` and pass `--rough-mix`
+to use the portable stereo profile.
+Use `--no-rough-mix` for a MIDI-only generation. Non-12-EDO generations
+produce MIDI with the configured prior and skip automatic audio rendering.
+
+In a checkout without a configured prior, the preset can run with GTTM scores
+alone. To produce a prog-rock count prior, train with the denominator-aware
+grid and load that bundle:
+
 
 ```bash
 python -m aimusic.ml.cli train --midi-dir ./corpus --output ./prog-prior \

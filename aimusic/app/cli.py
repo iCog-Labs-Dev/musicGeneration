@@ -196,6 +196,31 @@ def _override_mix(
     return merged
 
 
+def _genre_settings(arrangement: str) -> tuple[Path, dict[str, Any]] | None:
+    if arrangement not in {"fusion-prog", "progressive-rock"}:
+        return None
+    # The local workspace stores trained artifacts alongside the checkout.
+    config_path = Path(__file__).resolve().parents[3] / "music-generation-priors.json"
+    if not config_path.is_file():
+        return None
+    return config_path, _load_json_file(config_path, kind="genre defaults")
+
+
+def _configured_genre_prior(
+    arrangement: str, explicit_bundle: str | None, settings: tuple[Path, dict[str, Any]] | None,
+) -> str | None:
+    if explicit_bundle or settings is None:
+        return explicit_bundle
+    config_path, config = settings
+    configured = config.get(arrangement)
+    if not isinstance(configured, str) or not configured.strip():
+        raise ValueError(f"{config_path.name} requires a prior bundle for {arrangement}.")
+    bundle = (config_path.parent / configured).resolve()
+    if not (bundle / "manifest.json").is_file() or not (bundle / "vocabularies.json").is_file():
+        raise ValueError(f"The configured prior bundle for {arrangement} is incomplete: {bundle}")
+    return str(bundle)
+
+
 def _generate_progressive_rock(args: argparse.Namespace) -> None:
     if args.edo != 12 or args.beats not in (None, FORM_BEATS) or args.subbeats_per_beat != 4:
         print(f"Error: progressive-rock requires 12-EDO and its {FORM_BEATS}-quarter-note form.", file=sys.stderr)
@@ -381,7 +406,28 @@ def handle_generate(
     if lead_form_path is not None and not fusion_prog:
         print("Error: --fusion-lead-form requires the fusion-prog arrangement.", file=sys.stderr)
         sys.exit(2)
-    if getattr(args, "arrangement", "default") == "progressive-rock":
+    arrangement_name = getattr(args, "arrangement", "default")
+    try:
+        settings = _genre_settings(arrangement_name)
+        args.prior_bundle = _configured_genre_prior(arrangement_name, getattr(args, "prior_bundle", None), settings)
+        rough_mix = getattr(args, "rough_mix", None)
+        args.genre_rough_mix_profile = "portable-preview" if rough_mix else None
+        if settings is not None and rough_mix is not False:
+            config_path, config = settings
+            profiles = config.get("rough_mix_profiles", {})
+            if not isinstance(profiles, dict):
+                raise ValueError(f"{config_path.name} requires rough_mix_profiles to be an object.")
+            profile = profiles.get(arrangement_name)
+            if profile is not None:
+                if not isinstance(profile, str) or not profile.strip():
+                    raise ValueError(f"{config_path.name} requires a rough-mix profile path for {arrangement_name}.")
+                args.genre_rough_mix_profile = config_path.parent / profile
+                if not args.genre_rough_mix_profile.is_file():
+                    raise ValueError(f"Missing genre rough-mix profile: {args.genre_rough_mix_profile}")
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(2)
+    if arrangement_name == "progressive-rock":
         _generate_progressive_rock(args)
         return
     lead_form: tuple[FusionLeadSection, ...] = ()
@@ -629,6 +675,18 @@ def _write_generation(
     print(f"Generated multitrack MIDI: {midi_path}")
     print(f"Generated manifest: {manifest_path}")
     print(f"Generated RenderPackage: {package.root}")
+    profile = getattr(args, "genre_rough_mix_profile", None)
+    if profile is not None:
+        if args.edo != 12:
+            print("Headless rough mix requires verified tuning support; this non-12-EDO MIDI is saved.",
+                  file=sys.stderr)
+            return
+        audio_entry = importlib.import_module("aimusic.audio.entry")
+        try:
+            audio_entry.render_generated_headless(package.root, profile, out_dir / "audio" / package.root.name)
+        except (ImportError, ValueError, OSError, RuntimeError) as exc:
+            print(f"Error: headless rough mix failed. MIDI and RenderPackage are available. {exc}", file=sys.stderr)
+            sys.exit(1)
 
 
 def _load_json_file(path: Path, *, kind: str) -> Any:
@@ -835,7 +893,7 @@ def _handle_audio(args: argparse.Namespace, *, imported: bool) -> None:
 
 def _audio_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--profile", type=str, default=None,
-                        help="Named preview/listening profile or audio config YAML path")
+                        help="Named preview, listening or portable-preview profile, or audio config YAML path")
     parser.add_argument("--out", "--output-dir", dest="output_dir", type=str, default=None,
                         help="Exact audio output directory (existing artifacts are never overwritten)")
     parser.add_argument("--soundfont", type=str, default=None,
@@ -920,6 +978,8 @@ def main() -> None:
         default=None,
         help="Path to a trained prior artifact bundle (requires optional [ml] extra).",
     )
+    gen_parser.add_argument("--rough-mix", action=argparse.BooleanOptionalAction, default=None,
+                            help="Render a stereo rough mix. Automatic with a local genre audio profile.")
     gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
