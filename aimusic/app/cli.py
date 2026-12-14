@@ -36,7 +36,10 @@ from aimusic.planning.fusion_lead_form import (
 from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
 from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
-from aimusic.progressive_rock import DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, compose_progressive_rock
+from aimusic.progressive_rock import (
+    DEFAULT_TEMPO, EXTENDED_FORM_BEATS, FORM_BEATS, METERS, MIX, PROG_HARMONY,
+    PROG_RHYTHM_MODES, compose_progressive_rock,
+)
 from aimusic.core.component_types import TrackInstrumentConfig
 from aimusic.scoring.priors import NullPrior, Prior
 from aimusic.scoring.projected_prior import ProjectedCountPrior
@@ -221,9 +224,12 @@ def _configured_genre_prior(
     return str(bundle)
 
 
-def _generate_progressive_rock(args: argparse.Namespace) -> None:
-    if args.edo != 12 or args.beats not in (None, FORM_BEATS) or args.subbeats_per_beat != 4:
-        print(f"Error: progressive-rock requires 12-EDO and its {FORM_BEATS}-quarter-note form.", file=sys.stderr)
+def _generate_progressive_rock(
+    args: argparse.Namespace, sections: tuple[PlanningSection, ...] | None = None,
+) -> None:
+    if args.edo != 12 or args.beats not in (None, FORM_BEATS, EXTENDED_FORM_BEATS) or args.subbeats_per_beat != 4:
+        print(f"Error: progressive-rock requires 12-EDO and {FORM_BEATS} or {EXTENDED_FORM_BEATS} quarter notes.",
+              file=sys.stderr)
         sys.exit(2)
     if (args.sections or args.max_horizon_per_solve is not None
             or args.meter != "4/4" or args.groove_family != "straight"):
@@ -245,7 +251,8 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
             from aimusic.ml.inference import load_trained_neural_prior
             from aimusic.ml.midi_ingest import METER_GRID
         except ImportError:
-            print("Error: --prior-bundle requires optional ML dependencies; install '.[ml]'.", file=sys.stderr)
+            print("Error: loading the trained prior requires JAX and Orbax in this Python environment.",
+                  file=sys.stderr)
             sys.exit(1)
         bundle = Path(args.prior_bundle)
         prior = load_trained_neural_prior(str(bundle))
@@ -261,9 +268,27 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
                   " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", file=sys.stderr)
             sys.exit(2)
 
-    arrangement = compose_progressive_rock(RNGKey(args.seed), tempo_bpm=tempo, muted=muted,
-                                            vocabularies=vocab, prior=prior,
-                                            harmony_name=getattr(args, "harmony", None))
+    form_beats = args.beats if args.beats is not None else FORM_BEATS
+    rhythm_mode = getattr(args, "prog_rhythm", None)
+    motif_lead = getattr(args, "prog_motif_lead", False)
+    if motif_lead and getattr(args, "harmony", None) != PROG_HARMONY:
+        print("Error: --prog-motif-lead requires --harmony prog-e-minor.", file=sys.stderr)
+        sys.exit(2)
+    try:
+        weights = PriorWeights(
+            lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
+            lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
+            sigma_tension=getattr(args, "sigma_tension", 0.1),
+        )
+        arrangement = compose_progressive_rock(
+            RNGKey(args.seed), tempo_bpm=tempo, muted=muted, vocabularies=vocab, prior=prior,
+            harmony_name=getattr(args, "harmony", None), form_beats=form_beats, rhythm_mode=rhythm_mode,
+            motif_lead=motif_lead, section_targets=sections, prior_weights=weights,
+            tension_phrasing=getattr(args, "prog_tension_phrasing", None),
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(2)
     score = arrangement.score
     tick = pulse = 0
     boundaries = []
@@ -294,14 +319,20 @@ def _generate_progressive_rock(args: argparse.Namespace) -> None:
     manifest = RunManifest(
         seed=args.seed,
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
-                                 "beats": FORM_BEATS, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
+                                 "beats": form_beats, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
                                  "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
                                  "track_instruments": mix,
+                                 **({"prog_rhythm": rhythm_mode} if rhythm_mode else {}),
+                                 **({"prog_lead": "motif"} if motif_lead else {}),
+                                 **({"prog_lead_phrasing": arrangement.lead_phrasing}
+                                    if arrangement.lead_phrasing else {}),
+                                 **({"sections": sections, "prior_weights": weights} if sections is not None else {}),
                                  **({"harmony": args.harmony} if arrangement.harmony_labels else {})}),
         structural_stats=StructuralDiagnostics(
             key_timeline=key_timeline,
             chord_timeline=chord_timeline, groove_timeline=groove_timeline, boundaries=boundaries,
+            transition_diagnostics=list(arrangement.transition_diagnostics),
         ),
         sb_stats=SBDiagnostics.from_solution(arrangement.solution),
     )
@@ -354,6 +385,7 @@ def handle_generate(
                     target_key_id=int(item["target_key_id"]) if "target_key_id" in item and item["target_key_id"] is not None else None,
                     key_region=tuple(int(k) for k in item["key_region"]) if "key_region" in item and item["key_region"] is not None else None,
                     target_density=float(item["target_density"]) if "target_density" in item and item["target_density"] is not None else None,
+                    target_groove_energy_arc=item.get("target_groove_energy_arc"),
                     preferred_roles=tuple(str(r) for r in item["preferred_roles"]) if "preferred_roles" in item and item["preferred_roles"] is not None else None,
                 )
                 parsed_sections.append(sec)
@@ -365,14 +397,14 @@ def handle_generate(
                 sys.exit(1)
 
         sections = tuple(parsed_sections)
-        if args.beats is None and sections:
-            args.beats = sections[-1].end_time
-
-        try:
-            SectionTimeline(sections=sections, total_beats=args.beats, edo=args.edo)
-        except SectionPlanError as exc:
-            print(f"SectionPlanError: {exc}", file=sys.stderr)
-            sys.exit(1)
+        if getattr(args, "arrangement", "default") != "progressive-rock":
+            if args.beats is None and sections:
+                args.beats = sections[-1].end_time
+            try:
+                SectionTimeline(sections=sections, total_beats=args.beats, edo=args.edo)
+            except SectionPlanError as exc:
+                print(f"SectionPlanError: {exc}", file=sys.stderr)
+                sys.exit(1)
 
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
@@ -406,6 +438,14 @@ def handle_generate(
     if lead_form_path is not None and not fusion_prog:
         print("Error: --fusion-lead-form requires the fusion-prog arrangement.", file=sys.stderr)
         sys.exit(2)
+    if getattr(args, "arrangement", "default") != "progressive-rock" and (
+        getattr(args, "prog_rhythm", None) or getattr(args, "prog_motif_lead", False)
+        or getattr(args, "prog_tension_phrasing", False)
+        or harmony_name == PROG_HARMONY
+    ):
+        print("Error: the prog-rock rhythm, lead, and chart options require the progressive-rock arrangement.",
+              file=sys.stderr)
+        sys.exit(2)
     arrangement_name = getattr(args, "arrangement", "default")
     try:
         settings = _genre_settings(arrangement_name)
@@ -428,7 +468,7 @@ def handle_generate(
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(2)
     if arrangement_name == "progressive-rock":
-        _generate_progressive_rock(args)
+        _generate_progressive_rock(args, sections)
         return
     lead_form: tuple[FusionLeadSection, ...] = ()
     if lead_form_path is not None:
@@ -486,6 +526,7 @@ def handle_generate(
         lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
         lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
         lambda_section_style=getattr(args, "lambda_section_style", 0.0),
+        lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
     run_config = MethodARunConfig(
@@ -919,7 +960,13 @@ def main() -> None:
     gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog", "progressive-rock"),
                             default="default", help="Choose a seeded fusion or progressive rock preset.")
     gen_parser.add_argument("--harmony", choices=tuple(HARMONY_CHARTS),
-                            help="Play a named jazz progression in either arrangement preset.")
+                            help="Play a named chord chart.")
+    gen_parser.add_argument("--prog-rhythm", choices=PROG_RHYTHM_MODES,
+                            help="Vary the 7/8 guitar riff with locked or responsive bass and drums.")
+    gen_parser.add_argument("--prog-motif-lead", action="store_true",
+                            help="Use a recurring lead motif over the prog-e-minor chart.")
+    gen_parser.add_argument("--prog-tension-phrasing", action=argparse.BooleanOptionalAction, default=None,
+                            help="Use build, hold, and resolve phrasing (default with motif and section targets).")
     melody_group = gen_parser.add_mutually_exclusive_group()
     melody_group.add_argument("--melodic-rules", action="store_true",
                             help="Use a lead-only bridge with melodic rules for supported harmony charts.")
@@ -957,6 +1004,8 @@ def main() -> None:
         help="Treat the named symbolic track as percussion; repeatable.",
     )
     gen_parser.add_argument("--lambda-target-tension", type=float, default=0.0, help="Weight for section target tension tracking.")
+    gen_parser.add_argument("--lambda-groove-energy", type=float, default=0.0,
+                            help="Weight for section groove energy tracking after graph pruning.")
     gen_parser.add_argument("--lambda-section-style", type=float, default=0.0, help="Weight for section style preference matching.")
     gen_parser.add_argument("--sigma-tension", type=float, default=0.1, help="Standard deviation parameter for tension tracking penalty.")
     gen_parser.add_argument(

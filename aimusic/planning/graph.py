@@ -15,6 +15,7 @@ from aimusic.planning.protocols import CandidateGenerator
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, Edge, Layer
 from aimusic.core.rng import RNGKey
+from aimusic.planning.sections import interpolate_arc
 from aimusic.planning.stitching import StitchPolicy
 from aimusic.scoring.priors import (
     NullPrior,
@@ -266,6 +267,9 @@ class EdgeScoreDiagnostics:
     section_style_energy: float = 0.0
     section_style_contribution: float = 0.0
     stitch_cost: float = 0.0
+    target_groove_energy: float | None = None
+    realized_groove_energy: float | None = None
+    groove_energy_contribution: float = 0.0
 
     @property
     def right_context_count(self) -> int:
@@ -296,6 +300,9 @@ class EdgeScoreDiagnostics:
             "section_style_energy": self.section_style_energy,
             "section_style_contribution": self.section_style_contribution,
             "stitch_cost": self.stitch_cost,
+            "target_groove_energy": self.target_groove_energy,
+            "realized_groove_energy": self.realized_groove_energy,
+            "groove_energy_contribution": self.groove_energy_contribution,
         }
 
 
@@ -611,6 +618,26 @@ def _rescore_retained_edges_with_windows(
                     diagnostic, stitch_cost=cost,
                     final_log_weight=diagnostic.final_log_weight - cost,
                 )
+            # Score groove energy after pruning so weight-only A/Bs share graph support.
+            # The terminal endpoint is outside the sounding energy curve.
+            if (resolved_timeline is not None and sec_view is not None
+                    and sec_view.arrival_time < resolved_timeline.total_beats):
+                section = sec_view.section
+                if section.target_groove_energy_arc is not None:
+                    target_energy = interpolate_arc(
+                        section.target_groove_energy_arc, sec_view.offset_in_section,
+                        section.end_time - section.start_time,
+                    )
+                    groove = vocabularies.grooves.token_for_id(edge.target.groove_id)
+                    realized_energy = min(
+                        1.0, groove.subdivision / 20 + 0.2 * (groove.family == "syncopated"),
+                    )
+                    contribution = -resolved_weights.lambda_groove_energy * (realized_energy - target_energy)**2
+                    diagnostic = replace(
+                        diagnostic, target_groove_energy=target_energy,
+                        realized_groove_energy=realized_energy, groove_energy_contribution=contribution,
+                        final_log_weight=diagnostic.final_log_weight + contribution,
+                    )
             rescored_pairs.append(
                 (
                     Edge(

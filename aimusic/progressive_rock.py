@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from statistics import mean
 
-from aimusic.core.config import SBConfig, StyleConfig
+from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, NoteEvent, Score, ScoreSection
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, Vocabularies, build_default_vocabularies
 from aimusic.decode import head_pitch_class
 from aimusic.harmony import HarmonyChord, harmony_pulses
-from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, run_method_a
+from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, TransitionDiagnostic, run_method_a
 from aimusic.planning.sb import SBSolution
+from aimusic.planning.sections import PlanningSection
 from aimusic.render import TrackInstrumentConfig
 from aimusic.scoring.priors import Prior
 
 
 DEFAULT_TEMPO = 110.0
 FORM_BEATS = 174
+EXTENDED_FORM_BEATS = 254
+PROG_RHYTHM_MODES = ("locked", "responsive")
+PROG_HARMONY = "prog-e-minor"
 TICKS = 480
 EIGHTH = TICKS // 2
 SECTIONS = (
@@ -28,6 +33,7 @@ SECTIONS = (
     ScoreSection("Riff reprise", 7, 8, 8),
     ScoreSection("Final chorus", 4, 4, 8),
 )
+EXTENDED_SECTIONS = (SECTIONS[0], *(replace(section, bars=12) for section in SECTIONS[1:]))
 CHORD_INTERVALS: dict[str, tuple[int, ...]] = {
     "maj": (0, 4, 7, 11),
     "min": (0, 3, 7, 12),
@@ -49,6 +55,148 @@ def _closest(pc: int, anchor: int, low: int, high: int) -> int:
 
 
 METERS = ("4/4", "5/4", "7/8")
+RIFF_ACCENTS = frozenset(SEVEN_EIGHT_ACCENTS)
+
+
+def _guitar_variation(section: str, bar: int, syncopated: bool) -> tuple[int, ...]:
+    """Return a four-bar riff phrase on the 2+2+3 accent grid."""
+    patterns = (
+        (0, 2, 4, 6),
+        (0, 1, 2, 4, 5) if syncopated else (0, 2, 3, 4),
+        (0, 2, 4, 5) if syncopated else (0, 2, 4),
+        (0, 2, 3, 4) if section == "Riff reprise" else (0, 2, 4, 5, 6),
+    )
+    return patterns[bar % len(patterns)]
+
+
+def _lead_motif(
+    section: str, bar: int, riff: list[int], last_bar: bool,
+) -> tuple[tuple[int, float, int, bool], ...]:
+    """Return onset, length, contour pitch, and chord-tone requirement."""
+    phrase_bar = bar % 4
+    if last_bar:
+        return ((0, 2.6, 71, True), (3, 1.3, 67, True), (5, 3, 64, True))
+    if section == "Intro":
+        return ()
+    if section in {"Main riff", "Riff reprise"}:
+        if phrase_bar in (0, 2):
+            return ()
+        gaps = [slot for slot in (1, 3, 5, 6) if slot not in riff]
+        return tuple(
+            (slot, .85, pitch, index == 0 or phrase_bar == 3)
+            for index, (slot, pitch) in enumerate(zip(gaps, (67, 71)))
+        )
+    if section == "Bridge":
+        return (
+            ((3, 2.6, 64, True), (6, 2.7, 67, True)),
+            (),
+            ((2, 2.5, 67, True), (5, 1.5, 69, False), (7, 2.5, 71, True)),
+            ((0, 4.5, 69, True),),
+        )[phrase_bar]
+    return (
+        ((0, 2.7, 67, True), (3, 1.5, 69, False), (5, 2.6, 71, True)),
+        ((0, 3.6, 74, True), (5, 2.7, 71, True)),
+        ((0, 2.7, 67, True), (3, 2.5, 69, False), (6, 1.8, 71, True)),
+        ((0, 2.5, 69, True), (3, 1.5, 67, True), (5, 2.8, 64, True)),
+    )[phrase_bar]
+
+
+def _conditioned_riff(
+    section: str, bar: int, syncopated: bool, arrivals: dict[int, TransitionDiagnostic], offset: int,
+) -> set[int]:
+    window = {slot: arrivals[offset + slot] for slot in range(7) if offset + slot in arrivals}
+    energy = {
+        slot: (0.6 * row.realized_groove_energy + 0.4 * row.target_groove_energy)
+        for slot, row in window.items()
+        if row.realized_groove_energy is not None and row.target_groove_energy is not None
+    }
+    if not energy:
+        return set(_guitar_variation(section, bar, syncopated))
+    activity = mean(energy.values())
+    riff = set(_guitar_variation(section, bar, activity >= .70))
+    pickups = set((1, 3, 5, 6))
+    if activity < .55:
+        riff -= pickups
+    elif activity >= .82:
+        available = (pickups & energy.keys()) - riff
+        if available:
+            riff.add(max(available, key=lambda slot: (energy[slot], slot)))
+    return riff
+
+
+def _conditioned_lead_answer(
+    motif: tuple[tuple[int, float, int, bool], ...], riff: list[int],
+    arrivals: dict[int, TransitionDiagnostic], offset: int,
+) -> tuple[tuple[int, float, int, bool], ...]:
+    if not motif:
+        return motif
+    gaps = [slot for slot in (1, 3, 5, 6) if slot not in riff and offset + slot in arrivals]
+    # Keep the contour and choose the available slots closest to the tension arc.
+    ranked = sorted(gaps, key=lambda slot: (abs(arrivals[offset + slot].tension_deviation), slot))
+    slots = sorted(ranked[:len(motif)])
+    return tuple(
+        (slot, duration, pitch, chord_tone)
+        for slot, (_, duration, pitch, chord_tone) in zip(slots, motif)
+    )
+
+
+def _lead_phrase_variant(
+    arrivals: dict[int, TransitionDiagnostic], offset: int, bar_pulses: int,
+) -> str:
+    previous = [arrivals[i] for i in range(max(1, offset - bar_pulses), offset) if i in arrivals]
+    following = [
+        arrivals[i] for i in range(offset + bar_pulses, offset + 2 * bar_pulses) if i in arrivals
+    ]
+    current = [arrivals[i] for i in range(offset, offset + bar_pulses) if i in arrivals]
+    if not current:
+        return "hold"
+    # The broad target arc controls direction, with the selected path supplying local variation.
+    def tension(window: list[TransitionDiagnostic]) -> float:
+        return mean(0.75 * row.target_tension + 0.25 * row.realized_tension for row in window)
+
+    slope = tension(following or current) - tension(previous or current)
+    if slope > .026:
+        return "build"
+    if slope < -.026:
+        return "resolve"
+    return "hold"
+
+
+def _phrase_timing(
+    motif: tuple[tuple[int, float, int, bool], ...], variant: str,
+    riff: list[int], width: int, odd: bool,
+) -> tuple[tuple[float, float, int], ...]:
+    """Realize the same ordered pitches with different attacks, lengths, and dynamics."""
+    count = len(motif)
+    slots = [float(note[0]) for note in motif]
+    if odd:
+        gaps = [float(slot) for slot in (1, 3, 5, 6) if slot not in riff]
+        if variant == "build":
+            slots = gaps[:count]
+        elif variant == "resolve":
+            slots = gaps[-count:]
+    elif variant == "build":
+        slots = [max(0, slot - .25) for slot in slots]
+    elif variant == "resolve":
+        slots = [slot + .375 for slot in slots]
+
+    events = []
+    for i, (slot, (_, length, _, _)) in enumerate(zip(slots, motif, strict=True)):
+        last = i == count - 1
+        if variant == "build":
+            duration = length * (.83 if last else .64)
+            velocity = (95 if last else 85) + i * 3
+        elif variant == "resolve":
+            duration = length * (1.72 if last else .90)
+            velocity = 89 - i * 5
+        else:
+            duration = length * 1.28
+            velocity = 88 if i == 0 else 81
+        limit = slots[i + 1] if not last else width
+        if odd:
+            limit = min(limit, next((attack for attack in riff if attack > slot), width))
+        events.append((slot, min(duration, limit - slot - .025), velocity))
+    return tuple(events)
 
 
 @dataclass(frozen=True)
@@ -58,6 +206,8 @@ class ProgressiveRockResult:
     solution: SBSolution
     vocabularies: Vocabularies
     harmony_labels: tuple[str, ...] = ()
+    transition_diagnostics: tuple[TransitionDiagnostic, ...] = ()
+    lead_phrasing: tuple[tuple[int, str], ...] = ()
 
 
 def compose_progressive_rock(
@@ -66,19 +216,53 @@ def compose_progressive_rock(
     vocabularies: Vocabularies | None = None, prior: Prior | None = None,
     sample_path: bool = True,
     harmony_name: str | None = None,
+    form_beats: int = FORM_BEATS,
+    rhythm_mode: str | None = None,
+    motif_lead: bool = False,
+    tension_phrasing: bool | None = None,
+    section_targets: tuple[PlanningSection, ...] | None = None,
+    prior_weights: PriorWeights = PriorWeights(),
 ) -> ProgressiveRockResult:
+    if form_beats not in (FORM_BEATS, EXTENDED_FORM_BEATS):
+        raise ValueError("Unsupported progressive-rock form length.")
+    if rhythm_mode is not None and rhythm_mode not in PROG_RHYTHM_MODES:
+        raise ValueError("Unsupported progressive-rock rhythm mode.")
+    if motif_lead and harmony_name != PROG_HARMONY:
+        raise ValueError("The progressive-rock lead motif requires the prog-e-minor chart.")
+    if tension_phrasing is None:
+        tension_phrasing = motif_lead and section_targets is not None
+    if tension_phrasing and (not motif_lead or section_targets is None):
+        raise ValueError("Tension phrasing requires the prog-rock lead motif and a section target file.")
+    sections = EXTENDED_SECTIONS if form_beats == EXTENDED_FORM_BEATS else SECTIONS
     dynamics = key.derive("progressive-rock.dynamics").generator()
     style = StyleConfig(allowed_meters=METERS, groove_families=("straight", "syncopated"))
     vocab = vocabularies or build_default_vocabularies(style, edo=12)
     form = tuple((f"{section.numerator}/{section.denominator}",
-                  section.numerator * section.bars) for section in SECTIONS)
+                  section.numerator * section.bars) for section in sections)
     pulses = sum(length for _, length in form)
-    harmony = harmony_pulses(harmony_name, (section.numerator for section in SECTIONS
-                                           for _ in range(section.bars)))
+    if section_targets is not None:
+        offset = 0
+        expected = []
+        for segment, (_, length) in zip(sections, form, strict=True):
+            expected.append((segment.name, offset, offset + length))
+            offset += length
+        actual = [(section.name, section.start_time, section.end_time) for section in section_targets]
+        if actual != expected:
+            raise ValueError("Progressive-rock section targets must match the preset's names and native pulse ranges.")
+        for section, (meter_label, _) in zip(section_targets, form, strict=True):
+            if section.allowed_meters is not None and meter_label not in section.allowed_meters:
+                raise ValueError(f"Section '{section.name}' must allow its chart meter {meter_label}.")
+    elif prior_weights.lambda_target_tension or prior_weights.lambda_groove_energy:
+        raise ValueError("Progressive-rock target weights require a section target file.")
+    harmony = harmony_pulses(
+        harmony_name, (section.numerator for section in sections for _ in range(section.bars)),
+        final_chord="Em" if harmony_name == PROG_HARMONY else None,
+    )
     plan, _ = run_method_a(
         MethodARunConfig(
-            total_beats=pulses, use_sampling=sample_path, style_config=style,
+            total_beats=pulses, seed=key.seed, use_sampling=sample_path, style_config=style,
             sb_config=SBConfig(horizon_t=pulses, k_max=24, proposal_budget=96),
+            sections=section_targets, prior_weights=prior_weights,
         ),
         key=key.derive("progressive-rock.bridge"), prior=prior, vocabularies=vocab,
         meter_form=form,
@@ -86,11 +270,15 @@ def compose_progressive_rock(
     )
     assert isinstance(plan, MethodAPlanResult)
     path = plan.path
+    diagnostics = plan.diagnostics.transition_diagnostics if section_targets is not None else ()
+    arrivals = {row.arrival_time: row for row in diagnostics}
     notes: list[NoteEvent] = []
+    lead_phrasing: list[tuple[int, str]] = []
     tick = pulse_offset = 0
+    bar_number = 1
     bass_anchor, lead_anchor = 39, 75
 
-    for segment in SECTIONS:
+    for segment in sections:
         section, meter = segment.name, (segment.numerator, segment.denominator)
         pulse_slots = 8 // segment.denominator
         width = segment.numerator * pulse_slots
@@ -117,13 +305,23 @@ def compose_progressive_rock(
                                  state_at(slot - 1).chord_id != state_at(slot).chord_id)}
             riff = sorted({slot for slot in set(straight + sync)
                            if slot in (sync if is_syncopated(slot) else straight)} | chord_changes)
+            varied = odd and rhythm_mode is not None
+            if varied:
+                syncopated = is_syncopated(4)
+                variation = (_conditioned_riff(section, bar, syncopated, arrivals, pulse_offset)
+                             if prior_weights.lambda_groove_energy
+                             else set(_guitar_variation(section, bar, syncopated)))
+                riff = sorted(variation | chord_changes)
+            responsive = varied and rhythm_mode == "responsive"
+            shared_accents = RIFF_ACCENTS | chord_changes
+            answer_slot = riff[-1] + 1 if responsive and riff[-1] < width - 1 else None
 
             def hit(
-                track: str, pitch: int, slot: int, length: float, velocity: int, delay: int = 0,
+                track: str, pitch: int, slot: float, length: float, velocity: int, delay: int = 0,
             ) -> None:
                 if track in muted:
                     return
-                start = tick + slot * EIGHTH + delay
+                start = tick + round(slot * EIGHTH) + delay
                 end = min(tick + width * EIGHTH, start + round(length * EIGHTH))
                 notes.append(NoteEvent(start, end, pitch, min(120, max(22, velocity)) / 127, track=track))
 
@@ -140,9 +338,10 @@ def compose_progressive_rock(
                 space = (riff[index + 1] if index + 1 < len(riff) else width) - slot
                 pitch_class = chord.root_pc + interval
                 bass_anchor = _closest(pitch_class, bass_anchor, 28, 48)
-                hit("bass", bass_anchor, slot, min(space, 1.32 if accent else .72),
-                    (104 if accent else 96 if group_accent else 86) + dynamics.randint(-3, 3))
-                hit("drums", 36, slot, .28, 112 if accent else 102 if group_accent else 90)
+                bass_velocity = (104 if accent else 96 if group_accent else 86) + dynamics.randint(-3, 3)
+                if not responsive or slot in shared_accents:
+                    hit("bass", bass_anchor, slot, min(space, 1.32 if accent else .72), bass_velocity)
+                    hit("drums", 36, slot, .28, 112 if accent else 102 if group_accent else 90)
                 guitar = _closest(pitch_class, 52, 43, 63)
                 hit("guitar", guitar, slot, min(space, 1.50 if accent else .69),
                     101 if accent else 94 if group_accent else 86)
@@ -150,18 +349,32 @@ def compose_progressive_rock(
                     fifth = _closest(chord.root_pc + intervals[2], guitar + 7, guitar + 1, guitar + 12)
                     hit("guitar", fifth, slot, min(space, 1.36 if accent else .68), 89)
 
+            if answer_slot is not None:
+                # Answer the guitar's last accent in the 3-eighth group if it leaves space.
+                phrase_end = bar % 4 == 3
+                chord = vocab.chords.token_for_id(state_at(answer_slot).chord_id)
+                interval = 7 if phrase_end else 0
+                pitch = _closest(chord.root_pc + interval, bass_anchor + 9, 35, 55)
+                hit("bass", pitch, answer_slot, .78, 82 if phrase_end else 73)
+                hit("drums", 47 if phrase_end else 36, answer_slot, .31, 89 if phrase_end else 80)
             backbeat = (2, 5) if odd else (2, 7) if bridge else (2, 6)
+            if responsive and 5 in riff:
+                backbeat = (2, 6)
             for slot in backbeat:
                 hit("drums", 38, slot, .32, 110, delay=5)
             for slot in range(width):
                 if slot % 2 == 1 and section == "Intro" and bar < 2:
                     continue
                 cymbal = 51 if chorus else 46 if slot == width - 1 else 42
-                hit("drums", cymbal, slot, .28, (73 if slot % 2 == 0 else 56) + dynamics.randint(-4, 4))
+                cymbal_velocity = (73 if slot % 2 == 0 else 56) + dynamics.randint(-4, 4)
+                if responsive and slot in RIFF_ACCENTS:
+                    cymbal_velocity += 10
+                hit("drums", cymbal, slot, .28, cymbal_velocity)
             if bar == 0 or last_bar:
                 hit("drums", 49, 0, 1.5, 92)
             if bar % 4 == 3 and not last_bar:
-                hit("drums", 47, width - 2, .33, 79)
+                if answer_slot != width - 2:
+                    hit("drums", 47, width - 2, .33, 79)
                 hit("drums", 45, width - 1, .33, 94, delay=18)
 
             organ_slots: tuple[int, ...]
@@ -201,11 +414,41 @@ def compose_progressive_rock(
                 pc = (chart_chord_at(slot).lead_pitch_class(state, vocab) if harmony
                       else head_pitch_class(state, vocab, 12))
                 pitch = _closest(pc, arc if index == 0 and bar % 4 == 0 else lead_anchor, 66, 88)
-                hit("lead", pitch, slot, duration, (94 if index == 0 else 84) + dynamics.randint(-4, 4))
+                # Preserve the shared dynamics stream so switching the lead leaves the backing identical.
+                velocity = (94 if index == 0 else 84) + dynamics.randint(-4, 4)
+                if not motif_lead:
+                    hit("lead", pitch, slot, duration, velocity)
                 lead_anchor = pitch
+            if motif_lead:
+                motif = _lead_motif(section, bar, riff, last_bar)
+                if odd and prior_weights.lambda_target_tension:
+                    motif = _conditioned_lead_answer(motif, riff, arrivals, pulse_offset)
+                timing = tuple(
+                    (slot, duration, 90 if index == 0 else 81)
+                    for index, (slot, duration, _, _) in enumerate(motif)
+                )
+                if tension_phrasing and motif and not last_bar:
+                    variant = _lead_phrase_variant(arrivals, pulse_offset, segment.numerator)
+                    timing = _phrase_timing(motif, variant, riff, width, odd)
+                    lead_phrasing.append((bar_number, variant))
+                for (slot, _, contour, chord_tone), (onset, duration, velocity) in zip(motif, timing, strict=True):
+                    chord = chart_chord_at(slot)
+                    chord_pcs = {(chord.root_pc + interval) % 12 for interval in chord.intervals}
+                    # E minor pentatonic between accented chord tones.
+                    pcs = chord_pcs if chord_tone else {4, 7, 9, 11, 2}
+                    head = chord.lead_pitch_class(state_at(slot), vocab)
+                    pitch = min(
+                        (note for note in range(64, 77) if note % 12 in pcs),
+                        key=lambda note: (abs(note - contour), note % 12 != head, note),
+                    )
+                    hit("lead", pitch, onset, duration, velocity)
             tick += width * EIGHTH
             pulse_offset += meter[0]
+            bar_number += 1
 
     score = Score(tuple(sorted(notes, key=lambda note: (note.ton, note.track, note.h))),
-                  TICKS, tempo_bpm, SECTIONS)
-    return ProgressiveRockResult(score, path, plan.sb_solution, vocab, tuple(chord.label for chord in harmony))
+                  TICKS, tempo_bpm, sections)
+    return ProgressiveRockResult(
+        score, path, plan.sb_solution, vocab, tuple(chord.label for chord in harmony), diagnostics,
+        tuple(lead_phrasing),
+    )

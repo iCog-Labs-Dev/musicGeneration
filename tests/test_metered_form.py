@@ -5,6 +5,7 @@ from aimusic.core.core_types import BeatState
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import build_default_vocabularies
 from aimusic.planning.metered_form import FormBar, solve_metered_form
+from aimusic.progressive_rock import _phrase_timing
 from aimusic.scoring.priors import NullPrior, PriorContext
 
 
@@ -18,6 +19,25 @@ class ChordPreference:
 
 
 class TestMeteredForm(unittest.TestCase):
+    def test_lead_phrasing_preserves_note_count_and_clears_the_riff(self) -> None:
+        motif = ((3, .85, 67, True), (5, .85, 71, True))
+        riff = [0, 2, 4]
+        gestures = {
+            name: _phrase_timing(motif, name, riff, width=7, odd=True)
+            for name in ("build", "hold", "resolve")
+        }
+        self.assertEqual(len(set(gestures.values())), 3)
+        self.assertLess(gestures["build"][0][0], gestures["hold"][0][0])
+        self.assertGreater(gestures["resolve"][-1][0], gestures["hold"][-1][0])
+        self.assertGreater(gestures["resolve"][-1][1], gestures["build"][-1][1])
+        for notes in gestures.values():
+            self.assertEqual(len(notes), len(motif))
+            for onset, length, _ in notes:
+                self.assertNotIn(onset, riff)
+                self.assertGreater(length, 0)
+                self.assertLessEqual(onset + length, next((hit for hit in riff if hit > onset), 7))
+            self.assertLessEqual(notes[0][0] + notes[0][1], notes[1][0])
+
     def test_prior_changes_optional_harmony_but_not_locked_bars_or_meter(self) -> None:
         vocab = build_default_vocabularies(StyleConfig(allowed_meters=("7/8", "4/4", "5/4")), edo=12)
         tonic, dominant = (0, "maj"), (7, "7")

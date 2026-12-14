@@ -355,6 +355,34 @@ eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
 2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
 and bar positions. Use `--tempo-bpm` to change the speed.
 
+For a longer form with a recurring four-bar guitar riff and an E-minor prog-rock
+chart, use `--beats 254 --harmony prog-e-minor --prog-rhythm responsive`.
+The 64-bar form runs for 2:19 at 110 BPM. Use `--prog-rhythm locked` to keep
+bass and kick on the guitar attacks. In `responsive` mode, they retain the
+2+2+3 accents and can answer in the remaining space. The guitar, lead, and
+organ stay the same with either rhythm setting.
+
+Add `--prog-motif-lead` with `--harmony prog-e-minor` to leave space for the
+7/8 guitar riff and use a recurring, chord-tone-led chorus melody.
+
+To steer this form, pass `--sections-file` with the preset's section names and
+ranges on its native meter pulse grid. In the 254-quarter-note form the ranges
+are 0–28, 28–112, 112–160, 160–220, 220–304, and 304–352.
+`--lambda-groove-energy` lets the selected groove and energy arc steer 7/8
+riff pickups. With the motif lead active, `--lambda-target-tension` uses the
+selected path's tension deviations to place lead answers in the guitar gaps.
+Set both weights to zero for the unconditioned arrangement with the same
+section file. The manifest records the selected transition scores.
+
+Add `--prog-tension-phrasing` to the motif lead and the same section file to
+choose build, hold, or resolve phrasing from the target and realized tension
+trajectory. Toggle this flag with both bridge weights held fixed to compare
+articulation and timing over the same sampled path. Lead pitches and the final
+tonic phrase stay fixed.
+
+When the motif and a section file are supplied, tension phrasing is on by
+default. Pass `--no-prog-tension-phrasing` for the original phrasing.
+
 For local genre prior defaults, put `music-generation-priors.json` beside the
 checkout. Map `fusion-prog` and `progressive-rock` to trained bundle directories
 relative to that file, or use absolute paths. Run the CLI from an environment

@@ -1,4 +1,4 @@
-"""Named jazz progressions and their voicings over the bridge's chord vocabulary."""
+"""Named progressions and their voicings over the bridge's chord vocabulary."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ HARMONY_CHARTS = {
     "cm7-vamp": "Cm7",
     "fusion-scales": "C7#11 C7#11 C7#11 C7#11 G7alt G7alt Cm7 Cm7 "
                      "G7b9 G7b9 Cm7 Cm7 Cm7 Cm7 Cm7 Cm7 C7#5 C7#5 C7#5 C7#5",
+    "prog-e-minor": "Em Em C5 D5 Em G5 Am B5",
 }
 
 ROOTS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -56,6 +57,7 @@ QUALITIES = {
     "7alt": ("7", (4, 10, 8, 1)),
     "7b9": ("7", (4, 10, 1, 7)),
     "7#5": ("7", (4, 10, 8, 0)),
+    "5": ("maj", (0, 7, 12)),
 }
 
 
@@ -96,13 +98,16 @@ def _parse_chord(label: str) -> HarmonyChord:
     return HarmonyChord(label, root % 12, base, intervals)
 
 
-def harmony_pulses(name: str | None, bar_widths: Iterable[int]) -> tuple[HarmonyChord, ...]:
+def harmony_pulses(
+    name: str | None, bar_widths: Iterable[int], *, final_chord: str | None = None,
+) -> tuple[HarmonyChord, ...]:
     """Repeat a chosen chart over the supplied bars on their native pulse grid."""
     if name is None:
         return ()
     bars = tuple(tuple(map(_parse_chord, bar.split("/"))) for bar in HARMONY_CHARTS[name].split())
     chords: list[HarmonyChord] = []
-    for index, width in enumerate(bar_widths):
-        bar = bars[index % len(bars)]
+    widths = tuple(bar_widths)
+    for index, width in enumerate(widths):
+        bar = (_parse_chord(final_chord),) if final_chord and index == len(widths) - 1 else bars[index % len(bars)]
         chords.extend(bar[pulse * len(bar) // width] for pulse in range(width))
     return tuple(chords)

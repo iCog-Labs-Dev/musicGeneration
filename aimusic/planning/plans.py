@@ -277,8 +277,17 @@ class TransitionDiagnostic:
     stitch_cost: float = 0.0
     final_log_weight: float = 0.0
     right_context_states: Tuple[BeatState, ...] = ()
+    groove_energy_contribution: float = 0.0
+    target_groove_energy: float | None = None
+    realized_groove_energy: float | None = None
+    groove_energy_deviation: float | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
+        if self.target_groove_energy is not None and self.realized_groove_energy is not None:
+            object.__setattr__(
+                self, "groove_energy_deviation",
+                self.realized_groove_energy - self.target_groove_energy,
+            )
         _require_int("time_index", self.time_index, minimum=0)
         _require_int("arrival_time", self.arrival_time, minimum=0)
         if not isinstance(self.section_name, str) or not self.section_name.strip():
@@ -303,6 +312,7 @@ class TransitionDiagnostic:
             "section_style_contribution",
             "stitch_cost",
             "final_log_weight",
+            "groove_energy_contribution",
         ):
             val = getattr(self, name)
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not np.isfinite(val):
@@ -322,7 +332,7 @@ class TransitionDiagnostic:
                 raise TypeError("All items in right_context_states must be BeatState instances.")
 
     def verify_decomposition(self, tol: float = 1e-9) -> bool:
-        """Check that final_log_weight equals data + gttm - tension - style contributions within tol."""
+        """Check that the final log weight equals the sum of its signed contributions."""
         if not isinstance(tol, (int, float)) or tol <= 0.0 or not np.isfinite(tol):
             raise ValueError(f"Tolerance tol must be a positive finite real number, got {tol!r}")
         expected = (
@@ -331,6 +341,7 @@ class TransitionDiagnostic:
             - self.target_tension_contribution
             - self.section_style_contribution
             - self.stitch_cost
+            + self.groove_energy_contribution
         )
         diff = abs(self.final_log_weight - expected)
         if diff > tol:
@@ -342,7 +353,8 @@ class TransitionDiagnostic:
                 f"gttm_contribution={self.gttm_contribution:.6f}, "
                 f"-target_tension_contribution={-self.target_tension_contribution:.6f}, "
                 f"-section_style_contribution={-self.section_style_contribution:.6f}, "
-                f"-stitch_cost={-self.stitch_cost:.6f}"
+                f"-stitch_cost={-self.stitch_cost:.6f}, "
+                f"groove_energy_contribution={self.groove_energy_contribution:.6f}"
             )
         return True
 
@@ -371,6 +383,12 @@ class TransitionDiagnostic:
             "section_style_energy": self.section_style_energy,
             "section_style_contribution": self.section_style_contribution,
             "stitch_cost": self.stitch_cost,
+            **({
+                "target_groove_energy": self.target_groove_energy,
+                "realized_groove_energy": self.realized_groove_energy,
+                "groove_energy_deviation": self.groove_energy_deviation,
+                "groove_energy_contribution": self.groove_energy_contribution,
+            } if self.target_groove_energy is not None or self.groove_energy_contribution else {}),
             "final_log_weight": self.final_log_weight,
             "right_context_states": [s.to_dict(vocabularies) for s in self.right_context_states],
             # Legacy fields for backward compatibility
@@ -428,13 +446,22 @@ class TransitionDiagnostic:
 
         style_components = dict(data.get("section_style_components", data.get("section_style_breakdown", {})))
         stitch_cost = float(data.get("stitch_cost", 0.0))
+        # Older A/B manifests used this slot for the combined local penalty.
+        groove_energy_contribution = float(data.get(
+            "groove_energy_contribution", data.get("section_target_contribution", 0.0),
+        ))
+        target_groove_energy = data.get("target_groove_energy")
+        realized_groove_energy = data.get("realized_groove_energy")
 
         if "final_log_weight" in data:
             final_log_weight = float(data["final_log_weight"])
         elif "total_log_weight" in data:
             final_log_weight = float(data["total_log_weight"])
         else:
-            final_log_weight = float(data_contribution + gttm_contribution - t_contrib - s_contrib - stitch_cost)
+            final_log_weight = float(
+                data_contribution + gttm_contribution - t_contrib - s_contrib - stitch_cost
+                + groove_energy_contribution
+            )
 
         right_contexts_raw = data.get("right_context_states", ())
         right_contexts = tuple(_parse_beat_state(s) for s in right_contexts_raw)
@@ -462,6 +489,9 @@ class TransitionDiagnostic:
             section_style_energy=s_energy,
             section_style_contribution=s_contrib,
             stitch_cost=stitch_cost,
+            groove_energy_contribution=groove_energy_contribution,
+            target_groove_energy=None if target_groove_energy is None else float(target_groove_energy),
+            realized_groove_energy=None if realized_groove_energy is None else float(realized_groove_energy),
             final_log_weight=final_log_weight,
             right_context_states=right_contexts,
         )
@@ -774,19 +804,7 @@ def build_section_plan(run_config: MethodARunConfig) -> Tuple[PlanningSection, .
         cursor = next_cursor
     last = sections_list[-1]
     if last.end_time != run_config.total_beats:
-        sections_list[-1] = PlanningSection(
-            name=last.name,
-            start_time=last.start_time,
-            end_time=run_config.total_beats,
-            boundary_level=last.boundary_level,
-            target_tension_arc=last.target_tension_arc,
-            allowed_meters=last.allowed_meters,
-            groove_family=None,
-            target_key_id=last.target_key_id,
-            key_region=last.key_region,
-            target_density=last.target_density,
-            preferred_roles=last.preferred_roles,
-        )
+        sections_list[-1] = replace(last, end_time=run_config.total_beats)
     plan = tuple(sections_list)
     SectionTimeline(
         plan,
@@ -1402,6 +1420,8 @@ def run_method_a(
         end_config = replace(
             run_config, total_beats=meter_form[-1][1], sb_config=None,
             style_config=replace(run_config.style_config, allowed_meters=(meter_form[-1][0],)),
+            sections=(replace(resolved_sections[-1], start_time=0, end_time=meter_form[-1][1]),)
+            if run_config.sections is not None else None,
         )
         terminal = generate_end_endpoint_distribution(end_config, vocabularies=resolved_vocabs)
         endpoints = replace(
@@ -1593,6 +1613,9 @@ def run_method_a(
             section_style_energy=float(edge_diag.section_style_energy),
             section_style_contribution=float(edge_diag.section_style_contribution),
             stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+            groove_energy_contribution=edge_diag.groove_energy_contribution,
+            target_groove_energy=edge_diag.target_groove_energy,
+            realized_groove_energy=edge_diag.realized_groove_energy,
             final_log_weight=float(edge.log_weight),
             right_context_states=tuple(edge_diag.right_contexts),
         )
@@ -2008,6 +2031,9 @@ def run_section_wise(
                 section_style_energy=float(edge_diag.section_style_energy),
                 section_style_contribution=float(edge_diag.section_style_contribution),
                 stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+                groove_energy_contribution=edge_diag.groove_energy_contribution,
+                target_groove_energy=edge_diag.target_groove_energy,
+                realized_groove_energy=edge_diag.realized_groove_energy,
                 final_log_weight=float(edge.log_weight),
                 right_context_states=tuple(edge_diag.right_contexts),
             )

@@ -8,7 +8,7 @@ Follows REQ-04 and Decision D1:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, List, Optional, Sequence, Tuple
 
 from aimusic.core.config import StyleConfig
@@ -56,6 +56,7 @@ class PlanningSection:
     key_region: Optional[Tuple[int, ...]] = None
     target_density: Optional[float] = None
     preferred_roles: Optional[Tuple[str, ...]] = None
+    target_groove_energy_arc: Optional[Tuple[float, ...]] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -76,6 +77,18 @@ class PlanningSection:
             if value < 0.0 or value > 1.0:
                 raise SectionPlanError(f"Section '{self.name}' target_tension_arc[{idx}] value {value} must be in [0, 1].")
         object.__setattr__(self, "target_tension_arc", arc)
+        if self.target_groove_energy_arc is not None:
+            energy_arc = tuple(self.target_groove_energy_arc)
+            if len(energy_arc) < 2:
+                raise SectionPlanError(
+                    f"Section '{self.name}' target_groove_energy_arc must contain at least two values."
+                )
+            for value in energy_arc:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+                    raise SectionPlanError(
+                        f"Section '{self.name}' target_groove_energy_arc values must be in [0, 1]."
+                    )
+            object.__setattr__(self, "target_groove_energy_arc", energy_arc)
 
         if self.allowed_meters is not None:
             meters = tuple(self.allowed_meters)
@@ -386,32 +399,8 @@ class SectionTimeline:
                 )
                 if idx > 0:
                     prev = new_sections[idx - 1]
-                    new_sections[idx - 1] = PlanningSection(
-                        name=prev.name,
-                        start_time=prev.start_time,
-                        end_time=snapped_start,
-                        boundary_level=prev.boundary_level,
-                        target_tension_arc=prev.target_tension_arc,
-                        allowed_meters=prev.allowed_meters,
-                        groove_family=prev.groove_family,
-                        target_key_id=prev.target_key_id,
-                        key_region=prev.key_region,
-                        target_density=prev.target_density,
-                        preferred_roles=prev.preferred_roles,
-                    )
-                new_sections[idx] = PlanningSection(
-                    name=sec.name,
-                    start_time=snapped_start,
-                    end_time=sec.end_time,
-                    boundary_level=sec.boundary_level,
-                    target_tension_arc=sec.target_tension_arc,
-                    allowed_meters=sec.allowed_meters,
-                    groove_family=sec.groove_family,
-                    target_key_id=sec.target_key_id,
-                    key_region=sec.key_region,
-                    target_density=sec.target_density,
-                    preferred_roles=sec.preferred_roles,
-                )
+                    new_sections[idx - 1] = replace(prev, end_time=snapped_start)
+                new_sections[idx] = replace(sec, start_time=snapped_start)
 
         if snap_to_bars:
             if needs_snap:
