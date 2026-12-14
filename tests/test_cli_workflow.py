@@ -224,6 +224,31 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
         self.assertEqual(manifest["config"]["run_config"]["edo"], 19)
 
+    def test_developed_fusion_5_4_exports_grouping_and_respects_lead_form(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 2, "lead_activity": 0},
+            {"name": "Solo", "bars": 2, "lead_activity": 1},
+        ]}))
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--fusion-development",
+                          "--meter", "5/4", "--fusion-lead-form", str(form), "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr + result.stdout)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        meter = next(msg for msg in midi.tracks[0] if msg.type == "time_signature")
+        self.assertEqual((meter.numerator, meter.denominator), (5, 4))
+        self.assertEqual(sum(msg.time for msg in midi.tracks[0]), 20 * 480)
+        score = json.loads(next(self._tmp.glob("*_score.json")).read_text())
+        notes = score["note_events"]
+        kicks = {n["ton"] for n in notes if n["track"] == "drums" and n["h"] == 36}
+        backbeat = {n["ton"] for n in notes if n["track"] == "drums" and n["h"] in (37, 38)}
+        for bar in range(4):
+            start = bar * 2400
+            self.assertLessEqual({start + 11, start + 1440 + 11}, kicks)
+            self.assertLessEqual({start + 960, start + 1920}, backbeat)
+        self.assertEqual({n["ton"] // 2400 for n in notes if n["track"] == "lead"}, {2, 3})
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["meter_grouping"], [3, 2])
+
     def test_fusion_prog_rejects_unsupported_edo(self) -> None:
         result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "17",
                           "--out", str(self._tmp))

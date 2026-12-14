@@ -309,7 +309,8 @@ default range of 2 gives whole-step falls.
 
 Pass `--fusion-lead-form lead-form.json` to shape any fusion lead mode
 over its backing. The section lengths set the total duration. If you also
-pass `--beats`, it must match four times the sum of the section bars.
+pass `--beats`, it must match the sum of the section bars times the meter's
+quarter-note beats per bar.
 
 ```json
 {
@@ -337,6 +338,55 @@ python -m aimusic.app.cli generate --arrangement fusion-prog \
 boundaries. `max_notes_per_bar` and `max_sounding_beats_per_bar` can further
 limit the number and combined duration of lead notes in active bars.
 The run manifest records the section settings and scheduled bar numbers.
+
+Add `--fusion-comping-response` to give the lead more room. The comping
+uses shorter, quieter two-note voicings under lead phrases and places
+fuller stabs in gaps of at least an eighth note when there is room.
+The response uses the chord sounding at the answer.
+
+Set `--fusion-bass-kick locked` to put bass and kick attacks together, or
+`--fusion-bass-kick counterpoint` for a sparser kick with melodic offbeat
+bass answers. `--fusion-pocket-ms 12` moves both voices 12 ms behind the
+grid. A negative value moves them ahead. The offset stays within half a
+sixteenth note at the chosen tempo. Setting only the offset selects
+locked mode.
+
+#### Developed fusion arrangement
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --fusion-development --seed 42 --sample-path \
+  --fusion-lead-form lead-form.json --out ./outputs/fusion-developed
+```
+
+This variant defaults to 118 BPM, bass–kick counterpoint, a 12 ms laid-back
+pocket, dynamic drums, and a square-wave lead. It repeats a 16-bar form
+with twelve bars of C13#11 and four bars of Fm9, B-flat13, E-flatmaj9#11,
+and G7alt. Explicit tempo, pocket, and program settings override the
+defaults. Selecting locked bass–kick mode keeps the shared attacks intact.
+
+The bass alternates quieter ghost notes with longer upper-register notes
+in lead gaps and anticipates selected downbeats by a sixteenth. The lead
+combines short bursts and sustained notes with pitch-wheel swells, and
+still follows the runtime lead form. The keyboard moves between upper
+structures and quartal shapes over C, and holds selected chords in the
+space between lead phrases.
+
+Add `--meter 5/4` to use a 3+2 grouping, with the kick marking the start
+of each group and the snare marking its end. The same lead-form file and
+chord schedule retain their original bar counts.
+
+Use `--fusion-finale --meter 5/4` for an 81-bar version. The head occupies
+bars 1–32, bass and keys have room in bars 33–56, and the closing solo
+builds from bar 57. Quiet comping keeps three-note shells. Bar 81 resolves
+the last G7alt with a rolled Cmaj9#11 and a crash. A custom lead-form file
+can replace the first 80 bars, with one tonic tag appended after its sections.
+
+Add `--fusion-groove-detail` in developed 5/4 fusion to hear the bridge's
+four groove labels as separate bass, comping, and cymbal patterns. Straight
+eighths and sixteenths subdivide from the beat, while the syncopated labels
+place the cymbal pulse on the offbeat or across the inner sixteenths.
+Counterpoint keeps the kick anchors of the 3+2 grouping.
 
 #### Odd-meter progressive rock
 

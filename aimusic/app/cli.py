@@ -2,6 +2,7 @@ import argparse
 import dataclasses
 import importlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -27,9 +28,14 @@ from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import (
     DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
 )
-from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
+from aimusic.fusion_prog import FUSION_BASS_KICK_MODES, arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
-from aimusic.harmony import HARMONY_CHARTS, harmony_pulses
+from aimusic.harmony import HARMONY_CHARTS, HarmonyChord, harmony_pulses
+from aimusic.planning.fusion_comping import apply_fusion_comping_response
+from aimusic.planning.fusion_development import (
+    FUSION_FINALE_CHORD, FUSION_FINALE_FORM, develop_fusion_bass, develop_fusion_comping,
+    develop_fusion_lead, resolve_fusion_finale,
+)
 from aimusic.planning.fusion_lead_form import (
     FusionLeadSection, apply_fusion_lead_form, parse_lead_form, schedule_lead_form,
 )
@@ -408,7 +414,22 @@ def handle_generate(
 
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
-    expressive_drums = getattr(args, "fusion_drums", False)
+    finale = getattr(args, "fusion_finale", False)
+    developed = getattr(args, "fusion_development", False) or finale
+    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
+    if developed:
+        if (not fusion_prog or args.edo != 12 or harmony_name not in (None, "fusion-development")
+                or args.rendering_method != MicrotonalRendering.MPE.name):
+            print("Error: developed fusion requires 12-EDO fusion-prog, its development chart, "
+                  "and pitch-wheel rendering.", file=sys.stderr)
+            sys.exit(2)
+        harmony_name = "fusion-development"
+    beats_per_bar = 5 if developed and args.meter == "5/4" else 4
+    distinct_grooves = getattr(args, "fusion_groove_detail", False)
+    if distinct_grooves and beats_per_bar != 5:
+        print("Error: --fusion-groove-detail requires developed fusion in 5/4.", file=sys.stderr)
+        sys.exit(2)
+    expressive_drums = getattr(args, "fusion_drums", False) or developed
     fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
     fusion_vocabulary = getattr(args, "fusion_vocabulary", None)
     if fusion_vocabulary and (getattr(args, "arrangement", "default") != "fusion-prog"
@@ -433,10 +454,22 @@ def handle_generate(
         print("Error: --harmony requires fusion-prog or progressive-rock with no custom sections.",
               file=sys.stderr)
         sys.exit(2)
-    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
+    pocket_ms = getattr(args, "fusion_pocket_ms", None)
+    bass_kick_mode = getattr(args, "fusion_bass_kick", None)
+    if developed:
+        bass_kick_mode = bass_kick_mode or "counterpoint"
+        pocket_ms = 12.0 if pocket_ms is None else pocket_ms
+    if bass_kick_mode is None and pocket_ms is not None:
+        bass_kick_mode = "locked"
+    if bass_kick_mode and not fusion_prog:
+        print("Error: fusion bass–kick and pocket controls require the fusion-prog arrangement.", file=sys.stderr)
+        sys.exit(2)
     lead_form_path = getattr(args, "fusion_lead_form", None)
     if lead_form_path is not None and not fusion_prog:
         print("Error: --fusion-lead-form requires the fusion-prog arrangement.", file=sys.stderr)
+        sys.exit(2)
+    if getattr(args, "fusion_comping_response", False) and not fusion_prog:
+        print("Error: --fusion-comping-response requires the fusion-prog arrangement.", file=sys.stderr)
         sys.exit(2)
     if getattr(args, "arrangement", "default") != "progressive-rock" and (
         getattr(args, "prog_rhythm", None) or getattr(args, "prog_motif_lead", False)
@@ -478,18 +511,25 @@ def handle_generate(
         except ValueError as exc:
             print(f"Error: invalid fusion lead form. {exc}", file=sys.stderr)
             sys.exit(2)
-        form_beats = 4 * sum(section.bars for section in lead_form)
+    if finale:
+        lead_form = (*(lead_form or FUSION_FINALE_FORM), FusionLeadSection("Final chord", 1, 0))
+    if lead_form:
+        form_beats = beats_per_bar * sum(section.bars for section in lead_form)
         if args.beats is not None and args.beats != form_beats:
             print(f"Error: --beats must match the fusion lead form ({form_beats} beats).", file=sys.stderr)
             sys.exit(2)
         args.beats = form_beats
     if args.beats is None:
-        args.beats = 4 * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
+        args.beats = beats_per_bar * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
     if args.tempo_bpm is None:
-        args.tempo_bpm = 120.0
-    if fusion_prog and (args.edo not in (12, 19) or args.meter != "4/4" or args.beats < 4
-                        or args.beats % 4 or args.subbeats_per_beat != 4):
-        print("Error: fusion-prog requires 12-EDO or 19-EDO, 4/4, a whole number of bars, and four subbeats per beat.",
+        args.tempo_bpm = 118.0 if developed else 120.0
+    if pocket_ms is not None and (not math.isfinite(pocket_ms) or abs(pocket_ms) * args.tempo_bpm > 7_500):
+        print("Error: fusion pocket offset must be within half a sixteenth note at this tempo.", file=sys.stderr)
+        sys.exit(2)
+    if fusion_prog and (args.edo not in (12, 19) or args.meter != f"{beats_per_bar}/4"
+                        or args.beats < beats_per_bar or args.beats % beats_per_bar or args.subbeats_per_beat != 4):
+        print("Error: fusion-prog requires 12-EDO or 19-EDO, 4/4 (or 5/4 with --fusion-development), "
+              "a whole number of bars, and four subbeats per beat.",
               file=sys.stderr)
         sys.exit(2)
     if getattr(args, "melodic_rules", False) and args.edo != 12:
@@ -552,8 +592,7 @@ def handle_generate(
             from aimusic.ml.inference import load_trained_neural_prior
         except ImportError:
             print(
-                "Error: --prior-bundle requires optional ML dependencies.\n"
-                "Install with: pip install -e '.[ml]'",
+                "Error: loading the trained prior requires JAX and Orbax in this Python environment.",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -568,7 +607,7 @@ def handle_generate(
             if (loaded_prior.manifest.expected_edo not in (None, trained_edo)
                     or args.meter not in trained_vocab.meters.label_map
                     or not {"straight", "syncopated"}.issubset({g.family for g in trained_vocab.grooves})):
-                print("Error: fusion-prog needs a compatible prior with 4/4 and straight/syncopated grooves.",
+                print(f"Error: fusion-prog needs a compatible prior with {args.meter} and straight/syncopated grooves.",
                       file=sys.stderr)
                 sys.exit(2)
             if trained_edo == args.edo:
@@ -583,12 +622,22 @@ def handle_generate(
                 sys.exit(2)
     if component_config is not None and getattr(args, "components", None) is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
+    track_instruments = _build_track_instruments(args)
+    if developed:
+        track_instruments.setdefault("lead", TrackInstrumentConfig(program=80))
+    if fusion_prog:
+        track_instruments = _override_mix(
+            fusion_track_mix(args.beats // beats_per_bar, beats_per_bar), track_instruments,
+        )
     components = create_components(
         component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
-        midi_settings=MidiRenderSettings(_build_edo(args).config, _build_track_instruments(args)),
+        midi_settings=MidiRenderSettings(_build_edo(args).config, track_instruments),
         tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
     )
-    harmony = harmony_pulses(harmony_name, (4 for _ in range(args.beats // 4)))
+    harmony = harmony_pulses(
+        harmony_name, (beats_per_bar for _ in range(args.beats // beats_per_bar)),
+        final_chord=FUSION_FINALE_CHORD if finale else None,
+    )
     plan_result, next_key = run_method_a(
         run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
         tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
@@ -602,16 +651,16 @@ def handle_generate(
         transition_diagnostics=plan_result.diagnostics.transition_diagnostics,
         tonal_metric=components.tonal_metric,
     )
-    track_instruments = _build_track_instruments(args)
     if fusion_prog:
         arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
                                           tempo_bpm=args.tempo_bpm, decode_config=decode_config,
-                                          harmony=harmony, expressive_drums=expressive_drums, edo=args.edo)
+                                          harmony=harmony, expressive_drums=expressive_drums, edo=args.edo,
+                                          bass_kick_mode=bass_kick_mode, pocket_ms=pocket_ms or 0.0,
+                                          beats_per_bar=beats_per_bar, distinct_grooves=distinct_grooves)
         score = arrangement.score
         structural_stats.chord_timeline = _segment_timeline(arrangement.chords)
         structural_stats.key_timeline = _segment_timeline(arrangement.keys)
         structural_stats.groove_timeline = _segment_timeline(arrangement.grooves)
-        track_instruments = _override_mix(fusion_track_mix(args.beats // 4), track_instruments)
     else:
         score, _ = decode_path(
             components.decoder, plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
@@ -624,6 +673,8 @@ def handle_generate(
             {
                 "run_config": run_config,
                 "meter": args.meter,
+                **({"meter_grouping": [3, 2]} if beats_per_bar == 5 else {}),
+                **({"fusion_groove_mapping": "per-label"} if distinct_grooves else {}),
                 "groove_family": args.groove_family,
                 "tempo_bpm": args.tempo_bpm,
                 "output_dir": args.out,
@@ -631,8 +682,10 @@ def handle_generate(
                 **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
                 **({"harmony": harmony_name} if harmony else {}),
                 **({"drum_mode": "fusion-contour"} if expressive_drums else {}),
+                **({"bass_kick_mode": bass_kick_mode, "pocket_ms": pocket_ms or 0.0} if bass_kick_mode else {}),
+                **({"final_chord": FUSION_FINALE_CHORD} if finale else {}),
                 **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior else {}),
-                "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
+                "prior_type": "trained" if prior_bundle else "null" if isinstance(prior, NullPrior) else "configured",
                 "components": components.provenance,
             }
         ),
@@ -641,7 +694,9 @@ def handle_generate(
     )
     _write_generation(args, score, manifest, track_instruments, path=plan_result.path,
                       vocabularies=plan_result.vocabularies, lead_form=lead_form,
-                      renderer=renderer if fusion_prog else components.renderer)
+                      comping_chords=arrangement.chords if fusion_prog else (), harmony=harmony,
+                      beats_per_bar=beats_per_bar,
+                      renderer=components.renderer)
 
 
 def _write_generation(
@@ -650,7 +705,12 @@ def _write_generation(
     path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
     lead_form: tuple[FusionLeadSection, ...] = (),
     renderer: ScoreRenderer | None = None,
+    comping_chords: tuple[str, ...] = (),
+    harmony: tuple[HarmonyChord, ...] = (),
+    beats_per_bar: int = 4,
 ) -> None:
+    finale = getattr(args, "fusion_finale", False)
+    developed = getattr(args, "fusion_development", False) or finale
     if getattr(args, "melodic_rules", False) and args.lead_density > 0:
         assert vocabularies is not None
         score = apply_melodic_rules(score, path, vocabularies, chart=args.harmony, key=RNGKey(args.seed))
@@ -667,13 +727,30 @@ def _write_generation(
         if args.lead_density > 0:
             score = apply_fusion_vocabulary(score, bars=args.beats // 4, mode=fusion_vocabulary,
                                           key=RNGKey(args.seed), bend_range=args.pitch_bend_range)
+    if developed:
+        manifest.config_dump["melody_mode"] = "fusion-development"
+        if args.lead_density > 0:
+            score = develop_fusion_lead(score, harmony, RNGKey(args.seed), beats_per_bar=beats_per_bar)
     if lead_form:
         active = schedule_lead_form(lead_form)
-        score = apply_fusion_lead_form(score, active)
+        score = apply_fusion_lead_form(score, active, beats_per_bar=beats_per_bar)
         manifest.config_dump["fusion_lead_form"] = {
             "sections": _json_ready(lead_form),
             "scheduled_lead_bars": [bar + 1 for bar in active],
         }
+    if developed and manifest.config_dump.get("bass_kick_mode") == "counterpoint":
+        score = develop_fusion_bass(score, harmony, RNGKey(args.seed), manifest.config_dump["pocket_ms"],
+                                   beats_per_bar=beats_per_bar)
+    if getattr(args, "fusion_comping_response", False) or developed:
+        score = apply_fusion_comping_response(score, comping_chords, beats_per_bar=beats_per_bar)
+        manifest.config_dump["comping_mode"] = "lead-response"
+    if developed:
+        score = develop_fusion_comping(score, harmony, RNGKey(args.seed), beats_per_bar=beats_per_bar,
+                                       three_note_shells=finale)
+        manifest.config_dump["comping_mode"] = "lead-response-planing"
+    if finale:
+        score = resolve_fusion_finale(score, beats_per_bar=beats_per_bar, bars=args.beats // beats_per_bar,
+                                      pocket_ms=manifest.config_dump["pocket_ms"])
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -974,8 +1051,20 @@ def main() -> None:
                               help="Choose a pentatonic lead mode for the 12-EDO fusion Cm7 vamp.")
     melody_group.add_argument("--fusion-vocabulary", choices=FUSION_VOCABULARY_MODES,
                               help="Choose a 12-EDO lead mode for the fusion-scales chart.")
+    melody_group.add_argument("--fusion-development", action="store_true",
+                              help="Use the 118 BPM fusion form with a modulating bridge and developed phrasing.")
+    melody_group.add_argument("--fusion-finale", action="store_true",
+                              help="Use developed fusion with a closing solo, three-note shells, and a tonic tag.")
     gen_parser.add_argument("--fusion-lead-form", type=Path,
                             help="Read fusion lead sections, activity, and phrase limits from JSON.")
+    gen_parser.add_argument("--fusion-comping-response", action="store_true",
+                            help="Thin fusion comping under the lead and answer in phrase gaps.")
+    gen_parser.add_argument("--fusion-bass-kick", choices=FUSION_BASS_KICK_MODES,
+                            help="Choose shared bass–kick attacks or bass counterpoint in fusion-prog.")
+    gen_parser.add_argument("--fusion-pocket-ms", type=float,
+                            help="Shift the fusion bass and kick together. Negative is ahead, positive is behind.")
+    gen_parser.add_argument("--fusion-groove-detail", action="store_true",
+                            help="Give each bridge groove label a distinct pattern in developed 5/4 fusion.")
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)

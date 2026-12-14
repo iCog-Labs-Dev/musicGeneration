@@ -74,10 +74,12 @@ def schedule_lead_form(sections: tuple[FusionLeadSection, ...]) -> dict[int, Fus
     return active
 
 
-def apply_fusion_lead_form(score: Score, active: dict[int, FusionLeadSection]) -> Score:
+def apply_fusion_lead_form(
+    score: Score, active: dict[int, FusionLeadSection], *, beats_per_bar: int = 4,
+) -> Score:
     """Keep only scheduled lead phrases and apply the per-bar note and sounding budgets."""
     beat = score.ticks_per_beat
-    bar_ticks = 4 * beat
+    bar_ticks = beats_per_bar * beat
     lead_by_bar: dict[int, list[NoteEvent]] = {}
     notes = []
     for note in score.note_events:

@@ -38,6 +38,7 @@ HARMONY_CHARTS = {
     "cm7-vamp": "Cm7",
     "fusion-scales": "C7#11 C7#11 C7#11 C7#11 G7alt G7alt Cm7 Cm7 "
                      "G7b9 G7b9 Cm7 Cm7 Cm7 Cm7 Cm7 Cm7 C7#5 C7#5 C7#5 C7#5",
+    "fusion-development": "C7#11 " * 12 + "Fm9 Bb13 Ebmaj9#11 G7alt",
     "prog-e-minor": "Em Em C5 D5 Em G5 Am B5",
 }
 
@@ -46,8 +47,10 @@ ROOTS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # Intervals put thirds and color tones first for the fusion shell voicings.
 QUALITIES = {
     "maj7": ("maj", (4, 11, 7, 0)),
+    "maj9#11": ("maj", (4, 11, 6, 2)),
     "m": ("min", (3, 0, 7)),
     "m7": ("min", (3, 10, 7, 0)),
+    "m9": ("min", (3, 10, 7, 2)),
     "mMaj7": ("min", (3, 11, 7, 0)),
     "m6": ("min", (3, 9, 7, 0)),
     "m7b5": ("dim", (3, 10, 6, 0)),
@@ -57,6 +60,7 @@ QUALITIES = {
     "7alt": ("7", (4, 10, 8, 1)),
     "7b9": ("7", (4, 10, 1, 7)),
     "7#5": ("7", (4, 10, 8, 0)),
+    "13": ("7", (4, 10, 9, 2)),
     "5": ("maj", (0, 7, 12)),
 }
 

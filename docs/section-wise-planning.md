@@ -52,7 +52,8 @@ energy A/B, use the same section file in both runs and change only
 Selected transitions record target, realized groove energy, signed deviation,
 and contribution in the manifest, including when the energy weight is zero.
 The first beat has no incoming transition. The terminal state receives no
-groove energy cost.
+groove energy cost. Use the detailed 5/4 fusion grooves to hear the rhythmic
+differences between subdivision choices.
 
 For archived `--section-targets` configurations, convert the section lengths
 to cumulative start and end beats and rename the arcs as shown above. With the
