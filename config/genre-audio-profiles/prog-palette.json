@@ -1,0 +1,36 @@
+{
+  "bass": {
+    "plugin": "/Volumes/Sam SSD/Arturia/Analog Lab V/Analog Lab V.vst3",
+    "midi_channel": 1,
+    "preset": "../../../outputs/analog-lab-listening/Filtered Bass.vstpreset",
+    "gain_db": -10,
+    "buffer_size": 256
+  },
+  "comping": {
+    "plugin": "/Volumes/Sam SSD/Arturia/Analog Lab V/Analog Lab V.vst3",
+    "midi_channel": 1,
+    "preset": "../../../outputs/analog-lab-listening/A Rhodes For You.vstpreset",
+    "gain_db": -2,
+    "buffer_size": 256,
+    "parameters": {
+      "p2_active": false
+    },
+    "layer_preset": "../../../outputs/analog-lab-listening/Cinema Strings Pad.vstpreset",
+    "layer_gain_db": -12
+  },
+  "drums": {
+    "socal_instrument": "/Library/Application Support/Logic/Sampler Instruments/03 Drums & Percussion/04 Drum Kit Designer/Drum Kit Designer/Stereo/SoCal Kit.exs",
+    "socal_samples": "/Library/Application Support/Logic/EXS Factory Samples/Drum Kit Designer Consolidated/Drum Kit Designer/Stereo",
+    "gain_db": -1
+  },
+  "guitar": {
+    "timidity": true
+  },
+  "lead": {
+    "plugin": "/Volumes/Sam SSD/Arturia/Analog Lab V/Analog Lab V.vst3",
+    "midi_channel": 1,
+    "preset": "../../../outputs/analog-lab-listening/Jup Sync Lead.vstpreset",
+    "gain_db": -6,
+    "buffer_size": 256
+  }
+}
