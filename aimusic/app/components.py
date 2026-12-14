@@ -8,15 +8,22 @@ import importlib
 import inspect
 import json
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
+from aimusic.core.config import DecodeConfig
+from aimusic.core.core_types import BeatState, Score
 from aimusic.core.protocols import ScoreDecoder, ScoreRenderer, TonalMetric
+from aimusic.core.rng import RNGKey
+from aimusic.core.vocab import Vocabularies
 from aimusic.decode import decode_path_to_score
 from aimusic.planning.candidates import MetricBoundCandidates
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render.adapters import RenderResultAdapter
 from aimusic.render.midi_adapter import MidiRenderer, MidiRenderSettings
 from aimusic.theory.tonal import ExistingTonalMetric
+
+if TYPE_CHECKING:
+    from aimusic.planning.sections import PlanningSection, SectionTimeline
 
 
 def _json_value(value: object) -> None:
@@ -106,6 +113,38 @@ def _identity(value: object) -> str:
 
 def default_decoder() -> ScoreDecoder:
     return decode_path_to_score
+
+
+def decode_path(
+    decoder: ScoreDecoder,
+    path: Sequence[BeatState],
+    *,
+    key: RNGKey,
+    decode_config: DecodeConfig | None = None,
+    vocabularies: Vocabularies,
+    edo: int = 12,
+    tempo_bpm: float = 120.0,
+    sections: SectionTimeline | Sequence[PlanningSection] | Sequence[object] | None = None,
+) -> tuple[Score, RNGKey]:
+    """Invoke a ScoreDecoder, passing sections only to the built-in section-aware decoder."""
+    if decoder is decode_path_to_score:
+        return decode_path_to_score(
+            path,
+            decode_config=decode_config,
+            vocabularies=vocabularies,
+            edo=edo,
+            tempo_bpm=tempo_bpm,
+            key=key,
+            sections=sections,
+        )
+    return decoder(
+        path,
+        decode_config=decode_config,
+        vocabularies=vocabularies,
+        edo=edo,
+        tempo_bpm=tempo_bpm,
+        key=key,
+    )
 
 
 def _construct(

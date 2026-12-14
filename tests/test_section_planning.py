@@ -3,12 +3,13 @@ import math
 import unittest
 from unittest.mock import patch
 
-from aimusic.core.config import PlanConfig, SBConfig, SectioningStrategy, StitchingConfig, StyleConfig
+from aimusic.core.config import PlanConfig, PriorWeights, SBConfig, SectioningStrategy, StitchingConfig, StyleConfig
 from aimusic.core.diagnostics import SBDiagnostics
 from aimusic.core.rng import RNGKey
 from aimusic.core.core_types import BeatState, Edge, EndpointDistribution, Layer
 from aimusic.core.vocab import build_tonal_context
 from aimusic.planning import plans
+from aimusic.planning.sections import PlanningSection
 from aimusic.planning.endpoint_feasibility import (
     EndpointFallbackPolicy,
     EndpointMassInfeasibleError,
@@ -348,6 +349,63 @@ class TestSectionPlanning(unittest.TestCase):
         result, _ = plans.run_method_a(config, key=RNGKey(11))
         self.assertEqual([len(section.path) - 1 for section in result.section_results], [3, 3, 2, 2])
         self.assertEqual([state.beat_in_bar for state in result.path], [t % 4 for t in range(11)])
+
+    def test_section_wise_target_arc_conditioning_and_authored_sections(self):
+        """Authored sections run through boundary planning and changing only target arc changes path and diagnostics."""
+        secs_low = (
+            PlanningSection("intro", 0, 4, 1, target_tension_arc=(0.2, 0.4)),
+            PlanningSection("theme", 4, 8, 1, target_tension_arc=(0.4, 0.5)),
+            PlanningSection("bridge", 8, 12, 1, target_tension_arc=(0.5, 0.6)),
+            PlanningSection("return", 12, 16, 2, target_tension_arc=(0.6, 0.3)),
+        )
+        secs_high = (
+            PlanningSection("intro", 0, 4, 1, target_tension_arc=(0.4, 0.6)),
+            PlanningSection("theme", 4, 8, 1, target_tension_arc=(0.6, 0.7)),
+            PlanningSection("bridge", 8, 12, 1, target_tension_arc=(0.7, 0.8)),
+            PlanningSection("return", 12, 16, 2, target_tension_arc=(0.8, 0.5)),
+        )
+
+        def run_with_secs(secs):
+            cfg = plans.MethodARunConfig(
+                total_beats=16,
+                edo=12,
+                use_sampling=False,
+                sections=secs,
+                style_config=StyleConfig(allowed_meters=("4/4",), groove_families=("straight",)),
+                sb_config=SBConfig(horizon_t=16, max_horizon_per_solve=4),
+                plan_config=PlanConfig(
+                    sectioning_strategy=SectioningStrategy.SECTION_WISE,
+                    section_names=("intro", "theme", "bridge", "return"),
+                    stitching=StitchingConfig(max_cost=3.0),
+                ),
+                prior_weights=PriorWeights(lambda_section_style=1.0, lambda_target_tension=1.0),
+            )
+            res, _ = plans.run_method_a(cfg, key=RNGKey(11))
+            return res
+
+        res_low = run_with_secs(secs_low)
+        res_high = run_with_secs(secs_high)
+
+        # 1. Authored-plan explicit sections case completes 16-beat solve without boundary planning error
+        self.assertEqual(len(res_low.path), 17)
+        self.assertEqual(len(res_high.path), 17)
+
+        # 2. All 16 selected edges have target-tension values
+        self.assertEqual(len(res_low.path_edge_diagnostics), 16)
+        self.assertTrue(all(d.target_tension is not None for d in res_low.path_edge_diagnostics))
+        self.assertEqual(len(res_high.path_edge_diagnostics), 16)
+        self.assertTrue(all(d.target_tension is not None for d in res_high.path_edge_diagnostics))
+
+        # 3. Per-transition diagnostics are emitted and non-empty (16 transitions)
+        self.assertEqual(len(res_low.diagnostics.transition_diagnostics), 16)
+        self.assertEqual(len(res_high.diagnostics.transition_diagnostics), 16)
+
+        # 4. Changing only target tension arc changes the path and its diagnostics
+        self.assertNotEqual(res_low.path, res_high.path)
+        low_tensions = [d.target_tension for d in res_low.diagnostics.transition_diagnostics]
+        high_tensions = [d.target_tension for d in res_high.diagnostics.transition_diagnostics]
+        self.assertNotEqual(low_tensions, high_tensions)
+        self.assertGreater(sum(high_tensions), sum(low_tensions))
 
 
 if __name__ == "__main__":
