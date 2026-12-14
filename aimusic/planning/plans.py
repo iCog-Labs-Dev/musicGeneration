@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 from dataclasses import dataclass, field, replace
-
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -1325,7 +1324,26 @@ def select_singleton_endpoints(
     return start_choice, end_choice, next_key
 
 
-def run_method_a(
+@dataclass(frozen=True)
+class MethodAGraphStage:
+    """Everything Method A builds before the Schrodinger-bridge solve (shared graph stage)."""
+
+    tonal_context: TonalContext
+    vocabularies: Vocabularies
+    sb_config: SBConfig
+    stream_ids: Tuple[str, ...]
+    streams: Mapping[str, RNGKey]
+    next_key: RNGKey
+    endpoints: MethodAEndpoints
+    timeline: SectionTimeline
+    start_choice: Optional[EndpointChoice]
+    end_choice: Optional[EndpointChoice]
+    start_endpoint: Any
+    end_endpoint: Any
+    graph: SparseGraph
+
+
+def build_method_a_graph(
     run_config: MethodARunConfig,
     *,
     key: RNGKey,
@@ -1334,13 +1352,12 @@ def run_method_a(
     stitch_policy: Optional[StitchPolicy] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
-) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
-    """Run Method A from endpoint planning through SB path extraction."""
-    if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
-        return run_section_wise(
-            run_config, key=key, prior=prior, vocabularies=vocabularies,
-            tonal_metric=tonal_metric, candidate_generator=candidate_generator,
-        )
+) -> MethodAGraphStage:
+    """Single-pass Method A up to and including the sparse graph; never touches the SB solver.
+
+    ``run_method_a`` calls this and then solves the bridge, so a caller that must not pay for the
+    solve (the evaluation ``no_sb`` baseline) gets exactly the same graph by calling it directly.
+    """
     _logger.info(f"Method A: {run_config.total_beats} beats, seed={run_config.seed}")
     tonal_context = build_tonal_context(
         run_config.edo,
@@ -1416,6 +1433,48 @@ def run_method_a(
         candidate_generator=candidate_generator,
     )
     _logger.info(f"Graph built: {len(graph.layers)} layers, {sum(len(l.states) for l in graph.layers)} states")
+    return MethodAGraphStage(
+        tonal_context=tonal_context,
+        vocabularies=resolved_vocabs,
+        sb_config=resolved_sb,
+        stream_ids=stream_ids,
+        streams=streams,
+        next_key=next_key,
+        endpoints=endpoints,
+        timeline=timeline,
+        start_choice=start_choice,
+        end_choice=end_choice,
+        start_endpoint=start_endpoint,
+        end_endpoint=end_endpoint,
+        graph=graph,
+    )
+
+
+def run_method_a(
+    run_config: MethodARunConfig,
+    *,
+    key: RNGKey,
+    prior: Optional[Prior] = None,
+    vocabularies: Optional[Vocabularies] = None,
+    stitch_policy: Optional[StitchPolicy] = None,
+    tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
+    """Run Method A from endpoint planning through SB path extraction."""
+    if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
+        return run_section_wise(
+            run_config, key=key, prior=prior, vocabularies=vocabularies,
+            tonal_metric=tonal_metric, candidate_generator=candidate_generator,
+        )
+    stage = build_method_a_graph(
+        run_config, key=key, prior=prior, vocabularies=vocabularies,
+        stitch_policy=stitch_policy, tonal_metric=tonal_metric, candidate_generator=candidate_generator,
+    )
+    tonal_context, resolved_vocabs, resolved_sb = stage.tonal_context, stage.vocabularies, stage.sb_config
+    stream_ids, streams, next_key = stage.stream_ids, stage.streams, stage.next_key
+    endpoints, start_choice, end_choice = stage.endpoints, stage.start_choice, stage.end_choice
+    timeline = stage.timeline
+    start_endpoint, end_endpoint, graph = stage.start_endpoint, stage.end_endpoint, stage.graph
     # feasibility (L1 + L2 max-flow) -> fallback by policy -> build_sb_problem ->
     # solve_sb -> convergence + marginal validation. Raises on any failure, so path
     # extraction below only ever sees a validated bridge.
@@ -1551,13 +1610,6 @@ def run_method_a(
             ) from exc
         trans_diags.append(diag)
 
-
-    timeline = SectionTimeline(
-        sections=endpoints.sections,
-        total_beats=run_config.total_beats,
-        edo=run_config.edo,
-        multi_meter=len(run_config.style_config.allowed_meters) > 1,
-    )
 
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in endpoints.sections),
@@ -1738,6 +1790,7 @@ def run_section_wise(
                 tonal_metric=tonal_metric, candidate_generator=candidate_generator,
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
+                preserve_start_support=True,
             )
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:
