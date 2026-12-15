@@ -797,6 +797,7 @@ class NeuralPrior:
     manifest: Optional[NeuralPriorManifest] = None
     model: Optional[NeuralPriorModel] = field(default=None, repr=False, compare=False)
     expected_vocabularies: Optional[Vocabularies] = field(default=None, repr=False)
+    artifact_provenance: Mapping[str, object] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.config, NeuralPriorConfig):

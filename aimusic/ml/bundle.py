@@ -38,13 +38,19 @@ def save_vocabularies_json(path: Path, vocabularies: Vocabularies, style_config:
     path.write_text(
         json.dumps(export_vocabularies_json(vocabularies, style_config), indent=2, sort_keys=True),
         encoding="utf-8",
+        newline="\n",
     )
 
 
 def load_vocabularies_json(
     path: Path, *, edo: int | None = None,
 ) -> tuple[dict[str, Any], StyleConfig, Vocabularies]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    return decode_vocabularies_json(path.read_bytes(), edo=edo)
+
+def decode_vocabularies_json(
+    payload: bytes, *, edo: int | None = None,
+) -> tuple[dict[str, Any], StyleConfig, Vocabularies]:
+    data = json.loads(payload)
     export, style_config = vocabularies_from_export(data)
     if edo is None:
         edo = len(export["key"])

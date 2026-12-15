@@ -28,7 +28,7 @@ from aimusic.core.component_types import RenderRequest
 from aimusic.app.components import ComponentConfig, create_components, load_component_config
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, build_default_vocabularies
 from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render import TrackInstrumentConfig
@@ -192,17 +192,25 @@ def handle_generate(
         NullPrior() if getattr(args, "null_prior", False) else None
     )
     prior_bundle = getattr(args, "prior_bundle", None)
+    prior_details: dict[str, object] = {"mode": "algorithmic_neutral"}
     if prior_bundle:
-        try:
-            from aimusic.ml.inference import load_trained_neural_prior
-        except ImportError:
-            print(
-                "Error: --prior-bundle requires optional ML dependencies.\n"
-                "Install with: pip install -e '.[ml]'",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        prior = load_trained_neural_prior(prior_bundle)
+        if isinstance(prior, NullPrior):
+            raise ValueError("--null-prior and --prior-bundle are mutually exclusive.")
+        from aimusic.ml.inference import InferenceConfig, describe_prior, load_trained_neural_prior
+
+        runtime = InferenceConfig(
+            device=getattr(args, "prior_device", "cpu"),
+            dtype=getattr(args, "prior_dtype", "float32"),
+            batch_size=getattr(args, "prior_batch_size", 32),
+            cache_size=getattr(args, "prior_cache_size", 512),
+            on_unavailable=getattr(args, "prior_on_unavailable", "error"),
+        )
+        prior = load_trained_neural_prior(
+            prior_bundle, inference=runtime, edo=args.edo,
+            vocabularies=build_default_vocabularies(style_config, edo=args.edo),
+            memory_order=run_config.sb_config.memory_order if run_config.sb_config is not None else 1,
+        )
+        prior_details = describe_prior(prior)
     if component_config is not None and getattr(args, "components", None) is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
     components = create_components(
@@ -240,6 +248,7 @@ def handle_generate(
                 "output_dir": args.out,
                 "track_instruments": _build_track_instruments(args),
                 "prior_type": "null" if isinstance(prior, NullPrior) else "configured",
+                "prior": prior_details,
                 "components": components.provenance,
             }
         ),
@@ -345,6 +354,15 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print(f"Entropy:     {entropy_display} (Lower = More Confident)")
     print(f"Pruned dead: {sb.get('pruned_nodes')} nodes")
     print(f"Layer sizes: {sb.get('layer_sizes')}")
+
+    config = data.get("config")
+    prior_info = config.get("prior") if isinstance(config, dict) else None
+    if isinstance(prior_info, dict) and prior_info.get("mode"):
+        print(f"Prior mode:  {prior_info['mode']}")
+        if prior_info.get("model_family"):
+            print(f"Prior model: {prior_info['model_family']} {prior_info.get('model_version', '')}".rstrip())
+        if prior_info.get("reason"):
+            print(f"Prior status: {prior_info['reason']}")
 
     # --- Structural Timelines ---
     structure = data.get("structure", {})
@@ -541,8 +559,13 @@ def main() -> None:
         "--prior-bundle",
         type=str,
         default=None,
-        help="Path to a trained prior artifact bundle (requires optional [ml] extra).",
+        help="Use builtin or the directory of a trained prior artifact bundle.",
     )
+    gen_parser.add_argument("--prior-device", choices=("cpu",), default="cpu")
+    gen_parser.add_argument("--prior-dtype", choices=("float32", "float64"), default="float32")
+    gen_parser.add_argument("--prior-batch-size", type=int, default=32)
+    gen_parser.add_argument("--prior-cache-size", type=int, default=512)
+    gen_parser.add_argument("--prior-on-unavailable", choices=("error", "neutral"), default="error")
     gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
@@ -607,7 +630,13 @@ def main() -> None:
     midi_parser.set_defaults(func=handle_render_midi)
 
     args = parser.parse_args()
-    args.func(args)
+    if args.command == "generate":
+        try:
+            args.func(args)
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        args.func(args)
 
 if __name__ == "__main__":
     main()
