@@ -372,6 +372,9 @@ def handle_generate(
 ) -> None:
     """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
 
+    if not 0 <= getattr(args, "drum_humanize", 0.) <= 1:
+        print("Error: --drum-humanize must be between 0 and 1.", file=sys.stderr)
+        sys.exit(2)
     sections: Optional[tuple[PlanningSection, ...]] = None
     if getattr(args, "sections_file", None):
         sections_path = Path(args.sections_file)
@@ -876,6 +879,13 @@ def _write_generation(
         manifest.config_dump["fusion_density_bridge"] = {
             "target": target, "attacks_by_bar": {str(i + 1): n for i, n in counts.items()},
         }
+    if amount := getattr(args, "drum_humanize", 0.):
+        from aimusic.drum_humanizer import humanize_drums
+        score, report = humanize_drums(score, RNGKey(args.seed), amount)
+        manifest.config_dump["drum_humanize"] = report
+        if audit := manifest.config_dump.get("performance"):
+            from aimusic.drum_humanizer import update_drum_audit
+            update_drum_audit(score, audit["pulses"])
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
@@ -1214,6 +1224,8 @@ def main() -> None:
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
+    gen_parser.add_argument("--drum-humanize", type=float, default=0., metavar="AMOUNT",
+                            help="Seeded drum timing and touch from 0 (unchanged) to 1 (full).")
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)
     gen_parser.add_argument("--comping-density", type=float, default=0.55)

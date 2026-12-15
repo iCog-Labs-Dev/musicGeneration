@@ -224,3 +224,23 @@ schedules retain their own activity, budgets and phrasing.
 
 Inspect `config.fusion_flow` and `config.performance.pulses` for the
 offered hook, chosen motif, lead and keyboard levels, and realized attacks.
+
+### Drum humanization
+
+Pass `--drum-humanize 0.85` to `generate` for a clearly audible comparison.
+The default is zero. Values through 1 scale both timing and velocity.
+The seed determines the performance independently of the bridge RNG.
+Use the same seed, form, prior and instruments when comparing settings.
+
+This pass runs after the ensemble is arranged, before score and MIDI export.
+It retains the kit pattern, including existing ghost notes and fills. The
+kick stays close to the bass, backbeats sit a little later, and the hats
+alternate stronger downstrokes with lighter, later returning eighths.
+The kit shares small correlated changes in timing and force. Hits stay
+within their original bars, including across progressive-rock meter changes.
+
+The manifest keeps the original planned slots in `config.joint_rhythm`.
+`config.drum_humanize.voices` reports hit counts, mean and maximum absolute
+timing changes in milliseconds and velocity ranges by voice. Performance
+pulse counts and peak velocities reflect the rendered score. For isolated
+comparisons leave additional audio expressivization disabled.
