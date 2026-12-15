@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from math import isclose, isfinite
-from typing import TYPE_CHECKING, Any, Iterator, Tuple
+from typing import TYPE_CHECKING, Any, Iterator, Sequence, Tuple
 
 if TYPE_CHECKING:
     from aimusic.core.vocab import TokenVocabulary, Vocabularies

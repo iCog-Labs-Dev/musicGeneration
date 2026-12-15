@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple, cast
 
 import numpy as np
 
@@ -802,8 +802,8 @@ def run_method_a(
                 path=path,
                 edges=tuple(replace(edge, source=musical_state(edge.source),
                                     target=musical_state(edge.target)) for edge in sampled_path.edges),
-                debug=tuple({**item, "source": musical_state(item["source"]),
-                             "target": musical_state(item["target"])} for item in sampled_path.debug),
+                debug=tuple({**item, "source": musical_state(cast(BeatState, item["source"])),
+                             "target": musical_state(cast(BeatState, item["target"]))} for item in sampled_path.debug),
             )
 
     diagnostics = MethodAPlanDiagnostics(
@@ -934,10 +934,9 @@ def run_section_wise(
                 ([0] if index > 0 else []) + ([horizon - 1] if index < len(sections) - 1 else [])
             )))
             context = PriorContext(section_name=section.name, metadata=(
-                ("section_index", str(index)), ("section_start", str(section.start_time)),
-                ("section_end", str(section.end_time)),
-                ("boundary_level", str(section.boundary_level)),
-                ("target_tension_arc", repr(section.target_tension_arc)),
+                ("section_index", str(index)),
+                ("section_count", str(len(sections))),
+                ("section_boundary_level", str(section.boundary_level)),
             ))
             stream_id = f"section.{index}.{section.name}"
             graph, _ = build_sparse_graph(
@@ -1114,11 +1113,18 @@ def run_section_wise(
         ),
         endpoint_start_feasible_mass=results[0].start_mass.feasible_mass,
         endpoint_end_feasible_mass=results[-1].end_mass.feasible_mass,
+        memory_order=sb_config.memory_order,
     )
     edge_diagnostics = tuple(
         replace(item, time_index=item.time_index + result.section.start_time)
         for result in results for item in result.graph.diagnostics_for_path(result.path)
     )
+    if sb_config.memory_order > 1:
+        combined = tuple(musical_state(state) for state in combined)
+        edge_diagnostics = tuple(
+            replace(item, source=musical_state(item.source), target=musical_state(item.target))
+            for item in edge_diagnostics
+        )
     effective_endpoints = MethodAEndpoints(
         pi0=results[0].start_mass.effective,
         piT=replace(

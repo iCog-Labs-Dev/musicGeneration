@@ -275,6 +275,7 @@ class SBConfig:
     raise_on_non_convergence: bool = False
     backend_selection: SBBackend = SBBackend.NUMPY
     max_histories_per_state: Optional[int] = None
+    max_horizon_per_solve: Optional[int] = None
 
     def __post_init__(self) -> None:
         _require_int("horizon_t", self.horizon_t, minimum=1)

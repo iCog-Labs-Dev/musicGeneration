@@ -461,7 +461,6 @@ def _rescore_retained_edges_with_windows(
     provisional_layers = tuple(tuple(layer) for layer in edge_layers)
     rescored_layers: list[Tuple[Edge, ...]] = []
     diagnostic_layers: list[Tuple[EdgeScoreDiagnostics, ...]] = []
-    metric_options = {} if tonal_metric is None else {"tonal_metric": tonal_metric}
 
     for time_index, edges in enumerate(provisional_layers):
         successor_targets: dict[BeatState, Tuple[BeatState, ...]] = {}
@@ -513,7 +512,7 @@ def _rescore_retained_edges_with_windows(
             weights=weights,
             vocabularies=vocabularies,
             edo=edo,
-            **metric_options,
+            tonal_metric=tonal_metric,
         )
         offset = 0
         rescored_pairs: list[tuple[Edge, EdgeScoreDiagnostics]] = []
@@ -681,7 +680,7 @@ def build_sparse_graph(
     resolved_sb = SBConfig(d_max=d_max) if sb_config is None else sb_config
     if d_max != resolved_sb.d_max:
         raise ValueError("d_max must equal sb_config.d_max; proposal_budget controls proposals separately.")
-    max_horizon = getattr(resolved_sb, "max_horizon_per_solve", None)
+    max_horizon = resolved_sb.max_horizon_per_solve
     if max_horizon is not None and total_beats > max_horizon:
         raise ValueError(f"Graph horizon {total_beats} exceeds max_horizon_per_solve={max_horizon}.")
     history_quota = resolved_sb.max_histories_per_state if resolved_sb.memory_order > 1 else None
@@ -726,7 +725,6 @@ def build_sparse_graph(
         from aimusic.planning.candidates import MetricBoundCandidates
 
         resolved_candidates = MetricBoundCandidates(tonal_metric)
-    metric_options = {} if tonal_metric is None else {"tonal_metric": tonal_metric}
     stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
         {} if stitch_policy is not None else None
     )
@@ -820,7 +818,7 @@ def build_sparse_graph(
                     weights=weights,
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
-                    **metric_options,
+                    tonal_metric=tonal_metric,
                 )
                 if queries
                 else ()

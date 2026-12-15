@@ -151,13 +151,16 @@ def _resolve_query_time(time_index: Optional[int], t: Optional[int]) -> int:
     exactly what proposal guidance used to send. Agreement with the context's
     ``graph_time`` is enforced by ``PriorQuery``.
     """
-    if time_index is None and t is None:
+    if time_index is not None:
+        if t is not None and time_index != t:
+            raise ValueError(f"time_index={time_index} and t={t} disagree.")
+        return time_index
+    if t is None:
         raise ValueError(
             "A prior query needs the graph time: pass time_index (or t); there is no default."
         )
-    if time_index is not None and t is not None and time_index != t:
-        raise ValueError(f"time_index={time_index} and t={t} disagree.")
-    return t if time_index is None else time_index
+    return t
+
 
 
 def _top_k_prior_chord_ids(
@@ -554,7 +557,6 @@ def _candidate_generator(
     time_index: Optional[int] = None,
     *,
     t: Optional[int] = None,
-    *,
     tonal_metric: TonalMetric | None = None,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
