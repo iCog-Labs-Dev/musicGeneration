@@ -18,13 +18,18 @@
     }
   },
   "drums": {
-    "socal_instrument": "/Library/Application Support/Logic/Sampler Instruments/03 Drums & Percussion/04 Drum Kit Designer/Drum Kit Designer/Stereo/SoCal Kit.exs",
+    "socal_instrument": "/Library/Application Support/Logic/Sampler Instruments/03 Drums & Percussion/04 Drum Kit Designer/Drum Kit Designer/Stereo/Neo Soul Kit.exs",
     "socal_samples": "/Library/Application Support/Logic/EXS Factory Samples/Drum Kit Designer Consolidated/Drum Kit Designer/Stereo",
     "gain_db": -1
   },
   "lead": {
-    "woodwinds": "/Library/Application Support/Logic/Sampler Instruments/09 Orchestral/01 Woodwinds",
-    "woodwind_samples": "/Library/Application Support/GarageBand/Instrument Library/Sampler/Sampler Files",
-    "gain_db": -25.5
+    "plugin": "/Volumes/Sam SSD/Arturia/Analog Lab V/Analog Lab V.vst3",
+    "preset": "../../../outputs/lab-winds-73/Analog Flute.vstpreset",
+    "gain_db": 3.26,
+    "buffer_size": 256,
+    "midi_channel": 1,
+    "layer_preset": "../../../outputs/lab-winds-73/Aryan Glade.vstpreset",
+    "layer_gain_db": -16,
+    "verified_live_bends": true
   }
 }

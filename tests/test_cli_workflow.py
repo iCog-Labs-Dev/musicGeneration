@@ -194,7 +194,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
             folder = self._tmp / str(enabled)
             flags = ("--fusion-drums",) if enabled else ()
             result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--harmony", "rhythm-changes",
-                              "--seed", "42", "--beats", "20", "--out", str(folder), *flags)
+                              "--drum-humanize", "0", "--seed", "42", "--beats", "20", "--out", str(folder), *flags)
             self.assertEqual(result.returncode, 0, msg=result.stderr)
             takes.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
         off, on = takes
@@ -231,7 +231,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
             {"name": "Solo", "bars": 2, "lead_activity": 1},
         ]}))
         result = _run_cli("generate", "--arrangement", "fusion-prog", "--fusion-development",
-                          "--meter", "5/4", "--fusion-lead-form", str(form), "--out", str(self._tmp))
+                          "--meter", "5/4", "--fusion-lead-form", str(form), "--drum-humanize", "0", "--out", str(self._tmp))
         self.assertEqual(result.returncode, 0, msg=result.stderr + result.stdout)
         midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
         meter = next(msg for msg in midi.tracks[0] if msg.type == "time_signature")

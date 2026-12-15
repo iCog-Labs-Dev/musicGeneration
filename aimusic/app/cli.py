@@ -372,7 +372,9 @@ def handle_generate(
 ) -> None:
     """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
 
-    if not 0 <= getattr(args, "drum_humanize", 0.) <= 1:
+    if getattr(args, "drum_humanize", None) is None:
+        args.drum_humanize = .85 if getattr(args, "arrangement", None) == "fusion-prog" else 0.
+    if not 0 <= args.drum_humanize <= 1:
         print("Error: --drum-humanize must be between 0 and 1.", file=sys.stderr)
         sys.exit(2)
     sections: Optional[tuple[PlanningSection, ...]] = None
@@ -1224,8 +1226,8 @@ def main() -> None:
     gen_parser.add_argument("--fusion-drums", action="store_true",
                             help="Use the dynamic rhythm-section drum pass in fusion-prog.")
     gen_parser.add_argument("--subbeats-per-beat", type=int, default=4)
-    gen_parser.add_argument("--drum-humanize", type=float, default=0., metavar="AMOUNT",
-                            help="Seeded drum timing and touch from 0 (unchanged) to 1 (full).")
+    gen_parser.add_argument("--drum-humanize", type=float, metavar="AMOUNT",
+                            help="Seeded drum timing and touch from 0 (unchanged) to 1 (full). Defaults to 0.85 for fusion-prog and 0 otherwise.")
     gen_parser.add_argument("--drum-density", type=float, default=0.75)
     gen_parser.add_argument("--bass-density", type=float, default=0.60)
     gen_parser.add_argument("--comping-density", type=float, default=0.55)

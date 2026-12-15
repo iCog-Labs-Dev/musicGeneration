@@ -227,8 +227,10 @@ offered hook, chosen motif, lead and keyboard levels, and realized attacks.
 
 ### Drum humanization
 
-Pass `--drum-humanize 0.85` to `generate` for a clearly audible comparison.
-The default is zero. Values through 1 scale both timing and velocity.
+Fusion-prog defaults to 0.85. Other arrangements default to zero.
+Use `--drum-humanize 0` for exact grid comparisons. Values through 1 scale both timing and velocity.
+The local fusion audio profile uses the Neo Soul kit and Analog Flute
+with Aryan Glade layered at −16 dB. The lead gain is +3.26 dB.
 The seed determines the performance independently of the bridge RNG.
 Use the same seed, form, prior and instruments when comparing settings.
 

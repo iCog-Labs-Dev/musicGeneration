@@ -68,12 +68,15 @@ def test_cli_exports_humanized_drums_only(tmp_path, monkeypatch):
         out = tmp_path / str(amount)
         monkeypatch.setattr(sys, "argv", ["aimusic","generate","--arrangement","fusion-prog",
             "--beats","16","--seed","91","--no-prior","--no-rough-mix","--ensemble-groove",
-            "--out",str(out),"--drum-humanize",str(amount)])
+            "--out",str(out), *([] if amount is None else ["--drum-humanize",str(amount)])])
         cli.main()
         config = json.loads(next(out.glob("*_manifest.json")).read_text())["config"]
         return config, {t.name:t for t in mido.MidiFile(next(out.glob("*.mid"))).tracks}
     a, before = run(0)
     b, after = run(.85)
+    default, default_tracks = run(None)
+    assert default["drum_humanize"] == b["drum_humanize"]
+    assert default_tracks == after
     assert "drum_humanize" not in a and b["drum_humanize"]["amount"] == .85
     assert a["joint_rhythm"] == b["joint_rhythm"]
     assert before.pop("drums") != after.pop("drums")
