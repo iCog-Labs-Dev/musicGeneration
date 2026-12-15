@@ -269,6 +269,7 @@ class EdgeScoreDiagnostics:
     stitch_cost: float = 0.0
     target_groove_energy: float | None = None
     realized_groove_energy: float | None = None
+    performance_contribution: float = 0.0
     groove_energy_contribution: float = 0.0
 
     @property
@@ -303,6 +304,7 @@ class EdgeScoreDiagnostics:
             "target_groove_energy": self.target_groove_energy,
             "realized_groove_energy": self.realized_groove_energy,
             "groove_energy_contribution": self.groove_energy_contribution,
+            "performance_contribution": self.performance_contribution,
         }
 
 

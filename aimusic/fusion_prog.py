@@ -12,6 +12,8 @@ from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies
 from aimusic.decode import head_pitch_class
 from aimusic.fusion_drums import contour_fusion_drums
+from aimusic.performance import realize_performance
+from aimusic.planning.performance import Performance
 from aimusic.harmony import HarmonyChord
 from aimusic.render.midi_render import TrackInstrumentConfig
 
@@ -156,6 +158,8 @@ def arrange_fusion_prog(
     pocket_ms: float = 0.0,
     beats_per_bar: int = 4,
     distinct_grooves: bool = False,
+    performance: Performance | None = None,
+    lead_bends: bool = False,
 ) -> FusionArrangement:
     """Voice and phrase the bridge's harmony and lead targets in a fusion style."""
     states = path[:-1]
@@ -290,6 +294,8 @@ def arrange_fusion_prog(
                     hit("comping", pitch, slot + onset, duration,
                         (96 if onset == 0 else 85) - 5 * voice, delay=4)
 
+        if performance:
+            continue
         phrase_bar = bar % 8
         lead_pattern: tuple[tuple[int, int], ...]
         if bar == bars - 1:
@@ -318,11 +324,14 @@ def arrange_fusion_prog(
     score = Score(tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h))), ticks, tempo_bpm, sections)
     if expressive_drums:
         score = contour_fusion_drums(score, states, vocabularies, key=key, edo=edo,
-                                    beats_per_bar=beats_per_bar, cymbal_patterns=tuple(cymbal_patterns))
+                                    beats_per_bar=beats_per_bar, cymbal_patterns=tuple(cymbal_patterns),
+                                    performance=performance)
     if bass_kick_mode is not None:
         score = _apply_bass_kick_pocket(score, chords, chord_labels, mode=bass_kick_mode,
                                         pocket_ms=pocket_ms, bass_register=bass_register, edo=edo, key=key,
                                         beats_per_bar=beats_per_bar)
+    if performance:
+        score = realize_performance(score, tuple(path), vocabularies, performance, harmony, edo, bends=lead_bends)
     return FusionArrangement(score, tuple(chord_labels), key_labels, tuple(groove_labels))
 
 

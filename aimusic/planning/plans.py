@@ -25,6 +25,7 @@ from aimusic.core.rng import RNGKey, allocate_named_keys, random_unit
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderResult
 from aimusic.planning.protocols import CandidateGenerator
+from aimusic.planning.performance import Performance, PlayingState, expand_performance
 from aimusic.core.vocab import TonalContext, Vocabularies, build_tonal_context
 from aimusic.planning.graph import EdgeScoreDiagnostics, SparseGraph, build_sparse_graph
 from aimusic.planning.endpoint_feasibility import (  # noqa: F401  (re-exported)
@@ -236,7 +237,7 @@ def _parse_beat_state(val: Any) -> BeatState:
     if isinstance(val, BeatState):
         return val
     if isinstance(val, dict):
-        return BeatState(
+        state = BeatState(
             meter_id=int(val["meter_id"]),
             beat_in_bar=int(val["beat_in_bar"]),
             boundary_lvl=int(val["boundary_lvl"]),
@@ -246,6 +247,7 @@ def _parse_beat_state(val: Any) -> BeatState:
             head_id=int(val["head_id"]),
             groove_id=int(val["groove_id"]),
         )
+        return PlayingState(**vars(state), motif=val["motif"]) if "motif" in val else state
     raise TypeError(f"Cannot parse BeatState from {val!r}")
 
 
@@ -277,6 +279,7 @@ class TransitionDiagnostic:
     stitch_cost: float = 0.0
     final_log_weight: float = 0.0
     right_context_states: Tuple[BeatState, ...] = ()
+    performance_contribution: float = 0.0
     groove_energy_contribution: float = 0.0
     target_groove_energy: float | None = None
     realized_groove_energy: float | None = None
@@ -312,7 +315,7 @@ class TransitionDiagnostic:
             "section_style_contribution",
             "stitch_cost",
             "final_log_weight",
-            "groove_energy_contribution",
+            "groove_energy_contribution", "performance_contribution",
         ):
             val = getattr(self, name)
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not np.isfinite(val):
@@ -341,7 +344,7 @@ class TransitionDiagnostic:
             - self.target_tension_contribution
             - self.section_style_contribution
             - self.stitch_cost
-            + self.groove_energy_contribution
+            + self.groove_energy_contribution + self.performance_contribution
         )
         diff = abs(self.final_log_weight - expected)
         if diff > tol:
@@ -389,6 +392,7 @@ class TransitionDiagnostic:
                 "groove_energy_deviation": self.groove_energy_deviation,
                 "groove_energy_contribution": self.groove_energy_contribution,
             } if self.target_groove_energy is not None or self.groove_energy_contribution else {}),
+            **({"performance_contribution": self.performance_contribution} if self.performance_contribution else {}),
             "final_log_weight": self.final_log_weight,
             "right_context_states": [s.to_dict(vocabularies) for s in self.right_context_states],
             # Legacy fields for backward compatibility
@@ -460,7 +464,7 @@ class TransitionDiagnostic:
         else:
             final_log_weight = float(
                 data_contribution + gttm_contribution - t_contrib - s_contrib - stitch_cost
-                + groove_energy_contribution
+                + groove_energy_contribution + float(data.get("performance_contribution", 0.0))
             )
 
         right_contexts_raw = data.get("right_context_states", ())
@@ -489,6 +493,7 @@ class TransitionDiagnostic:
             section_style_energy=s_energy,
             section_style_contribution=s_contrib,
             stitch_cost=stitch_cost,
+            performance_contribution=float(data.get("performance_contribution", 0.0)),
             groove_energy_contribution=groove_energy_contribution,
             target_groove_energy=None if target_groove_energy is None else float(target_groove_energy),
             realized_groove_energy=None if realized_groove_energy is None else float(realized_groove_energy),
@@ -1362,13 +1367,14 @@ def run_method_a(
     vocabularies: Optional[Vocabularies] = None,
     meter_form: tuple[tuple[str, int], ...] = (),
     harmony_form: tuple[tuple[int, str], ...] = (),
+    performance: Performance | None = None,
     stitch_policy: Optional[StitchPolicy] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
 ) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
     """Run Method A, optionally fixing the meter and pulse count of each section."""
     if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
-        if meter_form or harmony_form:
+        if meter_form or harmony_form or performance:
             raise ValueError("Meter and harmony forms require a single bridge across all sections.")
         return run_section_wise(
             run_config, key=key, prior=prior, vocabularies=vocabularies,
@@ -1488,6 +1494,8 @@ def run_method_a(
         tonal_metric=tonal_metric,
         candidate_generator=candidate_generator,
     )
+    if performance is not None:
+        graph = expand_performance(graph, performance, resolved_vocabs)
     _logger.info(f"Graph built: {len(graph.layers)} layers, {sum(len(l.states) for l in graph.layers)} states")
     # feasibility (L1 + L2 max-flow) -> fallback by policy -> build_sb_problem ->
     # solve_sb -> convergence + marginal validation. Raises on any failure, so path
@@ -1613,6 +1621,7 @@ def run_method_a(
             section_style_energy=float(edge_diag.section_style_energy),
             section_style_contribution=float(edge_diag.section_style_contribution),
             stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+            performance_contribution=edge_diag.performance_contribution,
             groove_energy_contribution=edge_diag.groove_energy_contribution,
             target_groove_energy=edge_diag.target_groove_energy,
             realized_groove_energy=edge_diag.realized_groove_energy,

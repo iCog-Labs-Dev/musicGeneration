@@ -65,7 +65,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertIn("sb_stats", manifest_data)
 
     def test_fusion_prog_exports_arranged_chords_and_midi_mix(self) -> None:
-        result = _run_cli("generate", "--arrangement", "fusion-prog", "--beats", "8",
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--beats", "8",
                           "--seed", "42", "--out", str(self._tmp))
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
@@ -111,7 +111,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
                 for enabled in (False, True):
                     folder = self._tmp / f"{chart}-{enabled}"
                     flags = ("--melodic-rules",) if enabled else ()
-                    result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", chart,
+                    result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--harmony", chart,
                                       "--seed", "42", "--out", str(folder), *flags)
                     self.assertEqual(result.returncode, 0, msg=result.stderr)
                     scores.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
@@ -193,7 +193,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         for enabled in (False, True):
             folder = self._tmp / str(enabled)
             flags = ("--fusion-drums",) if enabled else ()
-            result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "rhythm-changes",
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--harmony", "rhythm-changes",
                               "--seed", "42", "--beats", "20", "--out", str(folder), *flags)
             self.assertEqual(result.returncode, 0, msg=result.stderr)
             takes.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
@@ -244,10 +244,35 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         for bar in range(4):
             start = bar * 2400
             self.assertLessEqual({start + 11, start + 1440 + 11}, kicks)
-            self.assertLessEqual({start + 960, start + 1920}, backbeat)
+            self.assertLessEqual({start + 965, start + 1925}, backbeat)
         self.assertEqual({n["ton"] // 2400 for n in notes if n["track"] == "lead"}, {2, 3})
         manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
         self.assertEqual(manifest["config"]["meter_grouping"], [3, 2])
+        self.assertEqual(len(manifest["config"]["joint_rhythm"]["bars"]), 4)
+
+    def test_fusion_density_bridge_freezes_backing_and_redistributes_attacks(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 1, "lead_activity": 0},
+            {"name": "Solo", "bars": 4, "lead_activity": 1, "max_phrase_bars": 4,
+             "max_notes_per_bar": 3},
+        ]}))
+        scores = []
+        for name, options in (("base", ["--no-bridge-performance"]), ("bridge", ["--fusion-lead-note-target", "36"])):
+            out = self._tmp / name
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--fusion-development",
+                              "--meter", "5/4", "--fusion-lead-form", str(form), "--seed", "73",
+                              "--out", str(out), *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            scores.append(json.loads(next(out.glob("*_score.json")).read_text())["note_events"])
+        a, b = scores
+        self.assertEqual([n for n in a if n["track"] != "lead"], [n for n in b if n["track"] != "lead"])
+        lead = [n for n in b if n["track"] == "lead"]
+        self.assertEqual(len(lead), 36)
+        self.assertTrue(all(n["ton"] >= 2400 for n in lead))
+        self.assertTrue(all(x["toff"] <= y["ton"] for x, y in zip(lead, lead[1:])))
+        config = json.loads(next(out.glob("*_manifest.json")).read_text())["config"]
+        self.assertEqual(sum(config["fusion_density_bridge"]["attacks_by_bar"].values()), 36)
 
     def test_fusion_prog_rejects_unsupported_edo(self) -> None:
         result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "17",
@@ -277,6 +302,7 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
         self.assertTrue(manifest["sb_stats"]["converged"])
         self.assertEqual(manifest["config"]["path_pulses"], 244)
+        self.assertEqual(len(manifest["config"]["joint_rhythm"]["bars"]), 44)
         path = [json.loads(line) for line in next(self._tmp.glob("run_*/beatstates.jsonl")).read_text().splitlines()]
         self.assertEqual([item["beat_in_bar"] for item in path[:8]], list(range(7)) + [0])
         self.assertEqual(len(path), 245)

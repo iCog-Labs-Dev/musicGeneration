@@ -216,6 +216,15 @@ python3 -m aimusic.app.cli generate \
   --out ./outputs
 ```
 
+#### Bridge performance for both genres
+
+The fusion and progressive-rock CLI presets use joint lead performance
+planning and a conditional bass and drum bridge by default. Use
+`--no-joint-rhythm` for the previous rhythm arranger. Add `--bridge-comping`
+to let another conditional bridge select keyboard voicings and attacks. See [bridge performance](docs/bridge-performance.md) for the candidate
+vocabularies, section controls, comparison flags and audit fields. Use
+`--no-bridge-performance` to replay the earlier arrangers.
+
 #### Fusion/prog arrangement
 
 ```bash
@@ -225,7 +234,7 @@ python -m aimusic.app.cli generate --arrangement fusion-prog \
 
 The Method A bridge chooses key, chord, melodic head, and groove on each beat.
 The arranger adds fusion chord extensions, coordinates the kick and bass, and
-sets the placement and articulation of comping and lead notes. A full 32-bar
+articulates the planned lead and places the comping. A full 32-bar
 form includes the organ and overdriven-guitar bridge at bars 17–24. Use 12-EDO or
 19-EDO, 4/4, and whole bars. Set a track's density to `0` to mute it.
 `--track-program` can override that track's program for the whole run.
@@ -400,7 +409,7 @@ by default. A 7/8 guitar riff alternates with 4/4 choruses and a 5/4 bridge.
 The Method A bridge runs across the fixed section lengths and meters. It
 chooses key, chord, groove, and melodic head at each native pulse. The guitar,
 bass, and organ follow the selected harmony, and the lead uses the selected
-melodic heads at the arranger's note onsets. In 7/8, each of the seven
+melodic heads at the planned entrances. In 7/8, each of the seven
 eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
 2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
 and bar positions. Use `--tempo-bpm` to change the speed.
@@ -419,19 +428,15 @@ To steer this form, pass `--sections-file` with the preset's section names and
 ranges on its native meter pulse grid. In the 254-quarter-note form the ranges
 are 0–28, 28–112, 112–160, 160–220, 220–304, and 304–352.
 `--lambda-groove-energy` lets the selected groove and energy arc steer 7/8
-riff pickups. With the motif lead active, `--lambda-target-tension` uses the
-selected path's tension deviations to place lead answers in the guitar gaps.
-Set both weights to zero for the unconditioned arrangement with the same
-section file. The manifest records the selected transition scores.
+riff pickups. `--lambda-target-tension` controls the structural
+tension penalty. The performance layer also uses the supplied curves for
+motif scoring and expression, even when the two structural weights are zero.
 
-Add `--prog-tension-phrasing` to the motif lead and the same section file to
-choose build, hold, or resolve phrasing from the target and realized tension
-trajectory. Toggle this flag with both bridge weights held fixed to compare
-articulation and timing over the same sampled path. Lead pitches and the final
-tonic phrase stay fixed.
-
-When the motif and a section file are supplied, tension phrasing is on by
-default. Pass `--no-prog-tension-phrasing` for the original phrasing.
+With a motif and section file, `--prog-tension-phrasing` is on by default.
+Rising, flat and falling tension favor build, hold and resolve variants.
+Use `--no-prog-tension-phrasing` for neutral articulation. The joint solver
+can change other parts when these preferences change. For the older fixed-path
+phrasing comparison, use `--no-bridge-performance` on both runs.
 
 For local genre prior defaults, put `music-generation-priors.json` beside the
 checkout. Map `fusion-prog` and `progressive-rock` to trained bundle directories
@@ -455,7 +460,6 @@ produce MIDI with the configured prior and skip automatic audio rendering.
 In a checkout without a configured prior, the preset can run with GTTM scores
 alone. To produce a prog-rock count prior, train with the denominator-aware
 grid and load that bundle:
-
 
 ```bash
 python -m aimusic.ml.cli train --midi-dir ./corpus --output ./prog-prior \

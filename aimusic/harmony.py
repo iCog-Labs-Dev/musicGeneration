@@ -14,6 +14,7 @@ from aimusic.decode import head_pitch_class
 # independently so the same progression can be compared across seeds.
 HARMONY_CHARTS = {
     "major-ii-v-i": "Dm7 G7 Cmaj7 Cmaj7",
+    "minor-i-iv-v": "Cm9 Cm9 Fm9 Gm7",
     "minor-ii-v-i": "Bm7b5 E7 Am7 Am7",
     "turnaround": "Cmaj7 Am7 Dm7 G7",
     "turnaround-secondary": "Cmaj7 A7 Dm7 G7",

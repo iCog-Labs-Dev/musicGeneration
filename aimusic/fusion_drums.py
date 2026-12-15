@@ -1,4 +1,4 @@
-"""A drum-only performance pass for the 32-bar fusion form."""
+"""Fusion kit contours from the performance plan or legacy 32-bar cycle."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Sequence
 
 from aimusic.core.core_types import BeatState, NoteEvent, Score
 from aimusic.core.rng import RNGKey
+from aimusic.planning.performance import Performance
 from aimusic.core.vocab import Vocabularies
 
 
@@ -14,6 +15,7 @@ def contour_fusion_drums(
     score: Score, states: Sequence[BeatState], vocabularies: Vocabularies, *, key: RNGKey, edo: int = 12,
     beats_per_bar: int = 4,
     cymbal_patterns: tuple[tuple[int, ...], ...] = (),
+    performance: Performance | None = None,
 ) -> Score:
     """Revoice the kit around the existing bass attacks and harmonic arrivals."""
     drums = [note for note in score.note_events if note.track == "drums"]
@@ -31,12 +33,25 @@ def contour_fusion_drums(
     chords = [vocabularies.chords.token_for_id(state.chord_id) for state in states]
     syncopated = [vocabularies.grooves.token_for_id(state.groove_id).family == "syncopated" for state in states]
 
+    phrase_bar = 0
     for bar in range(len(states) // beats_per_bar):
-        section, phrase_bar = divmod(bar % 32, 8)
+        if performance:
+            index = bar * beats_per_bar
+            pulse = performance.pulses[index]
+            if not bar or pulse.entry:
+                phrase_bar = 0
+            else:
+                phrase_bar += 1
+            section = 2 if pulse.energy >= .72 else 1 if pulse.energy >= .42 else 0
+            phrase_end = (performance.pulses[index + beats_per_bar - 1].ending
+                          or (index + beats_per_bar < len(states) and states[index + beats_per_bar].boundary_lvl >= 2))
+            level = round(16 * pulse.energy + 5 * pulse.tension)
+        else:
+            section, phrase_bar = divmod(bar % 32, 8)
+            phrase_end = bar % 4 == 3
+            level = (0, 8, 18, 4)[section] + phrase_bar // 2
         solo = section == 2
         tail = section == 3
-        phrase_end = bar % 4 == 3
-        level = (0, 8, 18, 4)[section] + phrase_bar // 2
         start = bar * bar_ticks
         next_bar = start + bar_ticks
         hands: dict[int, tuple[int, int, int]] = {}
@@ -58,7 +73,8 @@ def contour_fusion_drums(
         for slot in sorted(kicks):
             strike(slot, 36, (92 if slot % 4 == 0 else 80) + level)
 
-        backbeat = 37 if section == 0 or (tail and phrase_bar < 4) else 38
+        quiet_entry = performance is not None and pulse.entry and pulse.energy < .6
+        backbeat = 37 if section == 0 or quiet_entry or (tail and phrase_bar < 4) else 38
         for slot in backbeats:
             hands[slot] = (backbeat, (80 if backbeat == 37 else 90) + level, 1)
         if syncopated[bar * beats_per_bar + 2] or phrase_bar % 2 == 1:
@@ -74,7 +90,7 @@ def contour_fusion_drums(
         next_pulse = (bar + 1) * beats_per_bar
         cadence = (next_pulse < len(chords) and chords[next_pulse - 1].quality == "7"
                    and chords[next_pulse].quality == "maj")
-        if cadence and (phrase_end or (solo and phrase_bar % 2 == 1)):
+        if cadence and (performance is not None or phrase_end or (solo and phrase_bar % 2 == 1)):
             hands[slots_per_bar - 2] = (38, 96 + level, 1)
             strike(slots_per_bar - 2, 49, 88 + level, 2)
         if (solo and phrase_bar == 0) or (tail and phrase_bar == 0):
@@ -86,7 +102,7 @@ def contour_fusion_drums(
                        for onset in cymbal_patterns[bar * beats_per_bar + beat]]
         elif section in (1, 2) and (phrase_bar % 2 == 1 or solo):
             cymbals.extend((5, 11) if not solo else range(3, slots_per_bar, 4))
-        for slot in sorted(cymbals):
+        for slot in sorted(set(cymbals)):
             if (fill and slot >= slots_per_bar - 3) or (slot in hands and slot not in backbeats):
                 continue
             bell_slots = (0, 6, 12, 18) if beats_per_bar == 5 else (0, 6, 8, 14)
@@ -94,7 +110,7 @@ def contour_fusion_drums(
             if section in (1, 2) and slot == slots_per_bar - 2 and phrase_bar % 2 == 1:
                 pitch = 46
             strike(slot, pitch, (59 if slot % 4 == 0 else 49 if slot % 2 == 0 else 42) + level,
-                   2 if pitch in (46, 51, 53) else 1)
+                   2 if pitch in (46, 51, 53) and slot + 1 not in cymbals else 1)
         for slot, (pitch, velocity, length) in sorted(hands.items()):
             strike(slot, pitch, velocity, length)
 

@@ -75,3 +75,28 @@ def test_fusion_finale_has_late_peak_shells_and_rolled_tonic():
     assert all(note.toff == 17 * 2400 for note in chord)
     assert any(note.track == "drums" and note.h == 49 and note.ton == start for note in ending)
     assert next(note for note in resolved.note_events if note.track == "lead").toff == start
+
+
+def test_density_path_reproducible_and_respects_endpoints():
+    import pytest
+    from aimusic.core.config import StyleConfig
+    from aimusic.core.core_types import BeatState
+    from aimusic.core.vocab import build_default_vocabularies
+    from aimusic.planning.fusion_density import plan_lead_density
+    from aimusic.planning.fusion_lead_form import FusionLeadSection
+
+    vocab = build_default_vocabularies(StyleConfig(groove_families=("straight", "syncopated")))
+    active = schedule_lead_form((FusionLeadSection("Solo", 8, 1, max_phrase_bars=8),))
+    def sample(total, groove="straight_16ths"):
+        path = tuple(BeatState(0, i % 4, 0, 0, 0, 0, vocab.heads.token_for_label("root").id,
+                               vocab.grooves.token_for_label(groove if i < 16 else "straight_16ths").id)
+                     for i in range(33))
+        return plan_lead_density(path, vocab, active, 4, total, RNGKey(73))
+
+    assert sample(45) == sample(45)
+    assert sample(45) != sample(45, "syncopated_16ths")
+    assert sample(45) != sample(45, "straight_8ths")
+    for total in (16, 45, 104):
+        assert sum(sample(total).values()) == total
+    with pytest.raises(ValueError):
+        sample(105)

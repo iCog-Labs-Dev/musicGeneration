@@ -18,6 +18,11 @@ _LEAD_RHYTHMS = (
     (tuple(i / 6 for i in range(6)), 1.0),
 )
 _SCALES = {
+    "Dm7": ((0, 2, 3, 5, 7, 9, 10), (2, 3, 9)),
+    "G7": ((0, 2, 4, 5, 7, 9, 10), (4, 9, 10)),
+    "Cmaj7": ((0, 2, 4, 5, 7, 9, 11), (2, 4, 11)),
+    "Cm9": ((0, 2, 3, 5, 7, 8, 10), (2, 3, 10)),
+    "Gm7": ((0, 1, 3, 5, 7, 8, 10), (3, 5, 10)),
     "C7#11": ((0, 2, 4, 6, 7, 9, 10), (6, 9, 4)),
     "Fm9": ((0, 2, 3, 5, 7, 9, 10), (9, 2, 3)),
     "Bb13": ((0, 2, 4, 5, 7, 9, 10), (9, 4, 10)),
@@ -223,7 +228,7 @@ def develop_fusion_comping(
     return _sorted_score(score, notes)
 
 
-def resolve_fusion_finale(score: Score, *, beats_per_bar: int, bars: int, pocket_ms: float) -> Score:
+def resolve_fusion_finale(score: Score, *, tonic: str = FUSION_FINALE_CHORD, beats_per_bar: int, bars: int, pocket_ms: float) -> Score:
     """Close the chart with a rolled tonic chord, bass root, and crash."""
     beat = score.ticks_per_beat
     end = bars * beats_per_bar * beat
@@ -240,7 +245,8 @@ def resolve_fusion_finale(score: Score, *, beats_per_bar: int, bars: int, pocket
             note = replace(note, toff=start, pitch_curve=curve)
         notes.append(note)
     if "comping" in tracks:
-        for i, pitch in enumerate((48, 55, 59, 62, 64, 66)):
+        voicing = {"Cmaj7": (48, 55, 59, 64), "Cm9": (48, 55, 58, 62, 63), FUSION_FINALE_CHORD: (48, 55, 59, 62, 64, 66)}
+        for i, pitch in enumerate(voicing[tonic]):
             notes.append(NoteEvent(start + i * round(beat / 24), end, pitch, (99 - 3 * i) / 127,
                                    track="comping"))
     if "bass" in tracks:
