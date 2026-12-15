@@ -39,6 +39,46 @@ def state(
 
 
 class TestSparseGraphBuilder(unittest.TestCase):
+    def test_groove_energy_reweights_edges_without_changing_graph_support(self):
+        timeline = SectionTimeline(
+            (PlanningSection("Build", 0, 3, 2, target_groove_energy_arc=(0.4, 1.0)),),
+            total_beats=3,
+        )
+        weight = 100
+
+        def build(energy_weight):
+            graph, _ = build_sparse_graph(
+                self.start_layer, self.end_layer, 3, sb_config=self.sb_config,
+                style_config=self.style, vocabularies=VOCABS, key=RNGKey(42),
+                d_max=self.sb_config.d_max, timeline=timeline,
+                weights=PriorWeights(lambda_groove_energy=energy_weight),
+            )
+            return graph
+
+        off, on = build(0), build(weight)
+        self.assertEqual(on.layers, off.layers)
+        self.assertNotEqual(on.edges_by_time[0], off.edges_by_time[0])
+        for time, (on_layer, off_layer) in enumerate(zip(
+            on.edge_diagnostics_by_time, off.edge_diagnostics_by_time, strict=True
+        )):
+            off_by_edge = {(edge.source, edge.target): edge for edge in off_layer}
+            self.assertEqual({(edge.source, edge.target) for edge in on_layer}, set(off_by_edge))
+            for edge in on_layer:
+                baseline = off_by_edge[edge.source, edge.target]
+                self.assertEqual(baseline.groove_energy_contribution, 0)
+                self.assertEqual(edge.target_tension_contribution, baseline.target_tension_contribution)
+                if time == 2:
+                    self.assertIsNone(edge.target_groove_energy)
+                    self.assertEqual(edge.final_log_weight, baseline.final_log_weight)
+                    continue
+                expected_target = (0.7, 1.0)[time]
+                self.assertAlmostEqual(edge.target_groove_energy, expected_target)
+                self.assertEqual(edge.realized_groove_energy, baseline.realized_groove_energy)
+                self.assertAlmostEqual(
+                    edge.final_log_weight, baseline.final_log_weight
+                    - weight * (edge.realized_groove_energy - expected_target)**2,
+                )
+
     def test_endpoint_heuristic_is_computed_once_per_candidate_per_layer(self):
         with patch.object(graph_module, "_pruning_score", wraps=graph_module._pruning_score) as heuristic:
             build_sparse_graph(self.start_layer, self.end_layer, 3, sb_config=self.sb_config,

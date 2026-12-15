@@ -202,6 +202,8 @@ def apply_meter_constraints(
     next_candidate: BeatState,
     style_config: StyleConfig,
     vocabularies: Vocabularies,
+    *,
+    form_join: bool = False,
 ) -> tuple[bool, Optional[str]]:
     allowed_meter_ids = set(_allowed_meter_ids(style_config, vocabularies))
 
@@ -209,6 +211,11 @@ def apply_meter_constraints(
         return False, "meter_not_allowed"
 
     if prev_state.meter_id != next_candidate.meter_id:
+        if form_join:
+            source_width = beats_per_bar(prev_state.meter_id, vocabularies.meters.id_map)
+            if prev_state.beat_in_bar != source_width - 1 or next_candidate.beat_in_bar != 0:
+                return False, "form_meter_change_requires_barline"
+            return True, None
         if prev_state.boundary_lvl < 2:
             return False, "meter_change_requires_phrase_boundary"
         if prev_state.beat_in_bar != 0:
@@ -224,11 +231,13 @@ def apply_position_constraints(
     next_candidate: BeatState,
     style_config: Optional[StyleConfig] = None,
     vocabularies: Optional[Vocabularies] = None,
+    *,
+    form_join: bool = False,
 ) -> tuple[bool, Optional[str]]:
     resolved_style = _resolved_style(style_config)
     resolved_vocabs = _resolved_vocabs(vocabularies)
     meter_ok, meter_reason = apply_meter_constraints(
-        prev_state, next_candidate, resolved_style, resolved_vocabs
+        prev_state, next_candidate, resolved_style, resolved_vocabs, form_join=form_join
     )
     if not meter_ok:
         return False, meter_reason
@@ -244,6 +253,12 @@ def apply_position_constraints(
     )
     if next_candidate.beat_in_bar != expected_beat:
         return False, "non_contiguous_beat_progression"
+
+    if form_join and (
+        next_candidate.beat_in_bar != 0
+        or next_candidate.boundary_lvl != resolved_vocabs.boundaries.token_for_label("section").id
+    ):
+        return False, "form_join_requires_section_boundary"
 
     strong = _is_strong_beat(
         next_candidate.meter_id,
@@ -332,10 +347,13 @@ def is_legal_transition(
     next_candidate: BeatState,
     style_config: StyleConfig,
     vocabularies: Vocabularies,
+    *,
+    form_join: bool = False,
 ) -> tuple[bool, Optional[str]]:
     checks = (
-        apply_meter_constraints(prev_state, next_candidate, style_config, vocabularies),
-        apply_position_constraints(prev_state, next_candidate, style_config, vocabularies),
+        apply_position_constraints(
+            prev_state, next_candidate, style_config, vocabularies, form_join=form_join
+        ),
         apply_role_constraints(prev_state, next_candidate, vocabularies),
         apply_boundary_and_groove_constraints(prev_state, next_candidate, vocabularies),
     )
@@ -373,7 +391,12 @@ def propose_boundary_levels(
     section: Optional[PlanningSection] = None,
     section_guided_proposals: bool = False,
     t: Optional[int] = None,
+    *,
+    form_join: bool = False,
 ) -> Tuple[int, ...]:
+    if form_join:
+        return (vocabularies.boundaries.token_for_label("section").id,) if next_beat_in_bar == 0 else ()
+
     proposals = [vocabularies.boundaries.token_for_label("none").id]
     if _is_strong_beat(next_meter_id, next_beat_in_bar, vocabularies):
         proposals.append(vocabularies.boundaries.token_for_label("local").id)
@@ -580,6 +603,9 @@ def _candidate_generator(
     t: Optional[int] = None,
     *,
     tonal_metric: TonalMetric | None = None,
+    form_meter_id: Optional[int] = None,
+    form_chord_id: Optional[int] = None,
+    form_join: bool = False,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
     current_key = key
@@ -635,7 +661,9 @@ def _candidate_generator(
         return pref_shuffled + other_shuffled
 
     sec_arg = sec if section_guided_proposals else None
-    for meter_id in _shuffled_prioritized(propose_meter_ids(prev_state, style, vocabs, section=sec_arg), sec_meter_ids):
+    meters = ((form_meter_id,) if form_meter_id is not None else
+              propose_meter_ids(prev_state, style, vocabs, section=sec_arg))
+    for meter_id in _shuffled_prioritized(meters, sec_meter_ids):
         beat_in_bar = _next_beat_index(prev_state, meter_id, vocabs)
         for bound_lvl in _shuffled_prioritized(
             propose_boundary_levels(
@@ -647,6 +675,7 @@ def _candidate_generator(
                 section=sec,
                 section_guided_proposals=section_guided_proposals,
                 t=t,
+                form_join=form_join,
             ),
             sec_boundary_ids,
         ):
@@ -658,10 +687,11 @@ def _candidate_generator(
                         ),
                       sec_key_ids,
                     ):
-                        for chord_id in _shuffled_prioritized(propose_chord_ids(
+                        chord_ids = ((form_chord_id,) if form_chord_id is not None else propose_chord_ids(
                             prev_state, key_id, meter_id, beat_in_bar, bound_lvl,
                             role_id, groove_id, prior, context, vocabs, edo=edo, tonal_metric=tonal_metric
-                        )):
+                        ))
+                        for chord_id in _shuffled_prioritized(chord_ids):
                             for head_id in _shuffled_prioritized(propose_head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id, vocabs)):
                                 yield BeatState(
                                     meter_id=meter_id,
@@ -699,6 +729,9 @@ def get_valid_next_states(
     section_guided_proposals: bool = False,
     *,
     tonal_metric: TonalMetric | None = None,
+    form_meter_id: Optional[int] = None,
+    form_chord_id: Optional[int] = None,
+    form_join: bool = False,
 ) -> tuple[CandidateGenerationResult, RNGKey]:
     """Generate a bounded pool of legal BeatState successors for one source state.
 
@@ -775,6 +808,9 @@ def get_valid_next_states(
         key,
         resolved_edo,
         key_state,
+        form_meter_id=form_meter_id,
+        form_chord_id=form_chord_id,
+        form_join=form_join,
         section_view=effective_sec_view,
         section=sec,
         section_guided_proposals=effective_section_guided,
@@ -794,7 +830,7 @@ def get_valid_next_states(
 
         # 3. Validate (legality checks are never bypassed, prior-guided or not).
         legal, reason = is_legal_transition(
-            prev_state, candidate, resolved_style, resolved_vocabs
+            prev_state, candidate, resolved_style, resolved_vocabs, form_join=form_join
         )
         if legal:
             accepted.append(candidate)
@@ -810,7 +846,9 @@ def get_valid_next_states(
 
     # Section-start boundary level guarantee:
     target_bnd = getattr(sec, "boundary_level", 0) if sec is not None else 0
-    if effective_section_guided and is_start and target_bnd > 0:
+    # Prescribed form joins use the structural boundary, even when the
+    # section's soft preference asks for a weaker boundary level.
+    if not form_join and effective_section_guided and is_start and target_bnd > 0:
         has_target_bnd = any(c.boundary_lvl == target_bnd for c in accepted)
         if not has_target_bnd:
             fallback_candidate = None
@@ -950,9 +988,14 @@ class MetricBoundCandidates:
         edo: int | None = None,
         proposal_budget: int | None = None,
         prior_guided_proposals: bool = False,
+        *,
+        form_meter_id: Optional[int] = None,
+        form_chord_id: Optional[int] = None,
+        form_join: bool = False,
     ) -> tuple[CandidateGenerationResult, RNGKey]:
         return get_valid_next_states(
             prev_state, t, key, d_max, style_config, vocabularies, prior,
             context, edo, proposal_budget, prior_guided_proposals,
-            tonal_metric=self.tonal_metric,
+            tonal_metric=self.tonal_metric, form_meter_id=form_meter_id,
+            form_chord_id=form_chord_id, form_join=form_join,
         )

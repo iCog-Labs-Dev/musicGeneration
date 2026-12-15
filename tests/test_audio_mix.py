@@ -13,7 +13,9 @@ import mido
 import numpy as np
 import soundfile as sf
 
+from aimusic.audio.midi_events import MidiEvents
 from aimusic.audio.render import registry
+from aimusic.audio.render.headless_r import _preset_events, _validate_live_bends
 from aimusic.audio.render.stems import prepare_stem_render, render_role_stems, rough_mix
 from tests.test_audio_stems import _event_track, _make_two_pianos_one_bass_midi
 
@@ -81,6 +83,49 @@ class TestAlignedMix(unittest.TestCase):
             sf.write(root / 'b.wav', [np.nan], 8000, subtype='FLOAT')
             with self.assertRaisesRegex(ValueError, 'nonfinite'):
                 rough_mix([root / 'a.wav', root / 'b.wav'], output_path=root / 'bad.wav')
+
+    def test_stereo_rough_mix_preserves_pan_and_centers_mono_stems(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sf.write(root / 'stereo.wav', [[0.25, 0.0], [0.0, 0.20]], 44100, subtype='FLOAT')
+            sf.write(root / 'mono.wav', [0.1], 44100, subtype='FLOAT')
+            out = rough_mix(
+                [root / 'stereo.wav', root / 'mono.wav'],
+                output_path=root / 'rough_mix.wav', stereo=True,
+            )
+            samples, rate = sf.read(out)
+            self.assertEqual(rate, 44100)
+            np.testing.assert_allclose(samples, [[0.35, 0.10], [0.0, 0.20]], atol=1e-7)
+
+    def test_headless_live_bends_preserve_wheel_events_on_the_preset_channel(self):
+        def source(pitch_range: int, overlapping: bool) -> MidiEvents:
+            track = mido.MidiTrack([
+                mido.Message("control_change", channel=2, control=control, value=value)
+                for control, value in ((101, 0), (100, 0), (6, pitch_range), (38, 0))
+            ])
+            track.extend([
+                mido.Message("note_on", channel=2, note=60, velocity=90, time=10),
+                mido.Message("pitchwheel", channel=2, pitch=1024, time=5),
+            ])
+            if overlapping:
+                track.append(mido.Message("note_on", channel=2, note=64, velocity=90, time=1))
+            track.append(mido.Message("note_off", channel=2, note=60, time=10))
+            if overlapping:
+                track.append(mido.Message("note_off", channel=2, note=64, time=2))
+            stream = io.BytesIO()
+            mido.MidiFile(tracks=[track]).save(file=stream)
+            return MidiEvents.from_bytes(stream.getvalue())
+
+        midi = source(2, False)
+        _validate_live_bends(midi)
+        events, _, _ = _preset_events(midi, 1)
+        (pitchwheel,) = [mido.Message.from_bytes(data) for data, _ in events if data[0] == 0xE0]
+        self.assertEqual(pitchwheel.pitch, 1024)
+        self.assertEqual(pitchwheel.channel, 0)
+        with self.assertRaisesRegex(registry.UnsupportedTuning, "non-overlapping"):
+            _validate_live_bends(source(2, True))
+        with self.assertRaisesRegex(registry.UnsupportedTuning, "initial"):
+            _validate_live_bends(source(12, False))
 
     def test_contract_pads_short_output_limits_peak_and_hashes_final_wav(self):
         with tempfile.TemporaryDirectory() as tmp:

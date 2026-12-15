@@ -107,3 +107,78 @@ PyYAML dependency offline, removes the copied build source, and loads defaults
 and both profiles in a fresh `python -I -S` process outside the checkout.
 `PYTHONPATH`, host site-packages and editable-install hooks are excluded.
 Missing packaged YAML makes the test fail; no native assets or network are used.
+## Headless stereo preview profile
+
+Install the optional `.[audio-vst3]` dependencies to use local VST3 presets with
+the native stem pipeline. A YAML profile can select a palette by exact MIDI
+track name and opt into stereo summing.
+
+```yaml
+stages:
+  expressivization: false
+render:
+  backend: headless
+  sample_rate: 44100
+  release_tail_sec: 3.0
+  stereo_mix: true
+  headless_palette: instruments.json
+```
+
+The JSON palette lives beside the profile in this example. Paths inside it
+resolve relative to the palette itself. A VST3 assignment can set
+`parameters` on its primary preset and add a second preset for the same
+instrument with `layer_preset`. Both presets play the track's MIDI events.
+`layer_gain_db` sets the second preset's level before track gain and pan.
+
+```json
+{
+  "lead": {
+    "plugin": "/local/Analog Lab V.vst3",
+    "preset": "Jup Sync Lead.vstpreset",
+    "midi_channel": 1,
+    "buffer_size": 256,
+    "gain_db": -6
+  },
+  "guitar": {"timidity": true}
+}
+```
+
+Assign every sounding track. Stock SoCal assignments use `socal_instrument`
+and `socal_samples`; SoCal requires 44.1 kHz. The headless adapter admits
+direct 12-EDO MIDI. A VST3 assignment can also set `"verified_live_bends": true`
+after checking the local preset's ±2-semitone wheel response. That mode
+requires one non-overlapping melodic channel and the initial ±2-semitone RPN
+setup. A profile can be run on an exported MIDI file with
+`render-midi song.mid --profile profile.yaml --no-validate-only`. Native validation,
+stem manifests, the click track, and the rough-mix WAV remain part of the
+same run.
+
+When an optional headless instrument asset is unavailable, the native renderer
+uses the built-in portable synth for that stem. This includes missing SoCal
+kit or sample files, Analog Lab bundles or presets, and TiMidity. Available
+tracks keep their assigned instruments. The render manifest identifies each
+fallback and its cause. Set `render.allow_simple_fallback: false` to require
+all assigned instruments.
+
+Install `.[audio]` and use `generate --rough-mix` on a checkout without local
+genre audio profiles. For existing MIDI, use
+`render-midi song.mid --profile portable-preview --no-validate-only`.
+The portable profile produces stereo synth and drum previews with no external
+instrument assets. It supports 12-EDO MIDI and the same monophonic ±2-semitone
+live bends as the headless genre profiles.
+
+### Fusion woodwind lead
+
+The local fusion headless palette uses `woodwinds` for the directory with
+Flute Solo Legato, Clarinet Solo Legato and Alto Sax EXS maps, and
+`woodwind_samples` for the GarageBand Sampler Files directory. This
+44.1 kHz sampler follows a single 12-EDO lead with optional ±2 semitone
+pitch wheel. Flute and clarinet double at pitch, alto sax an octave below.
+The three instruments have their own stereo positions. Missing local
+assets use the renderer's existing missing-resource handling.
+
+The structural MIDI retains a single lead for planning and verification.
+For a single-channel 12-EDO fusion melody the CLI also writes an editable
+GM MIDI file under `woodwinds/` with separate programs and channels.
+MIDI playback uses the receiving device's instruments. The stock samples
+are used in the headless audio mix and are not included in the MIDI.

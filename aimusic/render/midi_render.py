@@ -17,42 +17,26 @@ DEFAULT_DRUM_CHANNEL = 9
 MELODIC_CHANNELS = tuple(channel for channel in range(1, 16) if channel != DEFAULT_DRUM_CHANNEL)
 
 
-
-
 @dataclass(frozen=True)
 class _TrackNote:
     track_name: str
     note: SymbolicNote
 
 
-@dataclass(frozen=True)
-class _TrackSpec:
-    track_name: str
-    program: int | None
-    is_drum: bool = False
-
-
-
-
 def _track_spec(
     track_name: str,
     track_instruments: Mapping[str, TrackInstrumentConfig] | None = None,
-) -> _TrackSpec:
+) -> TrackInstrumentConfig:
     normalized = track_name.strip().lower()
     if track_instruments is not None and normalized in track_instruments:
-        override = track_instruments[normalized]
-        return _TrackSpec(
-            track_name=track_name,
-            program=override.program,
-            is_drum=override.is_drum,
-        )
+        return track_instruments[normalized]
     specs = {
-        "bass": _TrackSpec(track_name=track_name, program=33),
-        "comping": _TrackSpec(track_name=track_name, program=4),
-        "lead": _TrackSpec(track_name=track_name, program=81),
-        "drums": _TrackSpec(track_name=track_name, program=None, is_drum=True),
+        "bass": TrackInstrumentConfig(program=33),
+        "comping": TrackInstrumentConfig(program=4),
+        "lead": TrackInstrumentConfig(program=81),
+        "drums": TrackInstrumentConfig(is_drum=True),
     }
-    return specs.get(normalized, _TrackSpec(track_name=track_name, program=0))
+    return specs.get(normalized, TrackInstrumentConfig(program=0))
 
 
 def _clamp_midi_value(value: int) -> int:
@@ -71,6 +55,7 @@ def _score_event_to_symbolic_note(event: NoteEvent, ticks_per_beat: int) -> Symb
         end_time=event.toff / ticks_per_beat,
         velocity=max(1, _unit_interval_to_midi(event.v)),
         timbre=timbre,
+        pitch_curve=event.pitch_curve,
     )
 
 
@@ -227,6 +212,7 @@ def _note_events_for_track(
     ticks_per_beat: int,
     *,
     is_drum: bool = False,
+    score_ticks: bool = False,
 ) -> List[Tuple[int, int, str, int, int, int]]:
     events: List[Tuple[int, int, str, int, int, int]] = []
     for track_note, channel in track_notes:
@@ -237,11 +223,26 @@ def _note_events_for_track(
             pitch_bend = 0
         else:
             midi_note, pitch_bend = edo.to_midi(track_note.note.pitch_height)
-        start_tick = int(track_note.note.start_time * ticks_per_beat)
-        end_tick = int(track_note.note.end_time * ticks_per_beat)
-
+        curve = track_note.note.pitch_curve
+        # Score times originated as integer ticks. Recover them uniformly so
+        # a bent note ending on the next attack cannot create a one-tick overlap.
+        to_tick = round if score_ticks or curve else int
+        start_tick = to_tick(track_note.note.start_time * ticks_per_beat)
+        end_tick = to_tick(track_note.note.end_time * ticks_per_beat)
         events.append((end_tick, 0, "note_off", midi_note, 0, channel))
-        if not is_drum:
+        if curve:
+            if is_drum or edo.config.n != 12 or edo.config.microtonal_rendering_method != MicrotonalRendering.MPE:
+                raise ValueError("Expressive pitch curves require 12-EDO melodic MIDI with pitch-wheel rendering.")
+            if any(abs(value) > edo.config.pitch_bend_range for _, value in curve):
+                raise ValueError("Expressive pitch curve exceeds the configured pitch-bend range.")
+            if curve[0][0] != 0:
+                curve = ((0, 0.0), *curve)
+            for offset, value in curve:
+                bend = pitch_bend + round(8192 * value / edo.config.pitch_bend_range)
+                events.append((start_tick + offset, 1, "pitchwheel", max(-8192, min(8191, bend)), 0, channel))
+            # Clear the bend after note-off and before any new note at this tick.
+            events.append((end_tick, 0, "pitchwheel", 0, 0, channel))
+        elif not is_drum:
             events.append((start_tick, 1, "pitchwheel", pitch_bend, 0, channel))
 
         if track_note.note.timbre is not None and not is_drum:
@@ -417,6 +418,9 @@ def _build_multitrack_midi(
     grouped_notes: "OrderedDict[str, List[_TrackNote]]" = OrderedDict()
     for track_note in track_notes:
         grouped_notes.setdefault(track_note.track_name, []).append(track_note)
+    for notes in grouped_notes.values():
+        if any(note.note.pitch_curve for note in notes) and _max_simultaneous_notes(notes) > 1:
+            raise ValueError("Expressive pitch curves require a monophonic track.")
 
     allocated_by_track, used_channels = _allocate_score_track_channels(
         grouped_notes,
@@ -440,7 +444,14 @@ def _build_multitrack_midi(
             conductor,
             _mpe_setup_events(melodic_channels, edo.config.pitch_bend_range),
         )
-    conductor.append(mido.MetaMessage("end_of_track", time=0))
+    tick = previous_tick = 0
+    for section in score.sections:
+        conductor.append(mido.MetaMessage("time_signature", numerator=section.numerator,
+                                          denominator=section.denominator, time=tick - previous_tick))
+        conductor.append(mido.MetaMessage("marker", text=section.name, time=0))
+        previous_tick = tick
+        tick += section.bar_ticks(score.ticks_per_beat) * section.bars
+    conductor.append(mido.MetaMessage("end_of_track", time=tick - previous_tick))
 
     for track_name, notes_for_track in allocated_by_track.items():
         spec = _track_spec(track_name, track_instruments)
@@ -448,14 +459,25 @@ def _build_multitrack_midi(
         mid.tracks.append(midi_track)
         midi_track.append(mido.MetaMessage("track_name", name=track_name, time=0))
         events: list[tuple[int, int, str, int, int, int]] = []
+        channels = sorted({channel for _, channel in notes_for_track})
         if spec.program is not None:
-            events.extend(_program_change_events(spec.program, (channel for _, channel in notes_for_track)))
+            events.extend(_program_change_events(spec.program, channels))
+        for channel in channels:
+            for controller, value in ((7, spec.volume), (10, spec.pan)):
+                if value is not None:
+                    events.append((0, -4, "control_change", controller, value, channel))
+            events.extend((beat * score.ticks_per_beat, -5, "program_change", program, 0, channel)
+                          for beat, program in spec.program_changes)
+            events.extend((beat * score.ticks_per_beat, -4, "control_change", 11, value, channel)
+                          for beat, value in spec.expression)
         events.extend(
             _note_events_for_track(
                 notes_for_track,
                 edo,
                 score.ticks_per_beat,
                 is_drum=spec.is_drum,
+                score_ticks=(spec.is_drum or track_name == "bass"
+                             or any(note.note.pitch_curve for note, _ in notes_for_track)),
             )
         )
         events.sort()

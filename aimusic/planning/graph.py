@@ -16,6 +16,7 @@ from aimusic.planning.protocols import CandidateGenerator
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, Edge, Layer
 from aimusic.core.rng import RNGKey
+from aimusic.planning.sections import interpolate_arc
 from aimusic.planning.stitching import StitchPolicy
 from aimusic.scoring.priors import (
     NullPrior,
@@ -27,7 +28,7 @@ from aimusic.scoring.priors import (
     calculate_transition_score_breakdowns,
     with_section_terms,
 )
-from aimusic.scoring.gttm_features import FEATURE_REGISTRY, TransitionWindow
+from aimusic.scoring.gttm_features import FEATURE_REGISTRY, MeterSpec, TransitionWindow
 from aimusic.theory.tonal import chord_distance, root_distance
 from aimusic.core.vocab import (
     DEFAULT_VOCABULARIES,
@@ -267,6 +268,10 @@ class EdgeScoreDiagnostics:
     section_style_energy: float = 0.0
     section_style_contribution: float = 0.0
     stitch_cost: float = 0.0
+    target_groove_energy: float | None = None
+    realized_groove_energy: float | None = None
+    performance_contribution: float = 0.0
+    groove_energy_contribution: float = 0.0
 
     @property
     def right_context_count(self) -> int:
@@ -297,6 +302,10 @@ class EdgeScoreDiagnostics:
             "section_style_energy": self.section_style_energy,
             "section_style_contribution": self.section_style_contribution,
             "stitch_cost": self.stitch_cost,
+            "target_groove_energy": self.target_groove_energy,
+            "realized_groove_energy": self.realized_groove_energy,
+            "groove_energy_contribution": self.groove_energy_contribution,
+            "performance_contribution": self.performance_contribution,
         }
 
 
@@ -461,6 +470,7 @@ def _rescore_retained_edges_with_windows(
     tonal_metric: TonalMetric | None = None,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    meters: Mapping[int, MeterSpec] | None = None,
     time_offset: int = 0,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
@@ -542,6 +552,7 @@ def _rescore_retained_edges_with_windows(
             weights=weights,
             vocabularies=vocabularies,
             edo=edo,
+            meters=meters,
             include_section_terms=False,
             tonal_metric=tonal_metric,
         )
@@ -610,6 +621,26 @@ def _rescore_retained_edges_with_windows(
                     diagnostic, stitch_cost=cost,
                     final_log_weight=diagnostic.final_log_weight - cost,
                 )
+            # Score groove energy after pruning so weight-only A/Bs share graph support.
+            # The terminal endpoint is outside the sounding energy curve.
+            if (resolved_timeline is not None and sec_view is not None
+                    and sec_view.arrival_time < resolved_timeline.total_beats):
+                section = sec_view.section
+                if section.target_groove_energy_arc is not None:
+                    target_energy = interpolate_arc(
+                        section.target_groove_energy_arc, sec_view.offset_in_section,
+                        section.end_time - section.start_time,
+                    )
+                    groove = vocabularies.grooves.token_for_id(edge.target.groove_id)
+                    realized_energy = min(
+                        1.0, groove.subdivision / 20 + 0.2 * (groove.family == "syncopated"),
+                    )
+                    contribution = -resolved_weights.lambda_groove_energy * (realized_energy - target_energy)**2
+                    diagnostic = replace(
+                        diagnostic, target_groove_energy=target_energy,
+                        realized_groove_energy=realized_energy, groove_energy_contribution=contribution,
+                        final_log_weight=diagnostic.final_log_weight + contribution,
+                    )
             rescored_pairs.append(
                 (
                     Edge(
@@ -764,6 +795,9 @@ def build_sparse_graph(
     candidate_generator: CandidateGenerator | None = None,
     section_context: Optional[PriorContext] = None,
     stitch_policy: Optional[StitchPolicy] = None,
+    meter_schedule: Tuple[int, ...] = (),
+    chord_schedule: Tuple[int, ...] = (),
+    section_starts: frozenset[int] = frozenset(),
     preserve_start_support: bool = False,
     time_offset: int = 0,
 ) -> tuple[SparseGraph, RNGKey]:
@@ -838,6 +872,11 @@ def build_sparse_graph(
         else:
             resolved_timeline = SectionTimeline(tuple(sections), total_beats=total_beats + time_offset)
 
+    if meter_schedule and len(meter_schedule) != total_beats + 1:
+        raise ValueError("Meter schedule must specify a meter for every layer.")
+    if chord_schedule and len(chord_schedule) != total_beats:
+        raise ValueError("Chord schedule must specify a chord for every sounding pulse.")
+    meters = resolved_vocabs.meters.id_map if meter_schedule else None
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
         raise ValueError("end_layer.time_index must equal start_layer.time_index + total_beats.")
@@ -922,6 +961,12 @@ def build_sparse_graph(
                     d_max=resolved_sb.d_max,
                     proposal_budget=resolved_proposal_budget,
                     prior_guided_proposals=resolved_prior_guided_proposals,
+                    **({
+                        "form_meter_id": meter_schedule[step + 1] if meter_schedule else None,
+                        "form_join": step + 1 in section_starts,
+                        "form_chord_id": chord_schedule[step + 1] if chord_schedule else None,
+                    } if isinstance(resolved_candidates, MetricBoundCandidates) and
+                         (meter_schedule or chord_schedule) else {}),
                 )
                 if candidate_generator is not None:
                     _validate_supplied_candidates(
@@ -966,6 +1011,7 @@ def build_sparse_graph(
                     weights=pass1_weights,
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
+                    meters=meters,
                     tonal_metric=tonal_metric,
                 )
                 if queries
@@ -1112,6 +1158,7 @@ def build_sparse_graph(
         tonal_metric=tonal_metric,
         section_context=section_context,
         stitch_policy=stitch_policy,
+        meters=meters,
         time_offset=time_offset,
     )
     return SparseGraph(

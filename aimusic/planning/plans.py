@@ -24,6 +24,7 @@ from aimusic.core.rng import RNGKey, allocate_named_keys, random_unit
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderResult
 from aimusic.planning.protocols import CandidateGenerator
+from aimusic.planning.performance import Performance, PlayingState, expand_performance
 from aimusic.core.vocab import TonalContext, Vocabularies, build_tonal_context
 from aimusic.planning.graph import EdgeScoreDiagnostics, SparseGraph, build_sparse_graph
 from aimusic.planning.endpoint_feasibility import (  # noqa: F401  (re-exported)
@@ -235,7 +236,7 @@ def _parse_beat_state(val: Any) -> BeatState:
     if isinstance(val, BeatState):
         return val
     if isinstance(val, dict):
-        return BeatState(
+        state = BeatState(
             meter_id=int(val["meter_id"]),
             beat_in_bar=int(val["beat_in_bar"]),
             boundary_lvl=int(val["boundary_lvl"]),
@@ -245,6 +246,7 @@ def _parse_beat_state(val: Any) -> BeatState:
             head_id=int(val["head_id"]),
             groove_id=int(val["groove_id"]),
         )
+        return PlayingState(**vars(state), motif=val["motif"]) if "motif" in val else state
     raise TypeError(f"Cannot parse BeatState from {val!r}")
 
 
@@ -276,8 +278,18 @@ class TransitionDiagnostic:
     stitch_cost: float = 0.0
     final_log_weight: float = 0.0
     right_context_states: Tuple[BeatState, ...] = ()
+    performance_contribution: float = 0.0
+    groove_energy_contribution: float = 0.0
+    target_groove_energy: float | None = None
+    realized_groove_energy: float | None = None
+    groove_energy_deviation: float | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
+        if self.target_groove_energy is not None and self.realized_groove_energy is not None:
+            object.__setattr__(
+                self, "groove_energy_deviation",
+                self.realized_groove_energy - self.target_groove_energy,
+            )
         _require_int("time_index", self.time_index, minimum=0)
         _require_int("arrival_time", self.arrival_time, minimum=0)
         if not isinstance(self.section_name, str) or not self.section_name.strip():
@@ -302,6 +314,7 @@ class TransitionDiagnostic:
             "section_style_contribution",
             "stitch_cost",
             "final_log_weight",
+            "groove_energy_contribution", "performance_contribution",
         ):
             val = getattr(self, name)
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not np.isfinite(val):
@@ -321,7 +334,7 @@ class TransitionDiagnostic:
                 raise TypeError("All items in right_context_states must be BeatState instances.")
 
     def verify_decomposition(self, tol: float = 1e-9) -> bool:
-        """Check that final_log_weight equals data + gttm - tension - style contributions within tol."""
+        """Check that the final log weight equals the sum of its signed contributions."""
         if not isinstance(tol, (int, float)) or tol <= 0.0 or not np.isfinite(tol):
             raise ValueError(f"Tolerance tol must be a positive finite real number, got {tol!r}")
         expected = (
@@ -330,6 +343,7 @@ class TransitionDiagnostic:
             - self.target_tension_contribution
             - self.section_style_contribution
             - self.stitch_cost
+            + self.groove_energy_contribution + self.performance_contribution
         )
         diff = abs(self.final_log_weight - expected)
         if diff > tol:
@@ -341,7 +355,8 @@ class TransitionDiagnostic:
                 f"gttm_contribution={self.gttm_contribution:.6f}, "
                 f"-target_tension_contribution={-self.target_tension_contribution:.6f}, "
                 f"-section_style_contribution={-self.section_style_contribution:.6f}, "
-                f"-stitch_cost={-self.stitch_cost:.6f}"
+                f"-stitch_cost={-self.stitch_cost:.6f}, "
+                f"groove_energy_contribution={self.groove_energy_contribution:.6f}"
             )
         return True
 
@@ -370,6 +385,13 @@ class TransitionDiagnostic:
             "section_style_energy": self.section_style_energy,
             "section_style_contribution": self.section_style_contribution,
             "stitch_cost": self.stitch_cost,
+            **({
+                "target_groove_energy": self.target_groove_energy,
+                "realized_groove_energy": self.realized_groove_energy,
+                "groove_energy_deviation": self.groove_energy_deviation,
+                "groove_energy_contribution": self.groove_energy_contribution,
+            } if self.target_groove_energy is not None or self.groove_energy_contribution else {}),
+            **({"performance_contribution": self.performance_contribution} if self.performance_contribution else {}),
             "final_log_weight": self.final_log_weight,
             "right_context_states": [s.to_dict(vocabularies) for s in self.right_context_states],
             # Legacy fields for backward compatibility
@@ -427,13 +449,22 @@ class TransitionDiagnostic:
 
         style_components = dict(data.get("section_style_components", data.get("section_style_breakdown", {})))
         stitch_cost = float(data.get("stitch_cost", 0.0))
+        # Older A/B manifests used this slot for the combined local penalty.
+        groove_energy_contribution = float(data.get(
+            "groove_energy_contribution", data.get("section_target_contribution", 0.0),
+        ))
+        target_groove_energy = data.get("target_groove_energy")
+        realized_groove_energy = data.get("realized_groove_energy")
 
         if "final_log_weight" in data:
             final_log_weight = float(data["final_log_weight"])
         elif "total_log_weight" in data:
             final_log_weight = float(data["total_log_weight"])
         else:
-            final_log_weight = float(data_contribution + gttm_contribution - t_contrib - s_contrib - stitch_cost)
+            final_log_weight = float(
+                data_contribution + gttm_contribution - t_contrib - s_contrib - stitch_cost
+                + groove_energy_contribution + float(data.get("performance_contribution", 0.0))
+            )
 
         right_contexts_raw = data.get("right_context_states", ())
         right_contexts = tuple(_parse_beat_state(s) for s in right_contexts_raw)
@@ -461,6 +492,10 @@ class TransitionDiagnostic:
             section_style_energy=s_energy,
             section_style_contribution=s_contrib,
             stitch_cost=stitch_cost,
+            performance_contribution=float(data.get("performance_contribution", 0.0)),
+            groove_energy_contribution=groove_energy_contribution,
+            target_groove_energy=None if target_groove_energy is None else float(target_groove_energy),
+            realized_groove_energy=None if realized_groove_energy is None else float(realized_groove_energy),
             final_log_weight=final_log_weight,
             right_context_states=right_contexts,
         )
@@ -773,19 +808,7 @@ def build_section_plan(run_config: MethodARunConfig) -> Tuple[PlanningSection, .
         cursor = next_cursor
     last = sections_list[-1]
     if last.end_time != run_config.total_beats:
-        sections_list[-1] = PlanningSection(
-            name=last.name,
-            start_time=last.start_time,
-            end_time=run_config.total_beats,
-            boundary_level=last.boundary_level,
-            target_tension_arc=last.target_tension_arc,
-            allowed_meters=last.allowed_meters,
-            groove_family=None,
-            target_key_id=last.target_key_id,
-            key_region=last.key_region,
-            target_density=last.target_density,
-            preferred_roles=last.preferred_roles,
-        )
+        sections_list[-1] = replace(last, end_time=run_config.total_beats)
     plan = tuple(sections_list)
     SectionTimeline(
         plan,
@@ -1324,6 +1347,17 @@ def select_singleton_endpoints(
     return start_choice, end_choice, next_key
 
 
+def _with_endpoint_chord(endpoint: EndpointDistribution, chord_id: int) -> EndpointDistribution:
+    masses: dict[BeatState, float] = {}
+    for state, mass in zip(endpoint.layer.states, endpoint.probabilities):
+        state = replace(state, chord_id=chord_id)
+        masses[state] = masses.get(state, 0.0) + mass
+    return EndpointDistribution(
+        layer=replace(endpoint.layer, states=tuple(masses)),
+        probabilities=tuple(masses.values()),
+    )
+
+
 @dataclass(frozen=True)
 class MethodAGraphStage:
     """Everything Method A builds before the Schrodinger-bridge solve (shared graph stage)."""
@@ -1349,6 +1383,9 @@ def build_method_a_graph(
     key: RNGKey,
     prior: Optional[Prior] = None,
     vocabularies: Optional[Vocabularies] = None,
+    meter_form: tuple[tuple[str, int], ...] = (),
+    harmony_form: tuple[tuple[int, str], ...] = (),
+    performance: Performance | None = None,
     stitch_policy: Optional[StitchPolicy] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
@@ -1388,6 +1425,43 @@ def build_method_a_graph(
         edo=run_config.edo,
     )
     assert isinstance(endpoints, MethodAEndpoints)
+    meter_schedule: tuple[int, ...] = ()
+    section_starts: set[int] = set()
+    if meter_form:
+        schedule: list[int] = []
+        for meter, pulses in meter_form:
+            if pulses < 1:
+                raise ValueError("Meter form sections must contain at least one pulse.")
+            if schedule:
+                section_starts.add(len(schedule))
+            schedule.extend([resolved_vocabs.meters.token_for_label(meter).id] * pulses)
+        start_config = replace(run_config, style_config=replace(
+            run_config.style_config, allowed_meters=(meter_form[0][0],),
+        ))
+        end_config = replace(
+            run_config, total_beats=meter_form[-1][1], sb_config=None,
+            style_config=replace(run_config.style_config, allowed_meters=(meter_form[-1][0],)),
+            sections=(replace(resolved_sections[-1], start_time=0, end_time=meter_form[-1][1]),)
+            if run_config.sections is not None else None,
+        )
+        terminal = generate_end_endpoint_distribution(end_config, vocabularies=resolved_vocabs)
+        endpoints = replace(
+            endpoints,
+            pi0=generate_start_endpoint_distribution(start_config, vocabularies=resolved_vocabs),
+            piT=replace(terminal, layer=replace(terminal.layer, time_index=run_config.total_beats)),
+        )
+        meter_schedule = (*schedule, schedule[-1])
+    chord_schedule: tuple[int, ...] = ()
+    if harmony_form:
+        if len(harmony_form) != run_config.total_beats:
+            raise ValueError("Harmony form must cover every sounding pulse.")
+        chord_ids = {(token.root_pc, token.quality): token.id for token in resolved_vocabs.chords}
+        chord_schedule = tuple(chord_ids[chord] for chord in harmony_form)
+        endpoints = replace(
+            endpoints,
+            pi0=_with_endpoint_chord(endpoints.pi0, chord_schedule[0]),
+            piT=_with_endpoint_chord(endpoints.piT, chord_schedule[-1]),
+        )
     start_choice: Optional[EndpointChoice] = None
     end_choice: Optional[EndpointChoice] = None
     if run_config.endpoint_mode is EndpointMode.SINGLETON:
@@ -1422,6 +1496,9 @@ def build_method_a_graph(
         edo=run_config.edo,
         key=streams["candidate_proposal"],
         d_max=resolved_sb.d_max,
+        meter_schedule=meter_schedule,
+        chord_schedule=chord_schedule,
+        section_starts=frozenset(section_starts),
         sections=endpoints.sections,
         timeline=timeline,
         section_guided_proposals=(
@@ -1432,6 +1509,8 @@ def build_method_a_graph(
         tonal_metric=tonal_metric,
         candidate_generator=candidate_generator,
     )
+    if performance is not None:
+        graph = expand_performance(graph, performance, resolved_vocabs)
     _logger.info(f"Graph built: {len(graph.layers)} layers, {sum(len(l.states) for l in graph.layers)} states")
     return MethodAGraphStage(
         tonal_context=tonal_context,
@@ -1456,18 +1535,24 @@ def run_method_a(
     key: RNGKey,
     prior: Optional[Prior] = None,
     vocabularies: Optional[Vocabularies] = None,
+    meter_form: tuple[tuple[str, int], ...] = (),
+    harmony_form: tuple[tuple[int, str], ...] = (),
+    performance: Performance | None = None,
     stitch_policy: Optional[StitchPolicy] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
 ) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
     """Run Method A from endpoint planning through SB path extraction."""
     if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
+        if meter_form or harmony_form or performance:
+            raise ValueError("Meter and harmony forms require a single bridge across all sections.")
         return run_section_wise(
             run_config, key=key, prior=prior, vocabularies=vocabularies,
             tonal_metric=tonal_metric, candidate_generator=candidate_generator,
         )
     stage = build_method_a_graph(
         run_config, key=key, prior=prior, vocabularies=vocabularies,
+        meter_form=meter_form, harmony_form=harmony_form, performance=performance,
         stitch_policy=stitch_policy, tonal_metric=tonal_metric, candidate_generator=candidate_generator,
     )
     tonal_context, resolved_vocabs, resolved_sb = stage.tonal_context, stage.vocabularies, stage.sb_config
@@ -1599,6 +1684,10 @@ def run_method_a(
             section_style_energy=float(edge_diag.section_style_energy),
             section_style_contribution=float(edge_diag.section_style_contribution),
             stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+            performance_contribution=edge_diag.performance_contribution,
+            groove_energy_contribution=edge_diag.groove_energy_contribution,
+            target_groove_energy=edge_diag.target_groove_energy,
+            realized_groove_energy=edge_diag.realized_groove_energy,
             final_log_weight=float(edge.log_weight),
             right_context_states=tuple(edge_diag.right_contexts),
         )
@@ -2008,6 +2097,9 @@ def run_section_wise(
                 section_style_energy=float(edge_diag.section_style_energy),
                 section_style_contribution=float(edge_diag.section_style_contribution),
                 stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+                groove_energy_contribution=edge_diag.groove_energy_contribution,
+                target_groove_energy=edge_diag.target_groove_energy,
+                realized_groove_energy=edge_diag.realized_groove_energy,
                 final_log_weight=float(edge.log_weight),
                 right_context_states=tuple(edge_diag.right_contexts),
             )

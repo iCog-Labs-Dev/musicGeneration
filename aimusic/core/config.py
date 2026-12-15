@@ -224,6 +224,7 @@ class PriorWeights:
     prolongational_role: float = 1.0
     melodic_head: float = 1.0
     groove: float = 1.0
+    lambda_groove_energy: float = 0.0
 
     def __post_init__(self) -> None:
         for name in (
@@ -231,6 +232,7 @@ class PriorWeights:
             "lambda_gttm",
             "lambda_target_tension",
             "lambda_section_style",
+            "lambda_groove_energy",
             "multi_meter_alignment_factor",
             "sigma_tension",
             "meter",

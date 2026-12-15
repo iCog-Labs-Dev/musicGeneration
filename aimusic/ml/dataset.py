@@ -8,7 +8,7 @@ from typing import Mapping, Sequence, Tuple
 from aimusic.core.config import PriorFactorization, StyleConfig
 from aimusic.core.core_types import BeatState
 from aimusic.core.vocab import Vocabularies, build_default_vocabularies
-from aimusic.ml.annotate import annotate_beat_grid
+from aimusic.ml.annotate import annotate_beat_grid_indexed
 from aimusic.ml.midi_ingest import parse_midi_beats
 from aimusic.scoring.priors import PriorContext, PriorQuery, TokenizedPriorQuery
 
@@ -85,6 +85,25 @@ def examples_to_tokenized(
     return tuple(query.tokenize(factorization) for query in queries)
 
 
+def corpus_file_examples(
+    midi_path: Path, vocabularies: Vocabularies, *, edo: int = 12,
+) -> tuple[int, tuple[PriorQuery, ...]]:
+    indexed = annotate_beat_grid_indexed(parse_midi_beats(midi_path), vocabularies, edo=edo)
+    if "7/8" not in vocabularies.meters.label_map:
+        return len(indexed), build_transition_examples(tuple(state for _, state in indexed))
+    examples: list[PriorQuery] = []
+    group: list[BeatState] = []
+    previous = -1
+    for pulse, state in indexed:
+        if pulse != previous + 1:
+            examples.extend(build_transition_examples(group))
+            group = []
+        group.append(state)
+        previous = pulse
+    examples.extend(build_transition_examples(group))
+    return len(indexed), tuple(examples)
+
+
 def load_corpus_transitions(
     midi_dir: str | Path,
     style_config: StyleConfig,
@@ -119,9 +138,8 @@ def load_corpus_transitions(
     t_start = time.monotonic()
     for midi_path in iterator:
         try:
-            grid = parse_midi_beats(midi_path)
-            states = annotate_beat_grid(grid, vocabularies, edo=edo)
-            all_queries.extend(build_transition_examples(states))
+            _, examples = corpus_file_examples(midi_path, vocabularies, edo=edo)
+            all_queries.extend(examples)
         except Exception as exc:
             failed.append((midi_path, str(exc)))
             logger.warning("Failed to parse %s: %s", midi_path, exc)
