@@ -212,6 +212,7 @@ def _note_events_for_track(
     ticks_per_beat: int,
     *,
     is_drum: bool = False,
+    score_ticks: bool = False,
 ) -> List[Tuple[int, int, str, int, int, int]]:
     events: List[Tuple[int, int, str, int, int, int]] = []
     for track_note, channel in track_notes:
@@ -222,13 +223,12 @@ def _note_events_for_track(
             pitch_bend = 0
         else:
             midi_note, pitch_bend = edo.to_midi(track_note.note.pitch_height)
-        start_tick = int(track_note.note.start_time * ticks_per_beat)
-        end_tick = int(track_note.note.end_time * ticks_per_beat)
-
         curve = track_note.note.pitch_curve
-        if curve:
-            start_tick = round(track_note.note.start_time * ticks_per_beat)
-            end_tick = round(track_note.note.end_time * ticks_per_beat)
+        # Score times originated as integer ticks. Recover them uniformly so
+        # a bent note ending on the next attack cannot create a one-tick overlap.
+        to_tick = round if score_ticks or curve else int
+        start_tick = to_tick(track_note.note.start_time * ticks_per_beat)
+        end_tick = to_tick(track_note.note.end_time * ticks_per_beat)
         events.append((end_tick, 0, "note_off", midi_note, 0, channel))
         if curve:
             if is_drum or edo.config.n != 12 or edo.config.microtonal_rendering_method != MicrotonalRendering.MPE:
@@ -476,6 +476,8 @@ def _build_multitrack_midi(
                 edo,
                 score.ticks_per_beat,
                 is_drum=spec.is_drum,
+                score_ticks=(spec.is_drum or track_name == "bass"
+                             or any(note.note.pitch_curve for note, _ in notes_for_track)),
             )
         )
         events.sort()
