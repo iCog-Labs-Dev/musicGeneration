@@ -107,7 +107,7 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
     if kind == "woodwinds":
         live_bends = True
     files = [palette_path]
-    native = ()
+    native: tuple[tuple[str, str], ...] = ()
     channel = config.get("midi_channel")
     if channel is not None and (type(channel) is not int or not 1 <= channel <= 16):
         raise ValueError("Headless MIDI channels must be between 1 and 16.")
@@ -152,9 +152,10 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
         except (FileNotFoundError, NotADirectoryError, PermissionError) as exc:
             raise MissingRendererResource(f"SoCal instrument is unavailable: {instrument}") from exc
     else:
-        executable = shutil.which("timidity")
-        if executable is None:
+        timidity = shutil.which("timidity")
+        if timidity is None:
             raise MissingRendererResource("TiMidity is unavailable on PATH.")
+        executable = timidity
         files.append(Path(executable).resolve())
 
     try:

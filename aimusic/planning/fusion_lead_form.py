@@ -47,7 +47,7 @@ def parse_lead_form(config: object) -> tuple[FusionLeadSection, ...]:
 
 def schedule_lead_form(sections: tuple[FusionLeadSection, ...]) -> dict[int, FusionLeadSection]:
     """Spread the bar budget across bounded phrases, carrying rest across boundaries."""
-    active = {}
+    active: dict[int, FusionLeadSection] = {}
     section_start = next_entry = 0
     for section in sections:
         end = section_start + section.bars

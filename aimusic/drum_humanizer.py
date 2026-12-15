@@ -25,7 +25,8 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
     """Move existing hits within their bars. Keep the original bass pocket as the reference."""
     if not 0 <= amount <= 1:
         raise ValueError("Drum humanization must be between 0 and 1.")
-    report = {"amount": amount, "voices": {}}
+    voices: dict[str, dict[str, object]] = {}
+    report = {"amount": amount, "voices": voices}
     drums = sorted((n for n in score if n.track == "drums"), key=lambda n: (n.ton, n.h))
     if not amount or not drums:
         return score, report
@@ -52,12 +53,12 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
     # Each same-key attack owns the space up to the midpoint between onsets.
     # This prevents reordered attacks and stuck notes even in fast rolls.
     following = {}
-    latest = {}
+    latest: dict[int, int] = {}
     for i in reversed(range(len(drums))):
         n = drums[i]
         following[i] = latest.get(n.h)
         latest[n.h] = n.ton
-    previous = {}
+    previous: dict[int, int] = {}
     notes = [n for n in score if n.track != "drums"]
     stats = defaultdict(list)
     for i, n in enumerate(drums):
@@ -95,8 +96,9 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
         lower, upper = start, end - 1
         if n.h in previous:
             lower = max(lower, (previous[n.h] + n.ton)//2 + 1)
-        if following[i] is not None:
-            upper = min(upper, (n.ton + following[i])//2)
+        next_onset = following[i]
+        if next_onset is not None:
+            upper = min(upper, (n.ton + next_onset)//2)
         previous[n.h] = n.ton
         onset = min(upper, max(lower, n.ton + shift))
         strength = max(1, min(59 if voice == "ghost" else 127, round(velocity + amount * dv)))
@@ -119,7 +121,7 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
         latest[n.h] = n.ton
     for voice, values in stats.items():
         shifts, velocities = zip(*values)
-        report["voices"][voice] = dict(hits=len(values), mean_shift_ms=round(mean(shifts), 3),
+        voices[voice] = dict(hits=len(values), mean_shift_ms=round(mean(shifts), 3),
                                         max_abs_shift_ms=round(max(map(abs, shifts)), 3),
                                         velocity_range=[min(velocities), max(velocities)])
     return replace(score, note_events=tuple(notes)), report

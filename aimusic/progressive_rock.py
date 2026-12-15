@@ -300,9 +300,9 @@ def compose_progressive_rock(
         actual = [(section.name, section.start_time, section.end_time) for section in section_targets]
         if actual != expected:
             raise ValueError("Progressive-rock section targets must match the preset's names and native pulse ranges.")
-        for section, (meter_label, _) in zip(section_targets, form, strict=True):
-            if section.allowed_meters is not None and meter_label not in section.allowed_meters:
-                raise ValueError(f"Section '{section.name}' must allow its chart meter {meter_label}.")
+        for target_section, (meter_label, _) in zip(section_targets, form, strict=True):
+            if target_section.allowed_meters is not None and meter_label not in target_section.allowed_meters:
+                raise ValueError(f"Section '{target_section.name}' must allow its chart meter {meter_label}.")
     elif not bridge_performance and (prior_weights.lambda_target_tension or prior_weights.lambda_groove_energy):
         raise ValueError("Progressive-rock target weights require a section target file.")
     performance = performance_form(
@@ -493,7 +493,7 @@ def compose_progressive_rock(
                 motif = _lead_motif(section, bar, riff, last_bar)
                 if odd and prior_weights.lambda_target_tension:
                     motif = _conditioned_lead_answer(motif, riff, arrivals, pulse_offset)
-                timing = tuple(
+                timing: tuple[tuple[float, float, int], ...] = tuple(
                     (slot, duration, 90 if index == 0 else 81)
                     for index, (slot, duration, _, _) in enumerate(motif)
                 )
@@ -502,11 +502,11 @@ def compose_progressive_rock(
                     timing = _phrase_timing(motif, variant, riff, width, odd)
                     lead_phrasing.append((bar_number, variant))
                 for (slot, _, contour, chord_tone), (onset, duration, velocity) in zip(motif, timing, strict=True):
-                    chord = chart_chord_at(slot)
-                    chord_pcs = {(chord.root_pc + interval) % 12 for interval in chord.intervals}
+                    lead_chord = chart_chord_at(slot)
+                    chord_pcs = {(lead_chord.root_pc + interval) % 12 for interval in lead_chord.intervals}
                     # E minor pentatonic between accented chord tones.
                     pcs = chord_pcs if chord_tone else {4, 7, 9, 11, 2}
-                    head = chord.lead_pitch_class(state_at(slot), vocab)
+                    head = lead_chord.lead_pitch_class(state_at(slot), vocab)
                     pitch = min(
                         (note for note in range(64, 77) if note % 12 in pcs),
                         key=lambda note: (abs(note - contour), note % 12 != head, note),

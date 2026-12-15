@@ -10,7 +10,7 @@ def prepare_drum_retriggers(source: Path, destination: Path) -> int:
     midi = mido.MidiFile(source)
     adjusted = 0
     for track in midi.tracks:
-        pending = defaultdict(deque)
+        pending: defaultdict[int, deque[bool]] = defaultdict(deque)
         tick = previous = 0
         events = []
         for message in track:

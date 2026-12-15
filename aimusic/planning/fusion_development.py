@@ -1,6 +1,6 @@
 """Lead, bass and keyboard realization for the developed 12-EDO fusion preset."""
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from dataclasses import replace
 from math import pi, sin
 
@@ -212,7 +212,7 @@ def develop_fusion_comping(
             voices = [replace(source, h=pitch, v=source.v * (1 - .05 * i))
                       for i, pitch in enumerate(pitches)]
         elif chord.label == "C7#11":
-            voicing = _VAMP_VOICINGS[(bar % 16 + bar // 16) % len(_VAMP_VOICINGS)]
+            voicing: tuple[int, ...] = _VAMP_VOICINGS[(bar % 16 + bar // 16) % len(_VAMP_VOICINGS)]
             if len(voices) <= 2:
                 voicing = (voicing[0], voicing[-1]) if len(voices) == 2 else (voicing[0],)
             by_pitch = sorted(voices, key=lambda n: n.h)

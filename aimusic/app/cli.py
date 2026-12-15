@@ -466,7 +466,7 @@ def handle_generate(
                   "and pitch-wheel rendering.", file=sys.stderr)
             sys.exit(2)
         harmony_name = harmony_name or "fusion-development"
-    tonic = {"minor-i-iv-v": "Cm9", "major-ii-v-i": "Cmaj7"}.get(harmony_name, FUSION_FINALE_CHORD)
+    tonic = {"minor-i-iv-v": "Cm9", "major-ii-v-i": "Cmaj7"}.get(harmony_name or "", FUSION_FINALE_CHORD)
     beats_per_bar = 5 if developed and args.meter == "5/4" else 4
     distinct_grooves = getattr(args, "fusion_groove_detail", False)
     if distinct_grooves and beats_per_bar != 5:

@@ -137,7 +137,9 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
     cuts = [0] + [i for i in range(1, count) if path[i].beat_in_bar == 0
                   or (harmony[i] != harmony[i-1] if harmony else path[i].chord_id != path[i-1].chord_id)] + [count]
     layers = [Layer(0, (path[0],))]
-    edges, spans, sustained = [], [], []
+    edges: list[tuple[Edge, ...]] = []
+    spans: list[tuple[int, int, int, str, float]] = []
+    sustained = []
     fallback = {"maj": (4, 11, 2, 7), "min": (3, 10, 2, 7), "7": (4, 10, 9, 2), "dim": (3, 9, 6, 0)}
     for i, j in zip(cuts, cuts[1:]):
         start, stop = starts[i], starts[j]
@@ -182,6 +184,8 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
     sample, _ = sample_bridge_path(solution.to_bridge(), key.derive("keyboard.bridge"))
     rows = []
     for (i, start, stop, label, energy), cell, held in zip(spans, sample.path[1:], sustained, strict=True):
+        if not isinstance(cell, Comp):
+            raise TypeError("Expected a comping state after the initial layer.")
         lower = held.get(cell, ())
         level = form.pulses[i].keys_level
         gain = .38 + .62 * level

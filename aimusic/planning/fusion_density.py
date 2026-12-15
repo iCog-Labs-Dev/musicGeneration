@@ -1,6 +1,7 @@
 """Conditional lead-density bridge over a fixed fusion structural trajectory."""
 from dataclasses import asdict, dataclass, replace
 from math import sqrt
+from typing import cast
 
 from aimusic.core.config import SBConfig
 from aimusic.core.core_types import BeatState, Edge, EndpointDistribution, Layer, NoteEvent, Score
@@ -44,7 +45,7 @@ def plan_lead_density(
     # The endpoints constrain the total. Narrow intermediate layers around the
     # section arc while retaining every feasible total inside the corridor.
     layers = []
-    expected = []
+    expected: list[float] = []
     total_weight = sum(weights)
     center = 0.0
     for i in range(horizon + 1):
@@ -67,8 +68,8 @@ def plan_lead_density(
         mean = expected[i + 1] - expected[i]
         spread = .65 * sqrt(mean)
         transitions = []
-        for source in layers[i].states:
-            for destination in layers[i + 1].states:
+        for source in cast(tuple[DensityState, ...], layers[i].states):
+            for destination in cast(tuple[DensityState, ...], layers[i + 1].states):
                 count = destination.attacks - source.attacks
                 if 2 <= count <= 13:
                     deviation = (count - mean) / spread
@@ -84,7 +85,8 @@ def plan_lead_density(
     if not solution.trace.converged:
         raise RuntimeError("Fusion lead density bridge failed to converge.")
     sampled, _ = sample_bridge_path(solved_bridge_from_solution(solution), key.derive("fusion.density"))
-    return {bar: sampled.path[i + 1].attacks - sampled.path[i].attacks for i, bar in enumerate(bars)}
+    counts_path = cast(tuple[DensityState, ...], sampled.path)
+    return {bar: counts_path[i + 1].attacks - counts_path[i].attacks for i, bar in enumerate(bars)}
 
 
 def realize_density_lead(

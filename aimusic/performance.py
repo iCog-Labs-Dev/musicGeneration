@@ -52,7 +52,7 @@ def realize_performance(
             velocity = round(66 + 24 * p.energy + 17 * p.tension + (9 if j == 0 else -4))
             velocity += {"build": j * 3, "hold": 0, "resolve": -j * 5}[p.phrasing]
             velocity = round(velocity * (.5 + .5 * p.lead_level))
-            curve = ()
+            curve: tuple[tuple[int, float], ...] = ()
             if bends and name == "anchor" and length >= 120:
                 curve = ((0, -.28), (length // 5, 0.), (length * 3 // 4, .12),
                          (length * 7 // 8, -.08), (length - 1, 0.))

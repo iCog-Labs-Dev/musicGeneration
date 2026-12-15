@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from itertools import accumulate
 from math import log
-from typing import Iterable
+from typing import Iterable, cast
 
 from aimusic.core.config import SBConfig
 from aimusic.core.core_types import BeatState, Edge, EndpointDistribution, Layer
@@ -128,7 +128,7 @@ def plan_harmony(form: Performance, bar_widths: Iterable[int], key: RNGKey):
     if not solution.trace.converged:
         raise RuntimeError("Harmonic bridge failed to converge.")
     sample, _ = sample_bridge_path(solution.to_bridge(), key.derive("harmonic.form"))
-    bars = sample.path[1:]
+    bars = cast(tuple[Bar, ...], sample.path[1:])
     phrases = [
         {"bar": i+1, "bars": b.span, "section": form.pulses[offsets[i]].section,
          "family": b.phrase.family, "tonic": b.phrase.tonic,

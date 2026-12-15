@@ -50,7 +50,7 @@ def render(request: RenderRequest, *, role: str) -> Path:
     frames = render_frames(rate, request.duration_sec, request.release_tail_sec)
     stereo = np.zeros((frames, 2), dtype=np.float32)
     wheels = defaultdict(list)
-    controls = defaultdict(dict)
+    controls: defaultdict[int | None, dict[int, int]] = defaultdict(dict)
     for event in midi.events:
         message = event.message
         if message.type == "pitchwheel":
@@ -82,9 +82,9 @@ def render(request: RenderRequest, *, role: str) -> Path:
             wave = np.sin(phase) + second * np.sin(2 * phase) + third * np.sin(3 * phase)
             wave *= np.minimum(1, t / 0.006) * np.minimum(1, (size / rate - t) / 0.018)
             wave *= np.exp(-t * (3.5 if role in ("guitar", "comping") else 0.9))
-        channel = controls[note.channel]
-        level = (note.velocity / 127) * (channel.get(7, 100) / 127) * (channel.get(11, 127) / 127)
-        pan = channel.get(10, 64) / 127
+        cc = controls[note.channel]
+        level = (note.velocity / 127) * (cc.get(7, 100) / 127) * (cc.get(11, 127) / 127)
+        pan = cc.get(10, 64) / 127
         stereo[begin:begin + len(wave)] += (wave * (0.22 * level))[:, None] * np.array([1 - pan, pan])
     write_float_wav(request.output_path, stereo, rate)
     return request.output_path

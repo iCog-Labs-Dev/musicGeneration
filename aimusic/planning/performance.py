@@ -273,10 +273,11 @@ def expand_performance(graph: SparseGraph, form: Performance, vocab: Vocabularie
         raise ValueError("Performance form and bridge horizon disagree.")
     layers = [graph.layers[0]]
     edges, diagnostics = [], []
-    previous = {s: ((s, 0.),) for s in layers[0]}
+    previous: dict[BeatState, tuple[tuple[BeatState, float], ...]] = {s: ((s, 0.),) for s in layers[0]}
     for t, (base_edges, rows) in enumerate(zip(graph.edges_by_time, graph.edge_diagnostics_by_time, strict=True)):
         terminal = t + 1 == len(form.pulses)
         layer = graph.layers[t + 1]
+        current: dict[BeatState, tuple[tuple[BeatState, float], ...]]
         if terminal:
             current = {s: ((s, 0.),) for s in layer}
         else:
@@ -290,7 +291,7 @@ def expand_performance(graph: SparseGraph, form: Performance, vocab: Vocabularie
                 left = motif_for(source, form.pulses[t], vocab)
                 for target, cost in current[edge.target]:
                     delta = 0. if terminal else cost + _transition(
-                        left, target.motif, form.pulses[t + 1], source.chord_id != target.chord_id)
+                        left, motif_for(target, form.pulses[t + 1], vocab), form.pulses[t + 1], source.chord_id != target.chord_id)
                     weight = edge.log_weight + delta
                     lifted.append(Edge(t, source, target, weight))
                     details.append(replace(row, source=source, target=target, final_log_weight=weight,
