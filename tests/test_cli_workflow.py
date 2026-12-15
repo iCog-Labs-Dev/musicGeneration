@@ -65,8 +65,9 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         self.assertIn("sb_stats", manifest_data)
 
     def test_fusion_prog_exports_arranged_chords_and_midi_mix(self) -> None:
+        # Compare the arranged kick and bass onsets before drum timing offsets.
         result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--beats", "8",
-                          "--seed", "42", "--out", str(self._tmp))
+                          "--drum-humanize", "0", "--seed", "42", "--out", str(self._tmp))
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
         tracks = {track.name: track for track in midi.tracks}
