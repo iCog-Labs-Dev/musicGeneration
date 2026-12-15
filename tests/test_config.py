@@ -72,6 +72,14 @@ class TestPriorWeights(unittest.TestCase):
 
 
 class TestSBConfig(unittest.TestCase):
+    def test_max_horizon_per_solve_requires_positive_integer(self):
+        self.assertIsNone(SBConfig().max_horizon_per_solve)
+        self.assertEqual(SBConfig(max_horizon_per_solve=4).max_horizon_per_solve, 4)
+        with self.assertRaises(ValueError):
+            SBConfig(max_horizon_per_solve=0)
+        with self.assertRaises(TypeError):
+            SBConfig(max_horizon_per_solve=True)
+
     def test_history_quota_requires_positive_integer(self):
         self.assertIsNone(SBConfig().max_histories_per_state)
         self.assertEqual(SBConfig(max_histories_per_state=2).max_histories_per_state, 2)

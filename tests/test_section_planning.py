@@ -64,8 +64,11 @@ class TestSectionPlanning(unittest.TestCase):
         self.assertEqual(len(result.diagnostics.graph_layer_sizes), 17)
         self.assertEqual({c.section_name for c in prior.contexts}, {"intro", "theme", "bridge", "return"})
         for context in prior.contexts:
-            self.assertIn("target_tension_arc", dict(context.metadata))
-            self.assertLess(int(dict(context.metadata)["graph_time"]), 4)
+            metadata = dict(context.metadata)
+            self.assertNotIn("target_tension_arc", metadata)
+            self.assertEqual(metadata["section_count"], "4")
+            self.assertEqual(metadata["section_beat_offset"], metadata["graph_time"])
+            self.assertLess(int(metadata["graph_time"]), 4)
         for section in result.section_results:
             self.assertEqual(section.sb_solution.problem.sb_config.horizon_t, 4)
             self.assertEqual(section.graph.layers[0].time_index, 0)

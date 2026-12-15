@@ -113,7 +113,10 @@ class TestPriorContextIntegration(unittest.TestCase):
         shared = test_graph.state(beat=3, chord="Cmaj", role="prep")
 
         def propose(source, t, *, key, **kwargs):
-            return CandidateGenerationResult(t, source, arrivals if t == 10 else (shared,)), key
+            states = arrivals if t == 10 else (shared,)
+            return CandidateGenerationResult(
+                t, source, states, proposed_count=len(states), unique_count=len(states),
+            ), key
 
         scalar = HistoryPrior()
         batched = BatchedHistoryPrior()

@@ -21,6 +21,7 @@ import time
 import unittest
 from urllib.request import urlopen
 
+from tests.audio_subprocess import run_audio_test_command
 from tests.test_audio_review_archive import fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -272,8 +273,7 @@ class TestGenerationRunbook(unittest.TestCase):
             env = {**child_environment(), 'TMPDIR': str(base), 'TEMP': str(base), 'TMP': str(base)}
 
             def run(*args):
-                result = subprocess.run(list(map(str, args)), cwd=base, env=env, capture_output=True,
-                                        text=True, encoding='utf-8', timeout=180)
+                result = run_audio_test_command(list(map(str, args)), cwd=base, env=env, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 return result.stdout
 

@@ -103,7 +103,9 @@ class FixedOrderPruningTests(unittest.TestCase):
 
     def _propose(self, source, time_index, *, key, **kwargs):
         states = self.first_targets if time_index == 0 else (self.preferred, self.other)
-        return CandidateGenerationResult(time_index, source, states), key
+        return CandidateGenerationResult(
+            time_index, source, states, proposed_count=len(states), unique_count=len(states),
+        ), key
 
     def _build(self, config):
         return build_sparse_graph(
