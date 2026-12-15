@@ -166,3 +166,19 @@ genre audio profiles. For existing MIDI, use
 The portable profile produces stereo synth and drum previews with no external
 instrument assets. It supports 12-EDO MIDI and the same monophonic ±2-semitone
 live bends as the headless genre profiles.
+
+### Fusion woodwind lead
+
+The local fusion headless palette uses `woodwinds` for the directory with
+Flute Solo Legato, Clarinet Solo Legato and Alto Sax EXS maps, and
+`woodwind_samples` for the GarageBand Sampler Files directory. This
+44.1 kHz sampler follows a single 12-EDO lead with optional ±2 semitone
+pitch wheel. Flute and clarinet double at pitch, alto sax an octave below.
+The three instruments have their own stereo positions. Missing local
+assets use the renderer's existing missing-resource handling.
+
+The structural MIDI retains a single lead for planning and verification.
+For a single-channel 12-EDO fusion melody the CLI also writes an editable
+GM MIDI file under `woodwinds/` with separate programs and channels.
+MIDI playback uses the receiving device's instruments. The stock samples
+are used in the headless audio mix and are not included in the MIDI.

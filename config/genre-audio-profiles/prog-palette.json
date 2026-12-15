@@ -14,9 +14,7 @@
     "buffer_size": 256,
     "parameters": {
       "p2_active": false
-    },
-    "layer_preset": "../../../outputs/analog-lab-listening/Cinema Strings Pad.vstpreset",
-    "layer_gain_db": -12
+    }
   },
   "drums": {
     "socal_instrument": "/Library/Application Support/Logic/Sampler Instruments/03 Drums & Percussion/04 Drum Kit Designer/Drum Kit Designer/Stereo/SoCal Kit.exs",

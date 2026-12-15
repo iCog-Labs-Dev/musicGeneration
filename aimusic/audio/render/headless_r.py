@@ -14,7 +14,7 @@ import numpy as np
 import soundfile as sf
 
 from aimusic.audio.midi_events import MidiEvents
-from aimusic.audio.render import socal
+from aimusic.audio.render import socal, woodwinds
 from aimusic.audio.render.registry import (
     MissingRendererResource, RenderRequest, RendererBackend, RendererCapabilities, UnsupportedTuning, file_digest,
 )
@@ -86,7 +86,7 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
     config = palette.get(track_name) if isinstance(palette, dict) else None
     if not isinstance(config, dict):
         raise ValueError(f"Headless palette has no assignment for MIDI track {track_name!r}.")
-    choices = [key for key in ("plugin", "socal_instrument", "timidity") if config.get(key)]
+    choices = [key for key in ("plugin", "socal_instrument", "timidity", "woodwinds") if config.get(key)]
     if len(choices) != 1:
         raise ValueError("Each headless assignment must select exactly one instrument.")
     kind = choices[0]
@@ -104,6 +104,8 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
     live_bends = config.get("verified_live_bends", False)
     if type(live_bends) is not bool or (live_bends and kind != "plugin"):
         raise ValueError("verified_live_bends is a boolean for VST3 assignments.")
+    if kind == "woodwinds":
+        live_bends = True
     files = [palette_path]
     native = ()
     channel = config.get("midi_channel")
@@ -135,6 +137,13 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
             presets.append(((palette_path.parent / layer).resolve(), 10 ** (layer_db / 20), {}))
         files.extend(path for path, _, _ in presets)
         native = (("pedalboard", version("pedalboard")),)
+    elif kind == "woodwinds":
+        try:
+            banks, assets = woodwinds.load_banks(palette_path.parent / config["woodwinds"],
+                                                  palette_path.parent / config["woodwind_samples"])
+        except OSError as exc:
+            raise MissingRendererResource(f"GarageBand woodwind library unavailable: {exc}") from exc
+        files.extend(assets)
     elif kind == "socal_instrument":
         instrument = (palette_path.parent / config["socal_instrument"]).resolve()
         samples = (palette_path.parent / config["socal_samples"]).resolve()
@@ -183,7 +192,12 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
             if request.required_tuning == "channel_pitch":
                 _validate_live_bends(source)
             events, volume, pan = _preset_events(source, channel)
-            if kind == "socal_instrument":
+            if kind == "woodwinds":
+                if request.sample_rate != 44100:
+                    raise ValueError("Woodwind samples require 44100 Hz.")
+                audio = woodwinds.render(events, frames, banks)
+                pan = 64  # use the individual seating positions
+            elif kind == "socal_instrument":
                 if request.sample_rate != 44100:
                     raise ValueError("The SoCal headless sampler requires 44100 Hz.")
                 audio = socal.render_socal(events, frames, instrument, samples).T

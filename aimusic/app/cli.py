@@ -916,6 +916,11 @@ def _write_generation(
 
     print(f"Generated score JSON: {score_path}")
     print(f"Generated multitrack MIDI: {midi_path}")
+    if getattr(args, "arrangement", None) == "fusion-prog" and args.edo == 12:
+        from aimusic.render.woodwinds import export_trio
+        companion = out_dir / "woodwinds" / midi_path.name
+        if export_trio(midi_path, companion):
+            print(f"Generated woodwind MIDI: {companion}")
     print(f"Generated manifest: {manifest_path}")
     print(f"Generated RenderPackage: {package.root}")
     profile = getattr(args, "genre_rough_mix_profile", None)
