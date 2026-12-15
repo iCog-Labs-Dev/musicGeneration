@@ -246,3 +246,47 @@ The manifest keeps the original planned slots in `config.joint_rhythm`.
 timing changes in milliseconds and velocity ranges by voice. Performance
 pulse counts and peak velocities reflect the rendered score. For isolated
 comparisons leave additional audio expressivization disabled.
+
+### Autonomous groove phrases
+
+Add `--groove-mode autonomous` to a fusion or
+progressive-rock generation with unlocked rhythm. The default `current`
+retains the original joint planner. Autonomous mode requires the performance
+and joint rhythm bridges and preserves the structural and lead path.
+
+The groove solver samples phrases over the realized lead, meter, section
+targets and prog riff. It offers 2, 4 and 8 bars with short remainders at
+boundaries. Each section or meter change starts a fresh choice. The last
+bar retains the original landing. Transition costs use weighted Jaccard
+distance across kick, bass, snare and timekeeper grids, with greater
+contrast preferred at section entries. Pattern weights are authored.
+
+Fusion uses 4/4 and 5/4. Prog also supports 7/8. Bass and kick slots are
+required alongside meter and harmony anchors, and the joint planner adds
+variations. Fills can replace the last three snare and timekeeper slots.
+See config.joint_rhythm.groove_plan.phrases for the sampled spans and
+config.joint_rhythm.bars for bass and kick slots before humanization.
+The keyboard bridge can respond to changes in the rhythm tracks.
+
+### Autonomous drum fills and breaks
+
+Add `--fill-mode autonomous` to either genre with joint rhythm enabled.
+The default `current` keeps the previous drum track. This option works
+with either groove mode. Use `--drum-humanize 0.85` for the Tizita study.
+
+After joint bass and kit selection, a separate seeded bridge chooses
+whether to keep each bar or replace its ending. It scores the upcoming
+groove and meter, section boundaries, lead activity, energy and tension.
+The state remembers the most recent figure and up to three clear bars.
+The final landing stays intact. Breaks affect drums only. The shared
+figures include pickups, tom runs, linear figures, dropouts and stops.
+Fusion adds ghost strokes and sextuplets. Prog adds double kick and
+available riff accents. Longer figures span six sixteenths in 7/8 or
+eight in 4/4 and 5/4.
+
+Inspect `config.joint_rhythm.fill_plan.windows` for bar numbers, tick
+ranges and MIDI pitches (zero means rest). Joint kick slots describe
+the underlying groove before replacements. The base groove retains its
+original humanizer stream and the insertions use a separate stream.
+The base timing report includes replaced strokes. The fill timing report
+is under `fill_plan.fill_touch`.

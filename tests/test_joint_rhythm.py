@@ -91,3 +91,91 @@ def test_funk_backbeat_and_closed_eighths_survive_fills(beats):
         kicks = {round((n.ton-start)/120) for n in hits if n.h == 36 and n.v > .65}
         assert {0, 8} <= kicks and (beats == 4 or max(kicks) >= 16)
     assert {n.h for n in drums if n.ton >= 12*beats*480} == {36, 49}
+
+
+@pytest.mark.parametrize("genre", ["fusion-prog", "progressive-rock"])
+def test_groove_phrases_reach_rhythm_tracks(genre):
+    from aimusic.planning.groove_form import plan_grooves
+
+    score, path, vocab, form = setup_band(genre)
+    bars = list(_bars(score, path, vocab, form, ()))
+    key = RNGKey(73)
+    patterns, plan = plan_grooves(bars, key)
+    assert (patterns, plan) == plan_grooves(bars, key)
+    assert patterns != plan_grooves(bars, RNGKey(74))[0]
+    assert patterns[-1] is None
+    assert sum(p["bars"] for p in plan["phrases"]) == len(bars)
+    starts = {p["bar"] for p in plan["phrases"]}
+    assert all(i in starts for i, b in enumerate(bars, 1) if b.entry)
+    result, report = joint_rhythm(score, path, vocab, form, (), key, groove_mode="autonomous")
+    assert report["groove_plan"] == plan
+    assert [n for n in result.note_events if n.track not in ("bass", "drums")] == list(score.note_events[2:])
+    for bar, pattern, row in zip(bars[:-1], patterns[:-1], report["bars"][:-1], strict=True):
+        def attacks(track, pitches):
+            return {(n.ton-bar.tick)//120 for n in result.note_events
+                    if n.track == track and (not pitches or n.h in pitches)
+                    and bar.tick <= n.ton < bar.tick + 120*bar.width}
+        assert set(pattern.kick) | set(bar.anchors) <= attacks("drums", {36})
+        assert set(pattern.bass) | set(bar.anchors) <= attacks("bass", ())
+        stop = bar.width - (3 if row["kit"] == "fill" else 0)
+        assert {s for s in pattern.snare if s < stop} <= attacks("drums", {37, 38})
+        assert {s for s in pattern.hats if s < stop} == attacks("drums", {42, 51})
+
+
+def test_pattern_distance_and_slot_ranges():
+    from aimusic.planning.groove_form import vocabulary, distance
+
+    for w, prog in [(14, True), (16, True), (20, True), (16, False), (20, False)]:
+        patterns = vocabulary(w, prog)
+        for p in patterns:
+            assert all(0 <= x < w for x in p.bass + p.kick + p.snare + p.hats)
+            assert distance(p, p) == 0
+            for q in patterns:
+                if p != q:
+                    assert 0 < distance(p, q) == distance(q, p) <= 1
+
+
+@pytest.mark.parametrize("genre", ["fusion-prog", "progressive-rock"])
+def test_fills_preserve_groove_and_other_tracks(genre):
+    from aimusic.drum_humanizer import humanize_drums
+    from aimusic.planning.drum_fills import candidates
+
+    score, path, vocab, form = setup_band(genre)
+    key = RNGKey(73)
+    args = (score, path, vocab, form, (), key)
+    base, report = joint_rhythm(*args, groove_mode="autonomous")
+    base, _ = humanize_drums(base, key, .85)
+    def run():
+        return joint_rhythm(*args, groove_mode="autonomous", fill_mode="autonomous", fill_humanize=.85)
+    filled, changed = run()
+    assert (filled, changed) == run()
+    assert changed["bars"] == report["bars"]
+    assert changed["groove_plan"] == report["groove_plan"]
+    bars = list(_bars(score, path, vocab, form, ()))
+    for bar in bars:
+        options = list(candidates(bar))
+        assert len(options) >= 7 and all(0 < f.slots <= bar.width for f in options)
+        assert any(not f.strokes for f in options)
+    windows = changed["fill_plan"]["windows"]
+    assert changed["fill_plan"]["iterations"] > 0 and windows
+    for w in windows:
+        bar = bars[w["bar"]-1]
+        assert bar.tick < w["start"] < w["end"] == bar.tick + bar.width*120
+        assert w["bar"] < len(bars)
+        hits = [n.h for n in filled if n.track == "drums" and w["start"] <= n.ton < w["end"]]
+        assert hits == [h for h in w["strokes"] if h]
+    def unchanged(s):
+        return [n for n in s if n.track != "drums" or not any(
+            w["start"]-60 <= n.ton < w["end"] for w in windows)]
+    assert unchanged(base) == unchanged(filled)
+
+
+def test_fill_spacing_and_repeat_penalties():
+    from aimusic.planning.drum_fills import Choice, KEEP, _log_weight, candidates
+    score, path, vocab, form = setup_band("fusion-prog")
+    bar, following = list(_bars(score, path, vocab, form, ()))[:2]
+    f = next(candidates(bar))
+    left = Choice(0, 0, 0, 0, 0, 0, 0, 0, KEEP, "", 3)
+    ref = _log_weight(left, f, bar, following)
+    assert _log_weight(replace(left, gap=0), f, bar, following) < ref
+    assert _log_weight(replace(left, recent=f.name), f, bar, following) < ref

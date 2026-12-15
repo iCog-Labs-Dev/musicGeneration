@@ -299,6 +299,8 @@ def _generate_progressive_rock(
             bridge_performance=getattr(args, "bridge_performance", None) is not False,
             lead_density=args.lead_density, joint_rhythm=getattr(args, "joint_rhythm", None),
             bridge_comping=getattr(args, "bridge_comping", False), harmony_mode=mode,
+            groove_mode=getattr(args, "groove_mode", "current"),
+            fill_mode=getattr(args, "fill_mode", "current"), fill_humanize=getattr(args, "drum_humanize", 0.),
             ensemble_groove=getattr(args, "ensemble_groove", False),
             tension_phrasing=getattr(args, "prog_tension_phrasing", None),
         )
@@ -435,6 +437,11 @@ def handle_generate(
 
     """Generate a score through the requested planner and export its artifacts."""
     harmony_name = getattr(args, "harmony", None)
+    if "autonomous" in (getattr(args, "groove_mode", "current"), getattr(args, "fill_mode", "current")):
+        if getattr(args, "joint_rhythm", None) is False:
+            print("Error: autonomous grooves or fills require joint rhythm.", file=sys.stderr)
+            sys.exit(2)
+        args.joint_rhythm = True
     if getattr(args, "ensemble_groove", False):
         args.bridge_comping = True
     autonomous = getattr(args, "harmony_mode", "fixed") == "autonomous"
@@ -861,7 +868,10 @@ def _write_generation(
             from aimusic.planning.joint_rhythm import joint_rhythm
             score, rhythm = joint_rhythm(score, path, vocabularies, performance, harmony, RNGKey(args.seed),
                                          pocket_ms=manifest.config_dump.get("pocket_ms", 0.), edo=args.edo,
-                                         funk=performance.ensemble_groove)
+                                         funk=performance.ensemble_groove,
+                                         groove_mode=getattr(args, "groove_mode", "current"),
+                                         fill_mode=getattr(args, "fill_mode", "current"),
+                                         fill_humanize=getattr(args, "drum_humanize", 0.))
             manifest.config_dump["joint_rhythm"] = rhythm
         if getattr(args, "bridge_comping", False):
             from aimusic.planning.bridge_comping import bridge_comping
@@ -883,7 +893,11 @@ def _write_generation(
         }
     if amount := getattr(args, "drum_humanize", 0.):
         from aimusic.drum_humanizer import humanize_drums
-        score, report = humanize_drums(score, RNGKey(args.seed), amount)
+        fills = manifest.config_dump.get("joint_rhythm", {}).get("fill_plan")
+        if fills:
+            report = fills.pop("humanize")
+        else:
+            score, report = humanize_drums(score, RNGKey(args.seed), amount)
         manifest.config_dump["drum_humanize"] = report
         if audit := manifest.config_dump.get("performance"):
             from aimusic.drum_humanizer import update_drum_audit
@@ -1236,6 +1250,10 @@ def main() -> None:
                                  "An explicit fusion lead form overrides the call schedule.")
     gen_parser.add_argument("--bridge-comping", action="store_true",
                             help="Plan keyboard voicings and attacks on the frozen ensemble path.")
+    gen_parser.add_argument("--fill-mode", choices=("current", "autonomous"), default="current",
+                            help="Plan meter-aware drum fills and breaks on the selected rhythm.")
+    gen_parser.add_argument("--groove-mode", choices=("current", "autonomous"), default="current",
+                            help="Choose multi-bar groove phrases before joint bass and drum planning.")
     gen_parser.add_argument("--joint-rhythm", action=argparse.BooleanOptionalAction, default=None,
                             help="Plan bass and drums together with a bridge conditioned on the selected path.")
     gen_parser.add_argument("--bridge-performance", action=argparse.BooleanOptionalAction, default=None,

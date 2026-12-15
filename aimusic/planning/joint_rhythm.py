@@ -9,6 +9,7 @@ from aimusic.core.vocab import Vocabularies
 from aimusic.harmony import HarmonyChord
 from aimusic.planning.graph import GraphDiagnostics, SparseGraph
 from aimusic.planning.performance import Performance
+from aimusic.planning.groove_form import Pattern, plan_grooves
 from aimusic.planning.sb import build_sb_problem, sample_bridge_path, solve_sb
 
 
@@ -38,6 +39,7 @@ class Bar:
     change: bool
     tonic_tag: bool
     funk: bool = False
+    pattern: Pattern | None = None
 
 
 def _bars(score, path, vocab, form, harmony, *, funk=False):
@@ -109,6 +111,9 @@ def _candidates(bar: Bar, state: BeatState, final: bool):
         bass, kits = {"resolve": set()}, {"land": set()}
         if bar.tonic_tag:
             anchors = {0}
+    if bar.pattern:
+        bass = {name: slots | set(bar.pattern.bass) for name, slots in bass.items()}
+        kits = {name: slots | set(bar.pattern.kick) for name, slots in kits.items()}
     for b, extra in bass.items():
         for k, hits in kits.items():
             yield Pair(state.meter_id, state.beat_in_bar, state.boundary_lvl, state.key_id,
@@ -164,10 +169,17 @@ def _plan(bars, path, key):
 def joint_rhythm(
     score: Score, path: tuple[BeatState, ...], vocab: Vocabularies, form: Performance,
     harmony: tuple[HarmonyChord, ...], key: RNGKey, *, pocket_ms: float = 0., edo: int = 12,
-    funk: bool = False,
+    funk: bool = False, groove_mode: str = "current",
+    fill_mode: str = "current", fill_humanize: float = 0.,
 ) -> tuple[Score, dict]:
     """Generate both rhythm tracks together without resampling the lead or harmony."""
     bars = list(_bars(score, path, vocab, form, harmony, funk=funk))
+    if groove_mode not in ("current", "autonomous"):
+        raise ValueError("Unknown groove mode.")
+    progression = {}
+    if groove_mode == "autonomous":
+        patterns, progression = plan_grooves(bars, key)
+        bars = [replace(bar, pattern=p) for bar, p in zip(bars, patterns, strict=True)]
     pairs, iterations = _plan(bars, path, key)
     slot = score.ticks_per_beat // 4
     offset = round(pocket_ms * score.tempo_bpm * score.ticks_per_beat / 60000)
@@ -231,6 +243,8 @@ def joint_rhythm(
             backbeats = {14: (4, 10), 16: (4, 12), 20: (4, 14) if bar.prog else (8, 16)}[w]
             if funk:
                 backbeats = (4, 12)
+            if bar.pattern:
+                backbeats = bar.pattern.snare
             fill_at = w-3 if pair.kit == "fill" else w
             for pos in backbeats:
                 if pos < fill_at:
@@ -240,11 +254,16 @@ def joint_rhythm(
                 ghost = next((x for x in (7, 9, 3) if x not in pair.kicks and x < fill_at), None)
                 if ghost is not None:
                     hit("drums", 38, ghost, .35, 32 + level//2)
-            if funk:
+            if bar.pattern:
+                for pos in bar.pattern.hats:
+                    if pos < fill_at:
+                        strength = 72 if pos in bar.anchors else 55 if pos % 2 == 0 else 38
+                        hit("drums", 51 if bar.prog and bar.energy > .7 else 42, pos, .85, strength + level)
+            elif funk:
                 for pos in range(0, w, 2):
                     strength = 72 if pos % 4 == 0 else 61 if pos == w-2 else 52
                     hit("drums", 42, pos, .85, strength + level)
-            for pos in range(0 if funk else fill_at):
+            for pos in range(0 if funk or bar.pattern else fill_at):
                 index = bar.pulse + pos // bar.stride
                 groove = vocab.grooves.token_for_id(path[index].groove_id)
                 if pos % 2 and (pair.kit != "drive" or groove.subdivision < 16):
@@ -260,5 +279,14 @@ def joint_rhythm(
                     hit("drums", pitch, w-3+j, .75, 67 + level + 6*j)
         rows.append(dict(bar=number, bass=pair.bass, kit=pair.kit, bass_slots=pair.notes,
                          kick_slots=pair.kicks, shared=sorted(set(pair.notes) & set(pair.kicks))))
-    return replace(score, note_events=tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h)))), dict(
-        mode="conditional", iterations=iterations, bars=rows, **({"funk": True} if funk else {}))
+    result = replace(score, note_events=tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h))))
+    if fill_mode not in ("current", "autonomous"):
+        raise ValueError("Unknown fill mode.")
+    fills = {}
+    if fill_mode == "autonomous" and "drums" in tracks:
+        from aimusic.planning.drum_fills import apply_fills
+        result, fills = apply_fills(result, bars, key, fill_humanize, offset)
+    return result, dict(
+        **({"fill_plan": fills} if fills else {}),
+        mode="conditional", iterations=iterations, bars=rows,
+        **({"groove_plan": progression} if progression else {}), **({"funk": True} if funk else {}))
