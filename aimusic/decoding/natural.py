@@ -49,7 +49,7 @@ from aimusic.decoding.structure import (
 )
 from aimusic.theory.edo import register_to_steps
 from aimusic.theory.tonal import (
-    LEAP_MIN_SEMITONES,
+    inferred_head_motion,
     STEP_MAX_SEMITONES,
     chord_core_and_tensions,
     head_pitch_class,
@@ -354,16 +354,7 @@ def build_decode_context(
         pc = None if head.label == "rest" else head_pitch_class(
             head.label, chord.root_pc, chord.quality, key_root, edo
         )
-        motion = "none"
-        if previous_pc is not None and pc is not None:
-            distance = min((pc - previous_pc) % edo, (previous_pc - pc) % edo)
-            if distance == 0:
-                motion = "repeat"
-            elif distance <= max(1, _steps(STEP_MAX_SEMITONES, edo)):
-                motion = "step"
-            else:
-                motion = "leap"
-        motions.append(motion)
+        motions.append(inferred_head_motion(previous_pc, pc, edo))
         previous_pc = pc
         rows.append(
             (
@@ -477,7 +468,7 @@ def _place_head(
     """Pick the head's height so it realises motion type rho from the previous head.
 
     repeat: same pitch; step: within a step (<= 2 semitones); leap: a leap
-    (>= 3 semitones) no larger than ``max_leap``, nearest the phrase contour.
+    (larger than a step) no larger than ``max_leap``, nearest the phrase contour.
     Falls back to the nearest height when the register or ``max_leap`` makes the
     requested motion impossible.
     """
@@ -485,7 +476,7 @@ def _place_head(
     if prev_head is None or motion == "none" or not heights:
         return _nearest_height(pc_value, desired, register, edo)
     step_max = max(1, _steps(STEP_MAX_SEMITONES, edo))
-    leap_min = max(step_max + 1, _steps(LEAP_MIN_SEMITONES, edo))
+    leap_min = step_max + 1
     if motion == "repeat":
         pool = [h for h in heights if h == prev_head]
     elif motion == "leap":

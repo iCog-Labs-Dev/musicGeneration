@@ -206,3 +206,36 @@ Each graph reports deterministic head-choice cache hits in
 fallback, pass a `NeuralPriorSession(prior, allow_fallback=True)` from
 `aimusic.scoring.priors` and call its `finalize()` after the run to retrieve
 aggregate statistics. A failed batch falls back as a unit.
+
+### Additional controls
+
+Use `--head-motion 1` to score planned head intervals and reward stepwise
+resolution of leaps. Both scoring and decoding infer motion from the same
+EDO-scaled threshold.
+
+For freely planned meter changes, `--strict-phrase-grid` (Python
+`StyleConfig(strict_phrase_grid=True)`) requires the previous bar to finish
+and the new meter to start on a phrase boundary. It restricts interior
+phrase and section boundaries to four- and sixteen-bar multiples on each
+solve's local clock. The graph retains one bar count per state and excludes
+incoming edges with a different count. It ranks metrically reachable states
+first and reserves a quarter of the beam for near-endpoint candidates, subject
+to start support. This can make short or constrained runs infeasible.
+Prescribed endpoints are exempt from grid gating. An explicit meter form
+takes precedence and supplies its own boundaries and bar counts.
+
+For models that accept a stream name in query metadata, use
+`open_neural_prior_session(prior, per_stream=True, allow_fallback=True)`.
+This explicitly selects scalar stream dispatch. Factorized scores sum the
+active streams. Mixed scores add a quarter of that sum to the whole-state
+score. Fallback replaces only failed components. Statistics count affected
+queries. The default protocol continues to support native model batching.
+`load_neural_prior(config, model=model)` loads the manifest and wraps the
+supplied model. It does not deserialize model weights.
+
+Use `extract_long_form_diagnostics(result)` or `report.format_summary()` to
+inspect section sizes, convergence, iterations and cache usage.
+
+The CLI uses one selected meter. For free changes, pass multiple meters
+in Python, for example `StyleConfig(allowed_meters=("4/4", "5/4"), strict_phrase_grid=True)`.
+Scoring reads the active vocabulary's meter IDs and accent positions.

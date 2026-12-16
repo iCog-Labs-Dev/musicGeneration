@@ -217,6 +217,13 @@ def apply_meter_constraints(
             if prev_state.beat_in_bar != source_width - 1 or next_candidate.beat_in_bar != 0:
                 return False, "form_meter_change_requires_barline"
             return True, None
+        if style_config.strict_phrase_grid:
+            width = beats_per_bar(prev_state.meter_id, vocabularies.meters.id_map)
+            if prev_state.beat_in_bar != width - 1 or next_candidate.beat_in_bar != 0:
+                return False, "meter_change_requires_barline"
+            if next_candidate.boundary_lvl < 2:
+                return False, "meter_change_requires_phrase_boundary"
+            return True, None
         if prev_state.boundary_lvl < 2:
             return False, "meter_change_requires_phrase_boundary"
         if prev_state.beat_in_bar != 0:
@@ -371,7 +378,10 @@ def propose_meter_ids(
     section: Optional["PlanningSection"] = None,
 ) -> Tuple[int, ...]:
     proposals = [prev_state.meter_id]
-    if prev_state.boundary_lvl >= 2 and prev_state.beat_in_bar == 0:
+    can_change = prev_state.boundary_lvl >= 2 and prev_state.beat_in_bar == 0
+    if style_config.strict_phrase_grid:
+        can_change = prev_state.beat_in_bar == beats_per_bar(prev_state.meter_id, vocabularies.meters.id_map) - 1
+    if can_change:
         proposals.extend(_allowed_meter_ids(style_config, vocabularies))
     if section is not None and section.allowed_meters:
         sec_meter_ids = [
@@ -615,6 +625,7 @@ def _candidate_generator(
     *,
     tonal_metric: TonalMetric | None = None,
     neighbor_cache: NeighborCache | None = None,
+    boundary_cap: int = 3,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
     form_join: bool = False,
@@ -694,6 +705,10 @@ def _candidate_generator(
             ),
             sec_boundary_ids,
         ):
+            if bound_lvl > boundary_cap:
+                continue
+            if style.strict_phrase_grid and meter_id != prev_state.meter_id and bound_lvl < 2:
+                continue
             for role_id in _shuffled_prioritized(propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs, section=sec_arg), sec_role_ids):
                 for groove_id in _shuffled_prioritized(propose_groove_ids(prev_state, bound_lvl, role_id, vocabs, section=sec_arg), sec_groove_ids):
                     for key_id in _shuffled_prioritized(
@@ -745,6 +760,7 @@ def get_valid_next_states(
     *,
     tonal_metric: TonalMetric | None = None,
     neighbor_cache: NeighborCache | None = None,
+    boundary_cap: int = 3,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
     form_join: bool = False,
@@ -824,7 +840,7 @@ def get_valid_next_states(
         key,
         resolved_edo,
         key_state,
-        neighbor_cache=neighbor_cache,
+        neighbor_cache=neighbor_cache, boundary_cap=boundary_cap,
         form_meter_id=form_meter_id,
         form_chord_id=form_chord_id,
         form_join=form_join,
@@ -1007,6 +1023,7 @@ class MetricBoundCandidates:
         proposal_budget: int | None = None,
         prior_guided_proposals: bool = False,
         *,
+        boundary_cap: int = 3,
         form_meter_id: Optional[int] = None,
         form_chord_id: Optional[int] = None,
         form_join: bool = False,
@@ -1014,7 +1031,7 @@ class MetricBoundCandidates:
         return get_valid_next_states(
             prev_state, t, key, d_max, style_config, vocabularies, prior,
             context, edo, proposal_budget, prior_guided_proposals,
-            neighbor_cache=self.neighbor_cache,
+            neighbor_cache=self.neighbor_cache, boundary_cap=boundary_cap,
             tonal_metric=self.tonal_metric, form_meter_id=form_meter_id,
             form_chord_id=form_chord_id, form_join=form_join,
         )

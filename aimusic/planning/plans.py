@@ -2276,6 +2276,164 @@ def render_exact_bridge_demo(
 
 
 @dataclass(frozen=True)
+class SectionSummary:
+    """Normalised per-section diagnostic record."""
+
+    label: str
+    start_time: int
+    end_time: int
+    beat_count: int
+    graph_layer_sizes: Tuple[int, ...]
+    mean_layer_size: float
+    min_layer_size: int
+    max_layer_size: int
+    bridge_iterations: int
+    bridge_converged: bool
+    final_max_delta: float
+    path_mode: str
+    neighbor_cache_hit_rate: float = 0.0
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "label": self.label,
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "beat_count": self.beat_count,
+            "graph_layer_sizes": self.graph_layer_sizes,
+            "mean_layer_size": round(self.mean_layer_size, 2),
+            "min_layer_size": self.min_layer_size,
+            "max_layer_size": self.max_layer_size,
+            "bridge_iterations": self.bridge_iterations,
+            "bridge_converged": self.bridge_converged,
+            "final_max_delta": self.final_max_delta,
+            "path_mode": self.path_mode,
+            "neighbor_cache_hit_rate": round(self.neighbor_cache_hit_rate, 4),
+        }
+
+
+@dataclass(frozen=True)
+class LongFormDiagnostics:
+    """Top-level diagnostics for any long-form planning run."""
+
+    method: str
+    total_beats: int
+    total_sections: int
+    sections: Tuple[SectionSummary, ...]
+    all_sections_converged: bool
+    total_bridge_iterations: int
+    mean_bridge_iterations: float
+    total_graph_states: int
+    mean_neighbor_cache_hit_rate: float
+    path_length: int
+
+    @property
+    def converged_section_count(self) -> int:
+        return sum(1 for s in self.sections if s.bridge_converged)
+
+    @property
+    def slowest_section(self) -> Optional[SectionSummary]:
+        """Section with the most bridge iterations."""
+        return max(self.sections, key=lambda s: s.bridge_iterations) if self.sections else None
+
+    @property
+    def largest_section(self) -> Optional[SectionSummary]:
+        """Section with the highest max_layer_size."""
+        return max(self.sections, key=lambda s: s.max_layer_size) if self.sections else None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "method": self.method,
+            "total_beats": self.total_beats,
+            "total_sections": self.total_sections,
+            "all_sections_converged": self.all_sections_converged,
+            "total_bridge_iterations": self.total_bridge_iterations,
+            "mean_bridge_iterations": round(self.mean_bridge_iterations, 1),
+            "total_graph_states": self.total_graph_states,
+            "mean_neighbor_cache_hit_rate": round(self.mean_neighbor_cache_hit_rate, 4),
+            "path_length": self.path_length,
+            "sections": [s.to_dict() for s in self.sections],
+        }
+
+    def format_summary(self) -> str:
+        """Return a human-readable multi-line summary."""
+        lines = [
+            f"Method:             {self.method}",
+            f"Total beats:        {self.total_beats}",
+            f"Sections:           {self.total_sections}",
+            f"Path length:        {self.path_length}",
+            f"All converged:      {self.all_sections_converged}",
+            f"Total SB iters:     {self.total_bridge_iterations}",
+            f"Mean SB iters:      {self.mean_bridge_iterations:.1f}",
+            f"Total graph states: {self.total_graph_states}",
+            f"Cache hit rate:     {self.mean_neighbor_cache_hit_rate:.1%}",
+            "",
+            "Section breakdown:",
+        ]
+        for sec in self.sections:
+            conv = "✓" if sec.bridge_converged else "✗"
+            lines.append(
+                f"  [{conv}] {sec.label:20s}  "
+                f"beats={sec.beat_count:4d}  "
+                f"iters={sec.bridge_iterations:4d}  "
+                f"layers={sec.mean_layer_size:5.1f}avg  "
+                f"cache={sec.neighbor_cache_hit_rate:.0%}"
+            )
+        return "\n".join(lines)
+
+
+def _long_form_diagnostics_from_summaries(
+    method: str,
+    total_beats: int,
+    path_length: int,
+    sections: Tuple[SectionSummary, ...],
+) -> LongFormDiagnostics:
+    """Shared constructor for all three run paths."""
+    all_converged = all(s.bridge_converged for s in sections)
+    total_iters = sum(s.bridge_iterations for s in sections)
+    mean_iters = total_iters / len(sections) if sections else 0.0
+    total_states = sum(sum(s.graph_layer_sizes) for s in sections)
+    mean_cache = (
+        sum(s.neighbor_cache_hit_rate for s in sections) / len(sections)
+        if sections else 0.0
+    )
+    return LongFormDiagnostics(
+        method=method,
+        total_beats=total_beats,
+        total_sections=len(sections),
+        sections=sections,
+        all_sections_converged=all_converged,
+        total_bridge_iterations=total_iters,
+        mean_bridge_iterations=mean_iters,
+        total_graph_states=total_states,
+        mean_neighbor_cache_hit_rate=mean_cache,
+        path_length=path_length,
+    )
+
+
+def extract_long_form_diagnostics(result: MethodAPlanResult | SectionWisePlanResult) -> LongFormDiagnostics:
+    """Summarize the real solves, including each loop leg and its own local graph."""
+    runs: Sequence[MethodAPlanResult | SectionRunResult] = (
+        (result,) if isinstance(result, MethodAPlanResult) else result.section_results
+    )
+    summaries = []
+    for run in runs:
+        sizes = tuple(len(layer) for layer in run.graph.layers)
+        graph = run.graph.diagnostics
+        hits = graph.neighbor_cache_hits
+        trace = run.sb_solution.trace
+        label, start = (run.section.name, run.section.start_time) if isinstance(run, SectionRunResult) else ("global", 0)
+        beats = len(run.path) - 1
+        summaries.append(SectionSummary(
+            label, start, start + beats, beats, sizes, sum(sizes) / len(sizes), min(sizes), max(sizes),
+            trace.iterations, trace.converged, trace.final_max_delta, result.diagnostics.path_mode,
+            hits / max(1, hits + graph.neighbor_cache_misses),
+        ))
+    return _long_form_diagnostics_from_summaries(
+        result.run_config.plan_config.method.value, result.run_config.total_beats, len(result.path), tuple(summaries),
+    )
+
+
+@dataclass(frozen=True)
 class ComparisonRunSpec:
     label: str
     run_config: MethodARunConfig
@@ -2301,13 +2459,28 @@ class ComparisonArmResult:
         return self.result is not None
 
     @property
-    def diagnostics(self) -> MethodAPlanDiagnostics | None:
-        return self.result.diagnostics if self.result is not None else None
+    def diagnostics(self) -> LongFormDiagnostics | None:
+        return extract_long_form_diagnostics(self.result) if self.result is not None else None
 
 
 @dataclass(frozen=True)
 class ComparisonReport:
     arms: tuple[ComparisonArmResult, ...]
+
+    @property
+    def successful_arms(self) -> tuple[ComparisonArmResult, ...]:
+        return tuple(arm for arm in self.arms if arm.succeeded)
+
+    @property
+    def failed_arms(self) -> tuple[ComparisonArmResult, ...]:
+        return tuple(arm for arm in self.arms if not arm.succeeded)
+
+    def format_summary(self) -> str:
+        blocks = []
+        for arm in self.arms:
+            diag = arm.diagnostics
+            blocks.append(f"{arm.spec.label}\n{diag.format_summary() if diag else arm.error}")
+        return "\n\n".join(blocks)
 
     def to_dict(self) -> dict[str, Any]:
         rows = []
@@ -2320,7 +2493,7 @@ class ComparisonReport:
                 "error": arm.error,
                 "wall_seconds": arm.wall_seconds,
                 "diagnostics": None if result is None else {
-                    "method": result.run_config.plan_config.method.value,
+                    **extract_long_form_diagnostics(result).to_dict(),
                     "path_mode": result.diagnostics.path_mode,
                     "path_score": result.path_score,
                     "beats": len(result.path) - 1,

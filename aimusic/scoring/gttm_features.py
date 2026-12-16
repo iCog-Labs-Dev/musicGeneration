@@ -10,6 +10,8 @@ from aimusic.core.protocols import TonalMetric
 from aimusic.core.core_types import BeatState
 from aimusic.theory.tonal import (
     basic_space_distance,
+    head_pitch_class,
+    inferred_head_motion,
     is_dominant,
     is_tonic_family,
     nearest_roots,
@@ -199,7 +201,7 @@ def is_strong_beat(beat_in_bar: int, beats_per_bar_value: int) -> bool:
 
 def _state_is_strong(state: BeatState, meters: Optional[Mapping[int, MeterSpec]]) -> bool:
     spec = (DEFAULT_METERS if meters is None else meters).get(state.meter_id)
-    if spec is not None and spec.label == "7/8":
+    if spec is not None:
         return state.beat_in_bar in spec.strong_beats
     return is_strong_beat(state.beat_in_bar, beats_per_bar(state.meter_id, meters))
 
@@ -792,7 +794,45 @@ def groove_boundary_change_feature(
     return -0.8
 
 
+def head_motion_feature(
+    prev_state: BeatState, next_state: BeatState, t: int,
+    window: Optional[TransitionWindow] = None, meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None, edo: Optional[int] = None,
+    *, tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer steps and resolve leaps by step when a successor is available."""
+    vocab = _resolve_vocabularies(vocabularies)
+    size = _resolve_edo(vocab, edo)
+
+    def pitch(state: BeatState) -> int | None:
+        head = _head_token(state, vocab)
+        chord = _chord_token(state, vocab)
+        key = _key_token(state, vocab)
+        if not head or head.label == "rest" or not chord or not key:
+            return None
+        return head_pitch_class(head.label, chord.root_pc, chord.quality, key.root_pc, size)
+
+    target = pitch(next_state)
+    motion = inferred_head_motion(pitch(prev_state), target, size)
+    if motion == "none":
+        return 0.0
+    if motion == "step":
+        return 0.3
+    if motion == "repeat":
+        role = _role_token(next_state, vocab)
+        return 0.15 if role and role.label == "hold" else -0.1
+    score = -0.5 if _state_is_strong(next_state, meters) or next_state.boundary_lvl else -1.0
+    if window and window.right_state:
+        following = inferred_head_motion(target, pitch(window.right_state), size)
+        score += {"step": 0.2, "leap": -0.6}.get(following, 0.0)
+    return score
+
+
 FEATURE_REGISTRY: Dict[str, GTTMFeatureSpec] = {
+    "head_motion": GTTMFeatureSpec(
+        "head_motion", "melodic_head", head_motion_feature, 1.0,
+        FeatureContextRequirement.PREVIOUS_CURRENT_RIGHT,
+    ),
     "phrase_periodicity": GTTMFeatureSpec(
         "phrase_periodicity", "grouping", phrase_periodicity_feature, 1.0,
         FeatureContextRequirement.CURRENT,
@@ -891,8 +931,8 @@ def transition_feature_vector(
     tonal_metric: TonalMetric | None = None,
 ) -> Dict[str, float]:
     """Compute the raw BeatState feature vector for one transition."""
-    meter_map = _resolve_meters(meters)
     resolved_vocabs = _resolve_vocabularies(vocabularies)
+    meter_map = resolved_vocabs.meters.id_map if meters is None else meters
     resolved_edo = _resolve_edo(resolved_vocabs, edo)
     validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
     return {
@@ -969,11 +1009,16 @@ def weighted_feature_breakdown(
         edo=edo,
         tonal_metric=tonal_metric,
     )
+    return weight_feature_vector(raw_features, resolved_weights)
+
+
+def weight_feature_vector(raw_features: Mapping[str, float], resolved_weights: PriorWeights) -> Dict[str, float]:
+    """Apply weights to the same feature values used for diagnostics."""
     breakdown: Dict[str, float] = {}
     for name, value in raw_features.items():
         spec = FEATURE_REGISTRY[name]
         scale = 1.0
-        if name in ("phrase_periodicity", "harmonic_rhythm"):
+        if name in ("phrase_periodicity", "harmonic_rhythm", "head_motion"):
             scale = getattr(resolved_weights, name)
         breakdown[name] = scale * spec.base_weight * _family_weight(resolved_weights, spec.family) * value
     return breakdown

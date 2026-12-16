@@ -289,6 +289,7 @@ def _generate_progressive_rock(
     try:
         weights = PriorWeights(
             phrase_periodicity=getattr(args, "phrase_periodicity", 0.0),
+            head_motion=getattr(args, "head_motion", 0.0),
             harmonic_rhythm=getattr(args, "harmonic_rhythm", 0.0),
             lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
             lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
@@ -635,6 +636,7 @@ def handle_generate(
         if sections is None:
             sections = performance.sections()
     style_config = StyleConfig(
+        strict_phrase_grid=getattr(args, "strict_phrase_grid", False),
         allowed_meters=(args.meter,),
         groove_families=("straight", "syncopated") if fusion_prog else (args.groove_family,),
     )
@@ -667,6 +669,7 @@ def handle_generate(
         lambda_data=getattr(args, "lambda_data", PriorWeights().lambda_data),
         lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
         phrase_periodicity=getattr(args, "phrase_periodicity", 0.0),
+        head_motion=getattr(args, "head_motion", 0.0),
         harmonic_rhythm=getattr(args, "harmonic_rhythm", 0.0),
         lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
         lambda_section_style=getattr(args, "lambda_section_style", 0.0),
@@ -1309,6 +1312,9 @@ def main() -> None:
         default=[],
         help="Treat the named symbolic track as percussion; repeatable.",
     )
+    gen_parser.add_argument("--strict-phrase-grid", action="store_true",
+                            help="Gate internal boundaries on the four-bar phrase and sixteen-bar section grid.")
+    gen_parser.add_argument("--head-motion", type=float, default=0.0, help="Weight for stepwise melodic planning.")
     gen_parser.add_argument("--phrase-periodicity", type=float, default=0.0,
                             help="Weight for four-bar phrases and sixteen-bar sections.")
     gen_parser.add_argument("--harmonic-rhythm", type=float, default=0.0,

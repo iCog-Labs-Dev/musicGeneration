@@ -3,17 +3,17 @@ import unittest
 from dataclasses import replace
 
 from aimusic.core.config import (
-    DecodeConfig, NeuralPriorConfig, PlanConfig, PlanMethod, PriorWeights,
+    DecodeConfig, NeuralPriorConfig, PlanConfig, PlanMethod, PriorFactorization, PriorWeights,
     SectioningStrategy, StyleConfig,
 )
 from aimusic.core.core_types import BeatState
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import build_default_vocabularies
-from aimusic.decoding.natural import build_decode_context
+from aimusic.decoding.natural import _place_head, build_decode_context
 from aimusic.planning import plans
-from aimusic.planning.candidates import NeighborCache, get_valid_next_states
+from aimusic.planning.candidates import NeighborCache, apply_meter_constraints, get_valid_next_states
 from aimusic.scoring.gttm_features import TransitionWindow, weighted_feature_breakdown
-from aimusic.scoring.priors import NeuralPrior, NeuralPriorSession, PriorQuery
+from aimusic.scoring.priors import NeuralPrior, NeuralPriorSession, PriorQuery, load_neural_prior
 
 
 ROOT = BeatState(0, 0, 0, 0, 0, 0, 1, 0)
@@ -101,8 +101,61 @@ class StackTests(unittest.TestCase):
         json.dumps(rows, allow_nan=False)
         self.assertEqual([r["succeeded"] for r in rows], [True, False, True, True], rows)
         self.assertEqual([len(r["diagnostics"]["solves"]) for r in rows if r["succeeded"]], [1, 2, 2])
+        self.assertEqual(len(report.failed_arms), 1)
+        self.assertEqual(report.arms[2].diagnostics.total_sections, 2)
+        self.assertEqual(report.arms[3].diagnostics.sections[1].start_time, 4)
+        self.assertIn("leg1", report.format_summary())
         diag = report.arms[0].result.graph.diagnostics
         self.assertGreater(diag.prior_stats.total_queries, 0)
         self.assertGreater(diag.neighbor_cache_hits, 0)
         with self.assertRaises(ValueError):
             plans.run_comparison([invalid], raise_on_arm_error=True)
+
+    def test_edo_gap_and_planner_motion(self):
+        self.assertEqual(_place_head(4, "leap", 57, 61, (30, 90), 19, 16), 61)
+        w = PriorWeights(head_motion=1)
+        leap = weighted_feature_breakdown(ROOT, replace(ROOT, head_id=3), 0, weights=w)
+        step = weighted_feature_breakdown(ROOT, replace(ROOT, head_id=6), 0, weights=w)
+        self.assertLess(leap["head_motion"], 0)
+        self.assertGreater(step["head_motion"], 0)
+
+    def test_strict_grid_and_meter_changes(self):
+        style = StyleConfig(strict_phrase_grid=True, allowed_meters=("4/4", "5/4"))
+        vocab = build_default_vocabularies()
+        target = replace(ROOT, meter_id=vocab.meters.token_for_label("5/4").id, boundary_lvl=2)
+        last = replace(ROOT, beat_in_bar=3)
+        self.assertTrue(apply_meter_constraints(last, target, style, vocab)[0])
+        self.assertFalse(apply_meter_constraints(ROOT, target, style, vocab)[0])
+        self.assertFalse(apply_meter_constraints(last, replace(target, boundary_lvl=0), style, vocab)[0])
+        cfg = plans.MethodARunConfig(total_beats=8, seed=11, style_config=replace(style, allowed_meters=("4/4",)))
+        result, _ = plans.run_method_a(cfg, key=RNGKey(11))
+        self.assertTrue(result.graph.layers[4].states)
+        self.assertTrue(all(s.boundary_lvl < 2 for s in result.graph.layers[4].states))
+
+    def test_mixed_model_only_falls_back_for_failed_stream(self):
+        class Streams:
+            def score_transition(self, query):
+                if query.factorization_mode is PriorFactorization.WHOLE_STATE:
+                    return -2.0
+                if dict(query.metadata)["stream"] == "key":
+                    raise RuntimeError("key stream unavailable")
+                return -1.0
+
+        cfg = NeuralPriorConfig(factorization_mode=PriorFactorization.MIXED)
+        manifest = replace(NeuralPrior(cfg).manifest, token_streams=("key", "chord"))
+        prior = load_neural_prior(cfg, model=Streams(), manifest_override=manifest)
+        with self.assertRaises(RuntimeError):
+            NeuralPriorSession(prior, per_stream=True).score(ROOT, ROOT, 0)
+        session = NeuralPriorSession(prior, per_stream=True, allow_fallback=True)
+        key = NeuralPrior(cfg, replace(manifest, token_streams=("key",)))
+        fallback = key._score_placeholder(PriorQuery(ROOT, ROOT, 0).tokenize())
+        self.assertAlmostEqual(session.score(ROOT, ROOT, 0), -2 + 0.25 * (fallback - 1))
+        self.assertEqual(session.finalize().fallback_count, 1)
+
+    def test_local_meter_ids_and_odd_meter_accents(self):
+        for signature, accent in [("5/4", 3), ("7/4", 4)]:
+            vocab = build_default_vocabularies(StyleConfig(allowed_meters=(signature,)))
+            beat = replace(ROOT, beat_in_bar=accent)
+            scores = weighted_feature_breakdown(ROOT, beat, 0, vocabularies=vocab)
+            self.assertEqual(scores["beat_position_validity"], 0)
+            self.assertGreater(scores["strong_beat_bias"], 0)
