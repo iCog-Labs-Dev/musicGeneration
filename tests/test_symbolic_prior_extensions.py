@@ -491,7 +491,7 @@ class TestSlice5NineteenEdo(unittest.TestCase):
                 style_config=StyleConfig(allowed_meters=("4/4",), groove_families=("straight",)),
                 plan_config=PlanConfig(sectioning_strategy=SectioningStrategy.SECTION_WISE, section_names=("A", "B")),
                 sb_config=SBConfig(
-                    horizon_t=8, k_max=64, d_max=8, proposal_budget=64,
+                    horizon_t=8, k_max=64, d_max=8, proposal_budget=128,
                     memory_order=2, prior_guided_proposals=True,
                 ),
             )

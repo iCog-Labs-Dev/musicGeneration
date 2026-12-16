@@ -105,6 +105,25 @@ We ran matched-seed Method A generations across seeds `(7, 11, 23)` at 16 beats 
 - **Genre differentiation:** Passing `jazz_fusion` vs `progressive_rock` produces distinct harmonic motion and graph edge counts on identical seeds (`0.167` vs `0.208` chord change rate at 12-EDO order-2; `0.167` vs `0.229` at 19-EDO order-2).
 - **19-EDO rendering:** Both 19-EDO checkpoints complete 16-beat Method A runs and render MTS-tuned 19-EDO MIDI files with distinct microtonal pitch heights and 100% convergence.
 
+### Manual bar-by-bar output evaluation (Prior-On vs Prior-Off `NullPrior`, seed 7, 16 beats)
+
+To verify downstream musical behavior directly against REQ-07 requirements, we manually inspected decoded 16-beat (4-bar, `4/4`) symbolic paths and MIDI note events (`bass`, `comping`, `lead`, `drums`) on matched seed 7 (`k_max=48`, `d_max=8`, `proposal_budget=128`, `prior_guided_proposals=True`):
+
+| Condition (seed 7, 16 beats) | Bar-by-bar chord trajectory | Phrase / role structure | Melodic head behavior | Decoded notes & pitch classes |
+| --- | --- | --- | --- | --- |
+| 12-EDO `NullPrior` (off) | Static `Cmaj` pedal across nearly all beats | Erratic mid-bar `cad` placements | Frequent chromatic `upper_approach`/`lower_approach` jumps | 100 notes (`bass` 13, `comping` 48, `drums` 28, `lead` 11), 7/12 PCs |
+| 12-EDO `corpus_12edo_o2_genre` (`jazz_fusion`) | `Cmin -> Cmaj` modal opening + barline-aligned prep/cadence | `change` on bar downbeats; `cad` aligned to Bar 4 & final beat | Chord-tone + extension vocabulary (`root`, `third`, `fifth`, `extension`) | 98 notes, 6/12 PCs, 16/17 `syncopated` groove |
+| 12-EDO `corpus_12edo_o2_genre` (`progressive_rock`) | `Cmaj -> Cdim -> Cmaj -> ... -> Cmin` (3 unique chords, 3 changes) | `change` on Bars 2–3 downbeats; `cad` on Bar 4 & final beat | Root/fifth/third anchored lead with chromatic diminished color | 99 notes, 6/12 PCs, 17/17 `syncopated` groove |
+| 12-EDO `corpus_12edo_o2_genre` (`unconditioned`) | Stable tonic-anchored `Cmaj` progression | Regular `hold -> prep -> cad` cadence at Bar 3 & Bar 5 | Smooth `root`/`extension`/`fifth`/`third` voice leading | 98 notes, 5/12 PCs, 17/17 `straight` groove |
+| 19-EDO `NullPrior` (off) | `pc_0maj` (Bars 1–3) -> `pc_0min` (Bar 4); 1 change | Misplaced `cad` on Bar 1 beat 3 (`hold prep cad hold`) | Unstructured `upper_approach`/`lower_approach` oscillations | 100 notes, 6/19 PCs (`[0, 1, 5, 6, 11, 18]`) |
+| 19-EDO `corpus_19edo_o2_genre` (`jazz_fusion`) | `pc_0min -> pc_0maj -> pc_07 -> pc_0maj -> pc_07 -> pc_0min` (5 changes) | `change` on Bars 2, 3, 4 downbeats; clean `prep -> cad` close | Stable chord-tone/extension lead (`root`, `third`, `fifth`, `extension`) | 102 notes (`comping` 52), 7/19 PCs (`[0, 3, 5, 6, 11, 16, 18]`), 16/17 `straight` |
+| 19-EDO `corpus_19edo_o2_genre` (`progressive_rock`) | `pc_0maj -> pc_0min -> pc_0maj -> pc_07 -> pc_0maj` (4 changes) | Barline-aligned `cad` on Bars 3, 4, and final beat | Uses `seventh` + `fifth` + `extension` heads over dominant-7th prep | 101 notes (`comping` 50), 7/19 PCs (`[0, 3, 5, 6, 11, 16, 18]`), 16/17 `syncopated` |
+
+**Manual evaluation takeaways against REQ-07 criteria:**
+1. **Prior-off (`NullPrior`) baseline behavior:** Without a trained prior, Method A converges mathematically but produces musically weak phrasing—mid-bar cadences (`hold prep cad hold`), chaotic chromatic approach-note oscillations, and stalled tonic pedals.
+2. **Prior-on musical improvements:** Both shipped checkpoints eliminate mid-bar cadential noise, align `change` and `cad` roles to 4/4 bar boundaries, shift melodic heads from random chromatic approaches to idiomatic chord tones and extensions, and introduce dominant-7th (`pc_07`) and diminished (`Cdim`) harmonic motion.
+3. **Genre & tuning control:** On identical seeds and endpoints, switching between `jazz_fusion` and `progressive_rock` changes both harmonic trajectories and groove balance (`straight` vs `syncopated`), while 19-EDO checkpoints preserve genuine 19-EDO pitch classes (`[0, 3, 5, 6, 11, 16, 18]`) through MTS-tuned MIDI export.
+
 ## 4. Checkpoint selection
 
 We retain `aimusic/ml/resources/symbolic_mlp_v1` unchanged for backward compatibility with existing REQ-07 reference tests, and ship two compact corpus-trained checkpoints under `aimusic/ml/resources/`:
