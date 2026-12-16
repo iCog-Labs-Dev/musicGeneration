@@ -17,7 +17,7 @@ from aimusic.core.config import (
     DecodeConfig,
     EDOConfig,
     MicrotonalRendering,
-    PlanConfig,
+    PlanConfig, PlanMethod,
     PriorWeights,
     SBConfig,
     SectioningStrategy,
@@ -31,7 +31,7 @@ from aimusic.core.vocab import (
 from aimusic.performance import audit_performance
 from aimusic.planning.performance import Performance, performance_form
 from aimusic.fusion_prog import FUSION_BASS_KICK_MODES, arrange_fusion_prog, fusion_track_mix
-from aimusic.planning.plans import MethodARunConfig, PlanningSection, run_method_a
+from aimusic.planning.plans import MethodARunConfig, MethodBRunConfig, PlanningSection, run_method_a, run_method_b
 from aimusic.harmony import HARMONY_CHARTS, HarmonyChord, harmony_pulses
 from aimusic.planning.fusion_comping import apply_fusion_comping_response
 from aimusic.planning.fusion_development import (
@@ -372,7 +372,14 @@ def handle_generate(
     renderer: ScoreRenderer | None = None,
     component_config: ComponentConfig | None = None,
 ) -> None:
-    """Run the current Method A pipeline and export score, MIDI, and manifest artifacts."""
+    """Plan, decode and export score, MIDI and manifest artifacts."""
+    method_b = getattr(args, "method", "a") == "b"
+    midpoint = getattr(args, "loop_midpoint", None)
+    if midpoint is not None and not method_b:
+        raise ValueError("--loop-midpoint requires --method b")
+    if method_b and (getattr(args, "sections", None) or getattr(args, "sections_file", None)
+                     or getattr(args, "arrangement", "default") != "default" or getattr(args, "harmony", None)):
+        raise ValueError("Method B defines its own form and requires the default arrangement")
 
     if getattr(args, "drum_humanize", None) is None:
         args.drum_humanize = .85 if getattr(args, "arrangement", None) == "fusion-prog" else 0.
@@ -630,6 +637,9 @@ def handle_generate(
         groove_families=("straight", "syncopated") if fusion_prog else (args.groove_family,),
     )
     decode_config = DecodeConfig(
+        decoder_style=getattr(args, "decoder_style", "basic"),
+        humanize=not getattr(args, "no_humanize", False),
+        swing_ratio=getattr(args, "swing_ratio", 0.64),
         subbeats_per_beat=args.subbeats_per_beat,
         drum_density=args.drum_density,
         bass_density=args.bass_density,
@@ -659,7 +669,10 @@ def handle_generate(
         lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
-    run_config = MethodARunConfig(
+    if method_b:
+        plan_config = dataclasses.replace(plan_config, method=PlanMethod.METHOD_B,
+                                          loop_midpoint=args.beats // 2 if midpoint is None else midpoint)
+    run_config = (MethodBRunConfig if method_b else MethodARunConfig)(
         total_beats=args.beats,
         seed=args.seed,
         use_sampling=args.sample_path,
@@ -736,11 +749,19 @@ def handle_generate(
             sys.exit(2)
     else:
         harmony = harmony_pulses(harmony_name, widths, final_chord=tonic if finale else None)
-    plan_result, next_key = run_method_a(
-        run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
-        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
-        harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony), performance=performance,
-    )
+    from aimusic.planning.plans import MethodAPlanResult, SectionWisePlanResult
+    plan_result: MethodAPlanResult | SectionWisePlanResult
+    if isinstance(run_config, MethodBRunConfig):
+        plan_result, next_key = run_method_b(
+            run_config, key=RNGKey(args.seed), prior=prior, vocabularies=bundle_vocab,
+            tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+        )
+    else:
+        plan_result, next_key = run_method_a(
+            run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
+            tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+            harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony), performance=performance,
+        )
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
         plan_result.vocabularies,
@@ -1194,6 +1215,11 @@ def main() -> None:
 
     gen_parser = subparsers.add_parser("generate", help="Generate a new score")
     gen_parser.add_argument("--seed", type=int, default=42)
+    gen_parser.add_argument("--decoder-style", choices=("basic", "natural"), default="basic")
+    gen_parser.add_argument("--no-humanize", action="store_true")
+    gen_parser.add_argument("--swing-ratio", type=float, default=0.64)
+    gen_parser.add_argument("--method", choices=("a", "b"), default="a")
+    gen_parser.add_argument("--loop-midpoint", type=int, help="Method B midpoint (defaults to half the horizon)")
     gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")

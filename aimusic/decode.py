@@ -893,6 +893,26 @@ def decode_path_to_score(
     states = _decode_states(path, include_terminal_state=include_terminal_state)
     resolved_decode = DecodeConfig() if decode_config is None else decode_config
     timeline = _resolve_timeline(sections, total_beats=len(states), edo=edo)
+    if resolved_decode.decoder_style == "natural":
+        from aimusic import decoding
+        window = decoding.DecodeWindow(0, len(states))
+        starts = tuple(section.start_time for section in timeline.sections) if timeline else None
+        natural_events: list[NoteEvent] = []
+        for name, generator in (("comping", decoding.gen_comping), ("bass", decoding.gen_bass),
+                                ("lead", decoding.gen_lead), ("drums", decoding.gen_drums)):
+            notes, _ = generator(
+                states, window, key.derive("decoder." + name), decode_config=resolved_decode,
+                vocabularies=vocabularies, edo=edo, ticks_per_beat=ticks_per_beat, section_starts=starts,
+            )
+            natural_events.extend(notes)
+        rendered = tuple(natural_events)
+        if resolved_decode.humanize:
+            rendered, _ = decoding.humanize_events(
+                rendered, decode_config=resolved_decode, ticks_per_beat=ticks_per_beat,
+                tempo_bpm=tempo_bpm, rng=key.derive("decoder.humanize"),
+            )
+        return Score(note_events=_cleanup_events(rendered), ticks_per_beat=ticks_per_beat,
+                     tempo_bpm=tempo_bpm), key.next_key()
     track_keys, next_key = allocate_named_keys(
         key, ("decoder.comping", "decoder.bass", "decoder.lead", "decoder.drums")
     )

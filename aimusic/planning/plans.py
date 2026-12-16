@@ -173,7 +173,9 @@ class MethodARunConfig:
         _require_int("seed", self.seed, minimum=0)
         if not isinstance(self.use_sampling, bool):
             raise TypeError("use_sampling must be a bool.")
-        if self.plan_config.method is not PlanMethod.METHOD_A:
+        if isinstance(self, MethodBRunConfig):
+            self.validate_loop()
+        elif self.plan_config.method is not PlanMethod.METHOD_A:
             raise ValueError("MethodARunConfig requires plan_config.method == METHOD_A.")
         _require_int("edo", self.edo, minimum=1)
         if self.sb_config is not None and self.sb_config.horizon_t != self.total_beats:
@@ -192,6 +194,34 @@ class MethodARunConfig:
             if any(not isinstance(s, PlanningSection) for s in secs):
                 raise TypeError("sections must contain only PlanningSection instances.")
             object.__setattr__(self, "sections", secs)
+
+
+@dataclass(frozen=True)
+class MethodBRunConfig(MethodARunConfig):
+    """Two bridges sharing a midpoint and returning to the starting marginal."""
+
+    style_config: StyleConfig = field(default_factory=lambda: StyleConfig(
+        allowed_meters=("4/4",), groove_families=("straight",)))
+    plan_config: PlanConfig = field(default_factory=lambda: PlanConfig(
+        method=PlanMethod.METHOD_B, loop_midpoint=1))
+    unreachable_policy: EndpointFallbackPolicy = EndpointFallbackPolicy.STRICT
+
+    def validate_loop(self) -> None:
+        if self.plan_config.method is not PlanMethod.METHOD_B:
+            raise ValueError("Method B requires METHOD_B")
+        if not 1 <= self.loop_midpoint < self.total_beats:
+            raise ValueError("loop_midpoint must satisfy 1 <= midpoint < total_beats")
+        if self.sections is not None or self.plan_config.section_names:
+            raise ValueError("Method B defines its own two sections")
+        if self.unreachable_policy is not EndpointFallbackPolicy.STRICT:
+            raise ValueError("Method B requires strict shared endpoint feasibility")
+
+    @property
+    def loop_midpoint(self) -> int:
+        mid = self.plan_config.loop_midpoint
+        if mid is None:
+            raise ValueError("Method B requires loop_midpoint")
+        return mid
 
 
 @dataclass(frozen=True)
@@ -1543,6 +1573,8 @@ def run_method_a(
     candidate_generator: CandidateGenerator | None = None,
 ) -> tuple[MethodAPlanResult | SectionWisePlanResult, RNGKey]:
     """Run Method A from endpoint planning through SB path extraction."""
+    if isinstance(run_config, MethodBRunConfig):
+        raise ValueError("Use run_method_b for MethodBRunConfig")
     if run_config.plan_config.sectioning_strategy is SectioningStrategy.SECTION_WISE:
         if meter_form or harmony_form or performance:
             raise ValueError("Meter and harmony forms require a single bridge across all sections.")
@@ -1748,6 +1780,33 @@ def run_method_a(
     ), next_key
 
 
+def run_method_b(
+    run_config: MethodBRunConfig, *, key: RNGKey, prior: Optional[Prior] = None,
+    vocabularies: Optional[Vocabularies] = None, tonal_metric: TonalMetric | None = None,
+    candidate_generator: CandidateGenerator | None = None,
+) -> tuple[SectionWisePlanResult, RNGKey]:
+    """Compose two solved kernels. Only singleton mode pins the exact return state."""
+    if not isinstance(run_config, MethodBRunConfig):
+        raise TypeError("Method B requires MethodBRunConfig")
+    mid = run_config.loop_midpoint
+    sections = (
+        PlanningSection("leg1", 0, mid, 2, (0.2, 0.85, 0.5)),
+        PlanningSection("leg2", mid, run_config.total_beats, 3, (0.5, 0.85, 0.2)),
+    )
+    # The midpoint is a beat landmark and need not start a new bar.
+    config = MethodARunConfig(**{
+        **vars(run_config), "sections": sections,
+        "plan_config": replace(run_config.plan_config, method=PlanMethod.METHOD_A,
+                               loop_midpoint=None, sectioning_strategy=SectioningStrategy.SECTION_WISE,
+                               section_names=("leg1", "leg2")),
+    })
+    result, next_key = run_section_wise(
+        config, key=key, prior=prior, vocabularies=vocabularies,
+        tonal_metric=tonal_metric, candidate_generator=candidate_generator, _loop=True,
+    )
+    return replace(result, run_config=run_config), next_key
+
+
 def run_section_wise(
     run_config: MethodARunConfig,
     *,
@@ -1756,6 +1815,7 @@ def run_section_wise(
     vocabularies: Optional[Vocabularies] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
+    _loop: bool = False,
 ) -> tuple[SectionWisePlanResult, RNGKey]:
     """Solve once per section with shared multi-state boundary marginals."""
     if not isinstance(key, RNGKey):
@@ -1773,7 +1833,7 @@ def run_section_wise(
         edo=run_config.edo,
         multi_meter=len(run_config.style_config.allowed_meters) > 1,
     )
-    if run_config.sections is not None:
+    if run_config.sections is not None and not _loop:
         validation_messages = timeline.validate_executable(
             run_config.style_config,
             vocabs,
@@ -1790,6 +1850,20 @@ def run_section_wise(
         edo=run_config.edo,
     )
     assert isinstance(endpoints, MethodAEndpoints)
+    if _loop:
+        # A start-only hold cannot legally close a phrase. Use legal arrival
+        # candidates weighted by departure preferences at the loop seam.
+        start = shared_boundary_distribution(
+            replace(endpoints.piT, layer=replace(endpoints.piT.layer, time_index=0)),
+            endpoints.pi0, run_config.plan_config.stitching, vocabs, run_config.edo,
+        )
+        compatible = tuple(state for state in start.layer.states
+                           if state.beat_in_bar == 0 and run_config.total_beats % vocabs.meters.token_for_id(state.meter_id).beats_per_bar == 0)
+        if not compatible:
+            raise ValueError("Method B requires a whole number of bars in a starting meter")
+        start = _align_endpoint_distribution(start, Layer(time_index=0, states=compatible))
+        endpoints = replace(endpoints, pi0=start, piT=replace(
+            start, layer=replace(start.layer, time_index=run_config.total_beats)))
     start_choice: Optional[EndpointChoice] = None
     end_choice: Optional[EndpointChoice] = None
     if run_config.endpoint_mode is EndpointMode.SINGLETON:
@@ -1798,6 +1872,8 @@ def run_section_wise(
             key=key.derive("endpoint_choice"),
             sample=run_config.use_sampling,
         )
+        if _loop:
+            end_choice = replace(start_choice, source_distribution=endpoints.piT)
         start_endpoint = _singleton_endpoint_distribution(start_choice.state, time_index=0)
         end_endpoint = _singleton_endpoint_distribution(
             end_choice.state, time_index=run_config.total_beats
@@ -1844,6 +1920,10 @@ def run_section_wise(
             ))
         except (ValueError, RuntimeError) as exc:
             raise SectionPlanningError(index, section, "boundary planning", exc) from exc
+    if _loop and run_config.endpoint_mode is EndpointMode.SINGLETON:
+        choice, _ = _choose_endpoint_state(boundaries[1], key=key.derive("midpoint_choice"),
+                                           sample=run_config.use_sampling)
+        boundaries[1] = _singleton_endpoint_distribution(choice.state, time_index=sections[0].end_time)
     boundaries.append(_sorted_endpoint_distribution(end_endpoint))
     results: list[SectionRunResult] = []
     pending = []
@@ -1911,12 +1991,12 @@ def run_section_wise(
             # neighbors.  A section may not independently trim, drop, blend or
             # renormalize that request: if it is infeasible, report the section
             # whose constraints rejected it.
-            if index > 0 and solved.start_mass.modified:
+            if (_loop or index > 0) and solved.start_mass.modified:
                 raise EndpointValidationError(
                     "Shared start-boundary distribution would be modified by "
                     f"section {section.name!r}; use compatible section constraints."
                 )
-            if index < len(sections) - 1 and solved.end_mass.modified:
+            if (_loop or index < len(sections) - 1) and solved.end_mass.modified:
                 raise EndpointValidationError(
                     "Shared terminal-boundary distribution would be modified by "
                     f"section {section.name!r}; use compatible section constraints."
@@ -1971,6 +2051,9 @@ def run_section_wise(
                     result.bridge, paths[index], include_initial=index == 0))
         except (ValueError, RuntimeError) as exc:
             raise SectionPlanningError(index, result.section, "path extraction", exc) from exc
+    if _loop and run_config.use_sampling:
+        results = [replace(item, path_score=section_path_score(
+            item.bridge, item.path, include_initial=i == 0)) for i, item in enumerate(results)]
     choices = []
     if start_choice is not None:
         choices.append(start_choice)
@@ -2157,7 +2240,7 @@ def run_section_wise(
     )
     return SectionWisePlanResult(
         run_config, tonal_context, vocabs, effective_endpoints, tuple(results), tuple(choices), tuple(joins),
-        combined, None if run_config.use_sampling else sum(result.path_score or 0.0 for result in results),
+        combined, None if run_config.use_sampling and not _loop else sum(result.path_score or 0.0 for result in results),
         diagnostics, edge_diagnostics,
     ), key.next_key()
 
