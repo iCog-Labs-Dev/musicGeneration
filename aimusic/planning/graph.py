@@ -951,8 +951,8 @@ def build_sparse_graph(
         raise ValueError("end_layer size must be <= sb_config.k_max.")
 
     section_seq: Sequence[object] = (
-        resolved_timeline.sections if resolved_timeline is not None
-        else (sections if isinstance(sections, Sequence) else ())
+        sections if isinstance(sections, Sequence)
+        else (resolved_timeline.sections if (resolved_timeline is not None and section_context is None) else ())
     )
     resolved_sections, section_metadata = _resolve_graph_sections(
         section_seq, section_context, start_layer, end_layer,
