@@ -681,7 +681,7 @@ musicGeneration/
 | `aimusic.planning.candidates` | Candidate proposal and hard-gating logic for valid beat-level states. |
 | `aimusic.planning.protocols` | Typed candidate-generator interface with the existing proposal inputs and result/key pair. |
 | `aimusic.planning.graph` | Sparse layered-graph construction, layer expansion, edge building, and pruning. |
-| `aimusic.planning.plans` | Endpoint generation, section metadata, and orchestration for Method A and future Method B workflows. |
+| `aimusic.planning.plans` | Endpoint generation, section metadata, and orchestration for Method A and Method B workflows. |
 | `aimusic.planning.sb` | Schrödinger Bridge solver, bridge extraction, trajectory sampling, and MAP path extraction. |
 | `aimusic.decode` | BeatState path to multi-track symbolic Score decoding (drums, bass, comping, lead). |
 | `aimusic.render` | Rendering package for converting symbolic scores into output formats such as MIDI. |
@@ -701,7 +701,7 @@ The current implementation progress is tracked below.
 - [x] Implement candidate generation and sparse graph building with pruning.
 - [x] Implement the Schrödinger Bridge solver on sparse edges using the NumPy backend.
 - [x] Implement the Method A planning workflow.
-- [ ] Implement the Method B workflow.
+- [x] Implement the Method B workflow.
 - [x] Implement decoder components for drums, bass, comping, and lead.
 - [x] Formalize pluggable tonal metrics, candidate generators, whole-score decoders, and renderers (REQ-10).
 - [x] Implement MIDI rendering.
@@ -725,3 +725,27 @@ When developing this project, remember to:
 - Avoid introducing circular imports.
 - Preserve deterministic behavior where possible, especially for sampling and MIDI export.
 - Keep EDO logic generic and avoid hard-coding assumptions specific to 12-EDO.
+
+
+## Method B and natural decoding
+
+```bash
+python -m aimusic.app.cli generate --method b --beats 8 --loop-midpoint 4 --meter 4/4 --seed 11 --decoder-style natural --out outputs
+```
+
+Method B uses two solves with one shared midpoint distribution. A loop needs a whole
+number of bars in a starting meter. Closing candidates are weighted by opening
+preferences so both endpoints use the same legal marginal. The midpoint defaults
+to half the CLI horizon and may fall inside a bar. Infeasible shared mass fails
+with leg context. MAP uses a joint pass. With `--sample-path`, the second leg
+continues from the sampled midpoint. The terminal state may differ from the
+opening state within the same support. For an exact return use
+`MethodBRunConfig(..., endpoint_mode=EndpointMode.SINGLETON)` with
+`run_method_b(config, key=RNGKey(11))`. The result and advanced key follow the
+section-wise API. Inspect `sb_stats.sections`, `joins` and `path_score` for
+endpoint resolutions and the joint log probability.
+
+Use the default arrangement without a chart or explicit sections. The optional
+natural decoder uses the existing head vocabulary, phrase patterns, and independent
+track keys. Use `--no-humanize` to disable its timing and velocity jitter.
+The basic decoder remains the default.

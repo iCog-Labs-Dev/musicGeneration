@@ -97,6 +97,7 @@ class SBDiagnostics:
     effective_entropy: float = 0.0
     sections: List[Dict[str, Any]] = field(default_factory=list)
     joins: List[Dict[str, Any]] = field(default_factory=list)
+    path_score: float | None = None
 
     @classmethod
     def from_solutions(cls, solutions: Sequence[Any]) -> "SBDiagnostics":
@@ -121,10 +122,13 @@ class SBDiagnostics:
     @classmethod
     def from_plan(cls, plan: Any) -> "SBDiagnostics":
         result = cls.from_solutions(plan.solutions)
+        result.path_score = getattr(plan, "path_score", None)
         for section in getattr(plan, "section_results", ()):
             item = cls.from_solution(section.sb_solution).to_dict()
             item.update(dataclasses.asdict(section.section))
             item["rng_stream_id"] = section.rng_stream_id
+            item["path_score"] = section.path_score
+            item["path_mode"] = plan.diagnostics.path_mode
             resolution = getattr(section, "endpoint_resolution", None)
             if resolution is not None:
                 item["endpoint_resolution"] = resolution.to_dict(
@@ -176,6 +180,9 @@ class SBDiagnostics:
             layer_sizes=list(data.get("layer_sizes", [])),
             pruned_nodes=int(data.get("pruned_nodes", 0)),
             effective_entropy=float(data.get("effective_entropy", 0.0)),
+            sections=list(data.get("sections", [])),
+            joins=list(data.get("joins", [])),
+            path_score=data.get("path_score"),
         )
 
 @dataclass(frozen=True)
