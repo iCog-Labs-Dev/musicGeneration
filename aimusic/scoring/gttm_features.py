@@ -10,6 +10,8 @@ from aimusic.core.protocols import TonalMetric
 from aimusic.core.core_types import BeatState
 from aimusic.theory.tonal import (
     basic_space_distance,
+    head_pitch_class,
+    inferred_head_motion,
     is_dominant,
     is_tonic_family,
     nearest_roots,
@@ -154,6 +156,7 @@ class TransitionWindow:
 
     left_state: Optional[BeatState] = None
     right_state: Optional[BeatState] = None
+    bar_index: Optional[int] = None
 
 
 class FeatureContextRequirement(str, Enum):
@@ -198,7 +201,7 @@ def is_strong_beat(beat_in_bar: int, beats_per_bar_value: int) -> bool:
 
 def _state_is_strong(state: BeatState, meters: Optional[Mapping[int, MeterSpec]]) -> bool:
     spec = (DEFAULT_METERS if meters is None else meters).get(state.meter_id)
-    if spec is not None and spec.label == "7/8":
+    if spec is not None:
         return state.beat_in_bar in spec.strong_beats
     return is_strong_beat(state.beat_in_bar, beats_per_bar(state.meter_id, meters))
 
@@ -458,6 +461,72 @@ def grouping_downbeat_alignment_feature(
     if _state_is_strong(next_state, meters):
         return 0.2 * float(next_state.boundary_lvl)
     return -0.4 * float(next_state.boundary_lvl)
+
+
+PHRASE_BARS = 4
+SECTION_BARS = 16
+W_PHRASE_ON_GRID = 0.6
+W_PHRASE_OFF_GRID_PENALTY = 2.2
+W_SECTION_OFF_GRID_PENALTY = 1.5
+W_MISSING_PHRASE_BOUNDARY = 0.4
+
+
+def phrase_periodicity_feature(
+    prev_state: BeatState,
+    next_state: BeatState,
+    t: int,
+    window: Optional[TransitionWindow] = None,
+    meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None,
+    edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer four-bar phrases and sixteen-bar sections on the local solve clock.
+
+    Explicit meter forms provide the arrival bar. Otherwise the current meter
+    estimates elapsed bars, which is exact for constant meter starting on beat zero.
+    """
+    del prev_state, vocabularies, edo
+    if next_state.beat_in_bar != 0:
+        return 0.0
+    beats = beats_per_bar(next_state.meter_id, meters)
+    bar = (t + 1) // beats if window is None or window.bar_index is None else window.bar_index
+    on_phrase_grid = bar % PHRASE_BARS == 0
+    level = next_state.boundary_lvl
+    if level < 2:
+        return -W_MISSING_PHRASE_BOUNDARY if on_phrase_grid and bar > 0 else 0.0
+    if not on_phrase_grid:
+        return -W_PHRASE_OFF_GRID_PENALTY * float(level)
+    score = W_PHRASE_ON_GRID * float(level)
+    if level >= 3 and bar % SECTION_BARS != 0:
+        score -= W_SECTION_OFF_GRID_PENALTY * float(level)
+    return score
+
+
+def harmonic_rhythm_feature(
+    prev_state: BeatState,
+    next_state: BeatState,
+    t: int,
+    window: Optional[TransitionWindow] = None,
+    meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None,
+    edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer chord changes on downbeats and prolongation on weak beats."""
+    del t, window, vocabularies, edo
+    downbeat = next_state.beat_in_bar == 0 or next_state.boundary_lvl >= 2
+    if prev_state.chord_id == next_state.chord_id:
+        # Prolonging inside the bar is idiomatic; holding across every barline
+        # is mildly discouraged so the bridge does not freeze on one chord.
+        return -0.4 if downbeat else 0.3
+    if downbeat:
+        return 0.8
+    if _state_is_strong(next_state, meters):
+        return -0.2
+    return -2.0
 
 
 def harmonic_key_proximity_feature(
@@ -725,7 +794,52 @@ def groove_boundary_change_feature(
     return -0.8
 
 
+def head_motion_feature(
+    prev_state: BeatState, next_state: BeatState, t: int,
+    window: Optional[TransitionWindow] = None, meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None, edo: Optional[int] = None,
+    *, tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer steps and resolve leaps by step when a successor is available."""
+    vocab = _resolve_vocabularies(vocabularies)
+    size = _resolve_edo(vocab, edo)
+
+    def pitch(state: BeatState) -> int | None:
+        head = _head_token(state, vocab)
+        chord = _chord_token(state, vocab)
+        key = _key_token(state, vocab)
+        if not head or head.label == "rest" or not chord or not key:
+            return None
+        return head_pitch_class(head.label, chord.root_pc, chord.quality, key.root_pc, size)
+
+    target = pitch(next_state)
+    motion = inferred_head_motion(pitch(prev_state), target, size)
+    if motion == "none":
+        return 0.0
+    if motion == "step":
+        return 0.3
+    if motion == "repeat":
+        role = _role_token(next_state, vocab)
+        return 0.15 if role and role.label == "hold" else -0.1
+    score = -0.5 if _state_is_strong(next_state, meters) or next_state.boundary_lvl else -1.0
+    if window and window.right_state:
+        following = inferred_head_motion(target, pitch(window.right_state), size)
+        score += {"step": 0.2, "leap": -0.6}.get(following, 0.0)
+    return score
+
+
 FEATURE_REGISTRY: Dict[str, GTTMFeatureSpec] = {
+    "head_motion": GTTMFeatureSpec(
+        "head_motion", "melodic_head", head_motion_feature, 1.0,
+        FeatureContextRequirement.PREVIOUS_CURRENT_RIGHT,
+    ),
+    "phrase_periodicity": GTTMFeatureSpec(
+        "phrase_periodicity", "grouping", phrase_periodicity_feature, 1.0,
+        FeatureContextRequirement.CURRENT,
+    ),
+    "harmonic_rhythm": GTTMFeatureSpec(
+        "harmonic_rhythm", "harmonic", harmonic_rhythm_feature, 1.5,
+    ),
     "meter_stability": GTTMFeatureSpec(
         "meter_stability", "meter", meter_stability_feature, 1.0,
         FeatureContextRequirement.PREVIOUS_CURRENT,
@@ -817,8 +931,8 @@ def transition_feature_vector(
     tonal_metric: TonalMetric | None = None,
 ) -> Dict[str, float]:
     """Compute the raw BeatState feature vector for one transition."""
-    meter_map = _resolve_meters(meters)
     resolved_vocabs = _resolve_vocabularies(vocabularies)
+    meter_map = resolved_vocabs.meters.id_map if meters is None else meters
     resolved_edo = _resolve_edo(resolved_vocabs, edo)
     validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
     return {
@@ -895,10 +1009,18 @@ def weighted_feature_breakdown(
         edo=edo,
         tonal_metric=tonal_metric,
     )
+    return weight_feature_vector(raw_features, resolved_weights)
+
+
+def weight_feature_vector(raw_features: Mapping[str, float], resolved_weights: PriorWeights) -> Dict[str, float]:
+    """Apply weights to the same feature values used for diagnostics."""
     breakdown: Dict[str, float] = {}
     for name, value in raw_features.items():
         spec = FEATURE_REGISTRY[name]
-        breakdown[name] = spec.base_weight * _family_weight(resolved_weights, spec.family) * value
+        scale = 1.0
+        if name in ("phrase_periodicity", "harmonic_rhythm", "head_motion"):
+            scale = getattr(resolved_weights, name)
+        breakdown[name] = scale * spec.base_weight * _family_weight(resolved_weights, spec.family) * value
     return breakdown
 
 

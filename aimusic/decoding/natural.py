@@ -49,7 +49,7 @@ from aimusic.decoding.structure import (
 )
 from aimusic.theory.edo import register_to_steps
 from aimusic.theory.tonal import (
-    LEAP_MIN_SEMITONES,
+    inferred_head_motion,
     STEP_MAX_SEMITONES,
     chord_core_and_tensions,
     head_pitch_class,
@@ -341,6 +341,8 @@ def build_decode_context(
     """Derive phrases, sections, chord segments, grids, chord/key pitch sets and tension per beat."""
     tensions = tension_curve(states, vocabularies, edo)
     modes = _key_modes(states, vocabularies)
+    motions: list[str] = []
+    previous_pc: Optional[int] = None
     rows = []
     for state in states:
         meter = vocabularies.meters.token_for_id(state.meter_id)
@@ -348,6 +350,12 @@ def build_decode_context(
         groove = vocabularies.grooves.token_for_id(state.groove_id)
         key_root = vocabularies.keys.token_for_id(state.key_id).root_pc
         core, tens = chord_core_and_tensions(chord.root_pc, chord.quality, edo)
+        head = vocabularies.heads.token_for_id(state.head_id)
+        pc = None if head.label == "rest" else head_pitch_class(
+            head.label, chord.root_pc, chord.quality, key_root, edo
+        )
+        motions.append(inferred_head_motion(previous_pc, pc, edo))
+        previous_pc = pc
         rows.append(
             (
                 meter.beats_per_bar,
@@ -360,7 +368,7 @@ def build_decode_context(
                 _pcs(chord.root_pc, _CHORD_SCALES.get(chord.quality, _CHORD_SCALES["maj"]), edo),
                 _pcs(key_root, _KEY_SCALES[modes.get(state.key_id, "major")], edo),
                 vocabularies.roles.token_for_id(state.role_id).label,
-                vocabularies.heads.token_for_id(state.head_id),
+                head,
                 groove.family,
                 groove_grid(groove, decode_config.swing_ratio),
             )
@@ -404,7 +412,7 @@ def build_decode_context(
             grid=row[12],
             tension=tensions[idx],
             energy=energy[idx],
-            head_motion="none" if row[10].label == "rest" else "step",
+            head_motion=motions[idx],
             key_root=vocabularies.keys.token_for_id(states[idx].key_id).root_pc,
         )
         for idx, row in enumerate(rows)
@@ -460,15 +468,15 @@ def _place_head(
     """Pick the head's height so it realises motion type rho from the previous head.
 
     repeat: same pitch; step: within a step (<= 2 semitones); leap: a leap
-    (>= 3 semitones) no larger than ``max_leap``, nearest the phrase contour.
+    (larger than a step) no larger than ``max_leap``, nearest the phrase contour.
     Falls back to the nearest height when the register or ``max_leap`` makes the
     requested motion impossible.
     """
     heights = _heights_for_pc(pc_value, register, edo)
-    if prev_head is None or not heights:
+    if prev_head is None or motion == "none" or not heights:
         return _nearest_height(pc_value, desired, register, edo)
     step_max = max(1, _steps(STEP_MAX_SEMITONES, edo))
-    leap_min = max(step_max + 1, _steps(LEAP_MIN_SEMITONES, edo))
+    leap_min = step_max + 1
     if motion == "repeat":
         pool = [h for h in heights if h == prev_head]
     elif motion == "leap":

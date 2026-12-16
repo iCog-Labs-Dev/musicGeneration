@@ -152,7 +152,11 @@ class StyleConfig:
     lead_register: RegisterRange = (60, 88)
     typical_density_range: ValueRange = (0.25, 0.85)
 
+    strict_phrase_grid: bool = False
+
     def __post_init__(self) -> None:
+        if not isinstance(self.strict_phrase_grid, bool):
+            raise TypeError("strict_phrase_grid must be a bool")
         object.__setattr__(
             self, "allowed_meters", _coerce_non_empty_str_tuple("allowed_meters", self.allowed_meters)
         )
@@ -225,6 +229,9 @@ class PriorWeights:
     melodic_head: float = 1.0
     groove: float = 1.0
     lambda_groove_energy: float = 0.0
+    phrase_periodicity: float = 0.0
+    harmonic_rhythm: float = 0.0
+    head_motion: float = 0.0
 
     def __post_init__(self) -> None:
         for name in (
@@ -233,6 +240,9 @@ class PriorWeights:
             "lambda_target_tension",
             "lambda_section_style",
             "lambda_groove_energy",
+            "phrase_periodicity",
+            "harmonic_rhythm",
+            "head_motion",
             "multi_meter_alignment_factor",
             "sigma_tension",
             "meter",

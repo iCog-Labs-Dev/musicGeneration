@@ -512,3 +512,14 @@ def head_delta(tone: str, chord_root_pc: int, quality: str, key_root_pc: int, ed
 def head_pitch_class(tone: str, chord_root_pc: int, quality: str, key_root_pc: int, edo: int = 12) -> int:
     """pc(h*) = tonic(k) + delta (mod N)."""
     return pc(key_root_pc + head_delta(tone, chord_root_pc, quality, key_root_pc, edo), edo)
+
+
+
+def inferred_head_motion(previous: int | None, current: int | None, edo: int) -> str:
+    """Classify the shortest pitch-class move, leaving no gaps between step and leap."""
+    if previous is None or current is None:
+        return "none"
+    distance = min((current - previous) % edo, (previous - current) % edo)
+    if not distance:
+        return "repeat"
+    return "step" if distance <= max(1, round(STEP_MAX_SEMITONES * edo / 12)) else "leap"

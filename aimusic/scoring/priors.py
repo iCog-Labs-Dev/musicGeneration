@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import isfinite
 from pathlib import Path
 from typing import Any, Mapping, Optional, Protocol, Sequence, Tuple, cast, runtime_checkable
@@ -19,7 +19,7 @@ from aimusic.planning.sections import EdgeSectionView, PlanningSection
 from aimusic.scoring.gttm_features import (
     TransitionWindow,
     transition_feature_vector,
-    weighted_feature_breakdown,
+    weight_feature_vector,
 )
 
 
@@ -827,6 +827,40 @@ class NeuralPrior:
 
         return float(score)
 
+    def _score_streams(self, query: TokenizedPriorQuery, allow_fallback: bool) -> tuple[float, int]:
+        """Score tagged streams only for models explicitly configured for that protocol."""
+        assert self.model is not None and self.manifest is not None
+        model = self.model
+        failures = 0
+
+        def evaluate(item: TokenizedPriorQuery, stream: str | None = None) -> float:
+            nonlocal failures
+            try:
+                value = float(model.score_transition(item))
+                if not isfinite(value):
+                    raise ValueError("Non-finite model score")
+                return value
+            except Exception:
+                if not allow_fallback:
+                    raise
+                failures += 1
+                if stream is None:
+                    return self._score_placeholder(item)
+                assert self.manifest is not None
+                single = replace(self, manifest=replace(self.manifest, token_streams=(stream,)), model=None)
+                return single._score_placeholder(item)
+
+        if query.factorization_mode is PriorFactorization.WHOLE_STATE:
+            return evaluate(query), failures
+        mixed = query.factorization_mode is PriorFactorization.MIXED
+        base = evaluate(replace(query, factorization_mode=PriorFactorization.WHOLE_STATE)) if mixed else 0.0
+        metadata = tuple(pair for pair in query.metadata if pair[0] != "stream")
+        delta = sum(evaluate(replace(
+            query, metadata=(("stream", stream),) + metadata,
+            factorization_mode=PriorFactorization.FACTORIZED,
+        ), stream) for stream in self.manifest.token_streams)
+        return base + (0.25 if mixed else 1.0) * delta, failures
+
     def _score_tokenized_query(self, query: TokenizedPriorQuery) -> float:
         if self.model is not None:
             return float(self.model.score_transition(query))
@@ -849,20 +883,144 @@ class NeuralPrior:
         if any(not isinstance(query, PriorQuery) for query in query_items):
             raise TypeError("queries must contain only PriorQuery instances.")
 
-        tokenized_queries = tuple(
-            query.tokenize(self.manifest.factorization_mode) for query in query_items
+        size = self.config.batch_size
+        return tuple(
+            score
+            for start in range(0, len(query_items), size)
+            for score in self._score_chunk(query_items[start:start + size])
         )
-        if (
-            self.model is not None
-            and self.config.supports_batch_scoring
-            and self.manifest.supports_batch_scoring
-            and isinstance(self.model, BatchedNeuralPriorModel)
-        ):
-            scores = tuple(float(score) for score in self.model.score_transition_batch(tokenized_queries))
-            if len(scores) != len(tokenized_queries):
+
+    def _uses_batch_model(self) -> bool:
+        assert self.manifest is not None
+        return (self.config.supports_batch_scoring and self.manifest.supports_batch_scoring
+                and isinstance(self.model, BatchedNeuralPriorModel))
+
+    def _score_chunk(self, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
+        assert self.manifest is not None
+        tokens = tuple(q.tokenize(self.manifest.factorization_mode) for q in queries)
+        if self._uses_batch_model():
+            model = cast(BatchedNeuralPriorModel, self.model)
+            scores = tuple(float(score) for score in model.score_transition_batch(tokens))
+            if len(scores) != len(tokens):
                 raise ValueError("score_transition_batch must return one score per query.")
             return scores
-        return tuple(self._score_tokenized_query(query) for query in tokenized_queries)
+        return tuple(self._score_tokenized_query(query) for query in tokens)
+
+
+@dataclass(frozen=True)
+class NeuralPriorScoringStats:
+    total_queries: int
+    model_calls: int  # queries routed to a model, including batched queries
+    placeholder_calls: int
+    batch_count: int
+    fallback_count: int
+    factorization_mode: PriorFactorization
+
+
+class NeuralPriorSession:
+    """One scoring pass. Propagate model failures unless fallback is explicitly enabled."""
+
+    def __init__(self, prior: NeuralPrior, *, allow_fallback: bool = False,
+                 per_stream: bool = False) -> None:
+        self._per_stream = per_stream
+        if not isinstance(prior, NeuralPrior):
+            raise TypeError("Expected a NeuralPrior")
+        self._prior = prior
+        self._fallback = NeuralPrior(prior.config, prior.manifest) if allow_fallback else None
+        self._total = self._batches = self._fallbacks = 0
+        self._closed = False
+
+    def _score(self, queries: Sequence[PriorQuery], batch: bool) -> Tuple[float, ...]:
+        if self._closed:
+            raise RuntimeError("Session already finalized.")
+        if any(not isinstance(q, PriorQuery) for q in queries):
+            raise TypeError("Expected PriorQuery instances")
+        if self._per_stream and self._prior.model is not None:
+            values_by_query = []
+            for query in queries:
+                self._total += 1
+                value, failed = self._prior._score_streams(
+                    query.tokenize(self._prior.config.factorization_mode), self._fallback is not None,
+                )
+                self._fallbacks += int(failed > 0)
+                values_by_query.append(value)
+            return tuple(values_by_query)
+        use_batch = batch and self._prior._uses_batch_model()
+        size = self._prior.config.batch_size if use_batch else 1
+        out: list[float] = []
+        for i in range(0, len(queries), size):
+            chunk = queries[i:i + size]
+            self._total += len(chunk)
+            self._batches += int(use_batch)
+            try:
+                if use_batch:
+                    values = self._prior.logp_next_batch(chunk)
+                else:
+                    q = chunk[0]
+                    values = (self._prior.logp_next(q.prev_state, q.next_state, q.time_index, q.context),)
+                if not all(isfinite(v) for v in values):
+                    raise ValueError("Non-finite model score")
+            except Exception:
+                if self._fallback is None or self._prior.model is None:
+                    raise
+                values = self._fallback.logp_next_batch(chunk)
+                self._fallbacks += len(chunk)
+            out.extend(values)
+        return tuple(out)
+
+    def logp_next(self, prev_state: BeatState, next_state: BeatState, t: int,
+                  context: Optional[PriorContext] = None) -> float:
+        return self._score((PriorQuery(prev_state, next_state, t, context),), False)[0]
+
+    def logp_next_batch(self, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
+        return self._score(queries, True)
+
+    score = logp_next
+    score_batch = logp_next_batch
+
+    def finalize(self) -> NeuralPriorScoringStats:
+        self._closed = True
+        modeled = self._total if self._prior.model is not None else 0
+        return NeuralPriorScoringStats(
+            self._total, modeled, self._total - modeled + self._fallbacks,
+            self._batches, self._fallbacks, self._prior.config.factorization_mode,
+        )
+
+
+def load_neural_prior(
+    config: NeuralPriorConfig,
+    *,
+    model: Optional[NeuralPriorModel] = None,
+    manifest_override: Optional[NeuralPriorManifest] = None,
+) -> NeuralPrior:
+    """Factory: build a ready-to-use ``NeuralPrior`` from config + optional model."""
+    if not isinstance(config, NeuralPriorConfig):
+        raise TypeError("config must be a NeuralPriorConfig.")
+    if model is not None and not isinstance(model, NeuralPriorModel):
+        raise TypeError("model must satisfy the NeuralPriorModel protocol or be None.")
+    if manifest_override is not None and not isinstance(manifest_override, NeuralPriorManifest):
+        raise TypeError("manifest_override must be a NeuralPriorManifest or None.")
+
+    if manifest_override is not None:
+        manifest = manifest_override
+    elif config.manifest_path is not None:
+        manifest = load_neural_prior_manifest(config.manifest_path)
+        # Validate alignment
+        if manifest.factorization_mode is not config.factorization_mode:
+            raise ValueError(
+                f"Loaded manifest factorization_mode={manifest.factorization_mode.value!r} "
+                f"does not match config factorization_mode={config.factorization_mode.value!r}."
+            )
+    else:
+        manifest = build_neural_prior_manifest(config)
+
+    return NeuralPrior(config=config, manifest=manifest, model=model)
+
+
+def open_neural_prior_session(
+    prior: NeuralPrior, *, allow_fallback: bool = False, per_stream: bool = False,
+) -> NeuralPriorSession:
+    return NeuralPriorSession(prior, allow_fallback=allow_fallback, per_stream=per_stream)
 
 
 def prior_logps(prior: Prior, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
@@ -941,17 +1099,7 @@ def score_transition_breakdown(
         edo=edo,
         tonal_metric=tonal_metric,
     )
-    weighted = weighted_feature_breakdown(
-        query.prev_state,
-        query.next_state,
-        query.time_index,
-        window=window,
-        meters=meters,
-        vocabularies=vocabularies,
-        edo=edo,
-        weights=weights,
-        tonal_metric=tonal_metric,
-    )
+    weighted = weight_feature_vector(raw, weights)
     gttm_score = float(sum(weighted.values()))
     gttm_energy = -gttm_score
     data_contribution = float(weights.lambda_data * data_logp)
