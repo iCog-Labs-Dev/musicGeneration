@@ -34,6 +34,37 @@ class TestMidiRender(unittest.TestCase):
     def tearDown(self):
         self.test_dir.cleanup()
 
+    def test_score_bend_handoff_keeps_adjacent_notes_on_the_same_tick(self):
+        score = Score(
+            (NoteEvent(31691, 32531, 52, 0.8, track="bass", pitch_curve=((0, -0.3),)),
+             NoteEvent(32531, 32615, 45, 0.5, track="bass")),
+            ticks_per_beat=480,
+            tempo_bpm=118,
+        )
+        render_midi(score, self.edo_12, self.output_path)
+        track = mido.MidiFile(self.output_path).tracks[1]
+        tick = 0
+        notes = []
+        for message in track:
+            tick += message.time
+            if message.type in ("note_on", "note_off"):
+                notes.append((tick, message.type))
+        self.assertEqual(notes, [(31691, "note_on"), (32531, "note_off"),
+                                 (32531, "note_on"), (32615, "note_off")])
+
+    def test_joint_pocket_does_not_truncate_fractional_beat_times(self):
+        score = Score((NoteEvent(31211, 31269, 36, .8, track="drums"),
+                       NoteEvent(31211, 31301, 40, .7, track="bass")), 480, 118)
+        render_midi(score, self.edo_12, self.output_path)
+        for track in mido.MidiFile(self.output_path).tracks[1:]:
+            tick = 0
+            attacks = []
+            for message in track:
+                tick += message.time
+                if message.type == "note_on" and message.velocity:
+                    attacks.append(tick)
+            self.assertEqual(attacks, [31211])
+
     def test_direct_12_edo_mapping(self):
         """Tests that pitch heights map exactly to integer MIDI notes with no pitch bends."""
         notes = [

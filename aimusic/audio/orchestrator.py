@@ -108,7 +108,7 @@ class Orchestrator:
         with pin_output(dest.parent) as root:
             root.check_new_files(list(sources))
             with tempfile.TemporaryDirectory(prefix='.stage-') as tmp:
-                staging = Path(tmp)
+                staging = Path(tmp).resolve()
                 for name, source in sources.items():
                     shutil.copyfile(source, staging / name)
                 root.publish(staging, list(sources), replace=False)
@@ -154,7 +154,8 @@ class Orchestrator:
     ) -> Path:
         """Execute analysis → expressivization → render (M1 spine)."""
         with ExitStack() as stack:
-            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='.audio-run-')))
+            # The system temp directory can sit behind a platform alias such as /var.
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='.audio-run-'))).resolve()
             return self._run_snapshot(midi_path, output_dir, scratch, stack)
 
     def _run_snapshot(self, midi_path: Path | str | AudioPackageContext | ImportedMidiContext, output_dir: Path | str | None,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import isclose, isfinite
 from typing import TYPE_CHECKING, Any, Iterator, Sequence, Tuple
 
@@ -197,6 +197,7 @@ class NoteEvent:
     v: float
     e: ExpressiveControls = ()
     track: str = "default"
+    pitch_curve: tuple[tuple[int, float], ...] = ()  # note-relative tick, semitone offset
 
     def __post_init__(self) -> None:
         _require_int("ton", self.ton, minimum=0)
@@ -213,6 +214,16 @@ class NoteEvent:
             _require_real(f"e[{idx}]", value)
         object.__setattr__(self, "e", expressive_controls)
 
+        previous_tick = -1
+        curve = tuple((tick, value) for tick, value in self.pitch_curve)
+        for tick, value in curve:
+            _require_int("pitch curve tick", tick, minimum=0)
+            _require_real("pitch curve offset", value)
+            if not previous_tick < tick < self.toff - self.ton:
+                raise ValueError("Pitch curve ticks must increase within the note duration.")
+            previous_tick = tick
+        object.__setattr__(self, "pitch_curve", curve)
+
         if not isinstance(self.track, str) or not self.track.strip():
             raise ValueError("track must be a non-empty string.")
 
@@ -226,6 +237,7 @@ class NoteEvent:
             "v": self.v,
             "e": list(self.e),
             "track": self.track,
+            **({"pitch_curve": [list(point) for point in self.pitch_curve]} if self.pitch_curve else {}),
         }
 
     def pretty(self) -> str:
@@ -250,6 +262,7 @@ class NoteEvent:
         v = _require_key(data, "v", "NoteEvent payload")
         e = data.get("e", [])
         track = data.get("track", "default")
+        pitch_curve = data.get("pitch_curve", [])
 
         if not isinstance(ton, int) or isinstance(ton, bool):
             raise ScoreValidationError(f"NoteEvent field 'ton' must be an int, got {type(ton).__name__}.")
@@ -263,6 +276,8 @@ class NoteEvent:
             raise ScoreValidationError(f"NoteEvent field 'e' must be a list, got {type(e).__name__}.")
         if not isinstance(track, str):
             raise ScoreValidationError(f"NoteEvent field 'track' must be a string, got {type(track).__name__}.")
+        if not isinstance(pitch_curve, list):
+            raise ScoreValidationError("NoteEvent field 'pitch_curve' must be a list.")
 
         if "duration_ticks" in data:
             duration_ticks = data["duration_ticks"]
@@ -277,9 +292,35 @@ class NoteEvent:
                 )
 
         try:
-            return cls(ton=ton, toff=toff, h=h, v=float(v), e=tuple(float(x) for x in e), track=track)
+            return cls(ton=ton, toff=toff, h=h, v=float(v), e=tuple(float(x) for x in e), track=track,
+                       pitch_curve=tuple((tick, value) for tick, value in pitch_curve))
         except (TypeError, ValueError) as exc:
             raise ScoreValidationError(f"NoteEvent payload failed validation: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class ScoreSection:
+    """A run of complete bars in one meter. Score ticks count quarter notes."""
+
+    name: str
+    numerator: int
+    denominator: int
+    bars: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("Score section name must be nonempty.")
+        _require_int("section numerator", self.numerator, minimum=1)
+        _require_int("section bars", self.bars, minimum=1)
+        _require_int("section denominator", self.denominator, minimum=1)
+        if self.numerator > 255 or self.denominator > 128 or self.denominator & (self.denominator - 1):
+            raise ValueError("Score section meter is outside the supported MIDI range.")
+
+    def bar_ticks(self, ticks_per_beat: int) -> int:
+        ticks, remainder = divmod(4 * ticks_per_beat * self.numerator, self.denominator)
+        if remainder or ticks <= 0:
+            raise ValueError("Score section meter is not representable at this tick resolution.")
+        return ticks
 
 
 @dataclass(frozen=True)
@@ -289,6 +330,7 @@ class Score:
     note_events: Tuple[NoteEvent, ...] = ()
     ticks_per_beat: int = 480
     tempo_bpm: float = 120.0
+    sections: Tuple[ScoreSection, ...] = ()
 
     def __post_init__(self) -> None:
         note_events = tuple(self.note_events)
@@ -300,6 +342,14 @@ class Score:
         _require_real("tempo_bpm", self.tempo_bpm, minimum=0.0)
         if self.tempo_bpm == 0.0:
             raise ValueError("tempo_bpm must be > 0.")
+        sections = tuple(self.sections)
+        if any(not isinstance(section, ScoreSection) for section in sections):
+            raise TypeError("sections must contain only ScoreSection instances.")
+        object.__setattr__(self, "sections", sections)
+        if sections:
+            end = sum(section.bar_ticks(self.ticks_per_beat) * section.bars for section in sections)
+            if any(event.toff > end for event in note_events):
+                raise ValueError("Score contains a note after the end of its section form.")
 
     def __iter__(self) -> Iterator[NoteEvent]:
         return iter(self.note_events)
@@ -320,6 +370,7 @@ class Score:
             "tempo_bpm": self.tempo_bpm,
             "track_event_counts": self.track_event_counts(),
             "note_events": [event.to_dict() for event in self.note_events],
+            **({"sections": [asdict(section) for section in self.sections]} if self.sections else {}),
         }
 
     def pretty(self, *, max_events: int = 3) -> str:
@@ -357,6 +408,11 @@ class Score:
             kwargs["tempo_bpm"] = data["tempo_bpm"]
 
         try:
+            if "sections" in data:
+                kwargs["sections"] = tuple(
+                    ScoreSection(**_require_mapping("Score section", item))
+                    for item in _require_list("Score field 'sections'", data["sections"])
+                )
             score = cls(**kwargs)  # type: ignore[arg-type]
         except (TypeError, ValueError) as exc:
             raise ScoreValidationError(f"Score payload failed validation: {exc}") from exc

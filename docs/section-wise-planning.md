@@ -18,7 +18,48 @@ beats to the earlier sections. Each local solver uses times `0..section_length`.
 Endpoint beat positions follow cumulative song time, so the meter does not
 restart at each section. Names, global start/end, index, boundary level and
 target tension arc reach priors through `PriorContext`; `graph_time` is local.
-Tension metadata is context, not a new enforced tension objective.
+Use `--sections-file` to author tension and groove energy on the same section
+timeline. The JSON file contains a list of sections with adjacent, zero-based
+beat ranges. `end_time` is exclusive, and the final section ends at the total
+number of sounding beats.
+
+```json
+[
+  {
+    "name": "Intro", "start_time": 0, "end_time": 8,
+    "target_tension_arc": [0.05, 0.2],
+    "target_groove_energy_arc": [0.4, 0.6]
+  },
+  {
+    "name": "Build", "start_time": 8, "end_time": 16,
+    "target_tension_arc": [0.2, 0.4],
+    "target_groove_energy_arc": [0.6, 1.0]
+  }
+]
+```
+
+```sh
+python -m aimusic.app.cli generate --sections-file form.json --lambda-target-tension 0.18 --lambda-groove-energy 9
+```
+
+The planner interpolates each arc across the section. The two weights default to
+zero. Tension uses REQ-04's structural model and `--sigma-tension` tolerance.
+Groove energy estimates rhythmic activity from subdivision and syncopation.
+Its weighted squared error is applied after graph pruning. For a fixed-graph
+energy A/B, use the same section file in both runs and change only
+`--lambda-groove-energy`.
+
+Selected transitions record target, realized groove energy, signed deviation,
+and contribution in the manifest, including when the energy weight is zero.
+The first beat has no incoming transition. The terminal state receives no
+groove energy cost. Use the detailed 5/4 fusion grooves to hear the rhythmic
+differences between subdivision choices.
+
+For archived `--section-targets` configurations, convert the section lengths
+to cumulative start and end beats and rename the arcs as shown above. With the
+default `--sigma-tension 0.1`, multiply the old tension weight by 0.02 to match
+its squared-error coefficient. The graph and endpoints can differ under the
+upstream tension scorer.
 
 ## Boundary contract
 
