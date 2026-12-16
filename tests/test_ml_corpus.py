@@ -67,8 +67,8 @@ class TestCorpusSplits(unittest.TestCase):
             _record("prog_ReservedSuite.mid"),
         ]
         for i in range(16):
-            records.append(_record(f"jazz_Song_{i:02d}.mid"))
-            records.append(_record(f"prog_Song_{i:02d}.mid"))
+            records.append(_record(f"jazz_Song{i:02d}.mid"))
+            records.append(_record(f"prog_Song{i:02d}.mid"))
 
         manifest = build_reproducible_splits(
             records,
@@ -120,6 +120,29 @@ class TestCorpusSplits(unittest.TestCase):
             path = Path(tmp) / "splits.json"
             save_split_manifest(path, manifest)
             self.assertEqual(load_split_manifest(path), manifest)
+
+    def test_canonical_key_normalizes_underscores_and_punctuation_and_preserves_reserved_hash(self):
+        self.assertEqual(
+            canonical_composition_key("jazz_George Michael - Faith.mid"),
+            canonical_composition_key("jazz_George Michael - Faith_1.mid"),
+        )
+        self.assertEqual(
+            canonical_composition_key("jazz_Louis Armstrong - (What a) Wonderful World.1.mid"),
+            canonical_composition_key("jazz_Louis Armstrong - What A Wonderful World.mid"),
+        )
+
+        # Reserved file sorting after an identical SHA-256 copy must still land in heldout (never train)
+        recs = [
+            CorpusFileRecord("jazz_A_copy.mid", "jazz_fusion", "a_copy", "deadbeef", True, "", ("4/4",), 10, 9),
+            CorpusFileRecord("jazz_Z_reserved.mid", "jazz_fusion", "z_reserved", "deadbeef", True, "", ("4/4",), 10, 9),
+            CorpusFileRecord("jazz_B.mid", "jazz_fusion", "b", "1111", True, "", ("4/4",), 10, 9),
+            CorpusFileRecord("jazz_C.mid", "jazz_fusion", "c", "2222", True, "", ("4/4",), 10, 9),
+            CorpusFileRecord("jazz_D.mid", "jazz_fusion", "d", "3333", True, "", ("4/4",), 10, 9),
+        ]
+        m = build_reproducible_splits(recs, seed=42, reserved_filenames=["jazz_Z_reserved.mid"])
+        self.assertIn("jazz_Z_reserved.mid", m["splits"]["heldout"])
+        self.assertNotIn("jazz_A_copy.mid", m["splits"]["train"])
+        self.assertNotIn("jazz_A_copy.mid", m["splits"]["val"])
 
 
 if __name__ == "__main__":

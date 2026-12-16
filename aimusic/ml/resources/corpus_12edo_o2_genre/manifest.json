@@ -14,7 +14,7 @@
     "groove"
   ],
   "checkpoint_path": "weights.npz",
-  "checkpoint_sha256": "aea2cdab6d64e65a7d9807672bf54b3a0aef6944424642d3bfdf969db4b0b98a",
+  "checkpoint_sha256": "06f57774c37dd30d71234478f896c4f304ba38df9060b13c2045a9da1b12c84b",
   "tokenizer_path": "vocabularies.json",
   "tokenizer_sha256": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e",
   "expected_edo": 12,
@@ -28,7 +28,7 @@
     ],
     [
       "training_transitions",
-      "110294"
+      "111617"
     ],
     [
       "seed",
@@ -56,7 +56,7 @@
     ],
     [
       "7/8_transitions",
-      "1635"
+      "1640"
     ],
     [
       "genre_dropout",
@@ -68,7 +68,7 @@
     ],
     [
       "dataset_split_sha256",
-      "b1132a15f1eabe7bf6d4c8e07c0fa8f2e55bf371302fed982d8d3c5d49e27e13"
+      "e91b3d88fa109f038eb1502f10ac149c6b2c6575173c4dda11670237ee9e346d"
     ]
   ],
   "genres": [

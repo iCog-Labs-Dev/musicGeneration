@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Sequence
 
@@ -36,7 +37,12 @@ _HOLDOUT = (
 )
 
 
-def reference_examples(vocabs: Vocabularies, *, held_out: bool = False) -> tuple[PriorQuery, ...]:
+def reference_examples(
+    vocabs: Vocabularies,
+    *,
+    held_out: bool = False,
+    history_len: int = 1,
+) -> tuple[PriorQuery, ...]:
     """Original transposed symbolic passages with disjoint train/holdout templates."""
     templates = _HOLDOUT if held_out else _TRAIN
     edo = len(vocabs.keys)
@@ -56,7 +62,7 @@ def reference_examples(vocabs: Vocabularies, *, held_out: bool = False) -> tuple
                     chords[((tonic + interval) % edo, quality)],
                     vocabs.roles.token_for_label(role).id, head, groove,
                 ))
-            queries.extend(build_transition_examples(states))
+            queries.extend(build_transition_examples(states, history_len=history_len))
     return tuple(queries)
 
 
@@ -125,10 +131,14 @@ def _encode_example_rows(
         if not history_events and not query.bos_padding and memory_order == 1:
             padded: tuple[tuple[int, ...], ...] = (current,)
         else:
-            if len(history_events) + query.bos_padding != memory_order:
+            if (
+                not history_events
+                or history_events[-1] != current
+                or len(history_events) + query.bos_padding != memory_order
+            ):
                 raise ValueError(
-                    f"Training example history ({len(history_events)}) + BOS ({query.bos_padding}) "
-                    f"!= memory_order ({memory_order})."
+                    f"Training example expects a source-ending history of length {memory_order}, "
+                    f"including BOS (got history={len(history_events)}, bos={query.bos_padding})."
                 )
             padded = ((),) * query.bos_padding + history_events
 
@@ -181,10 +191,19 @@ def train_symbolic_mlp(
         raise ValueError("hidden_width must be an integer in [1, 128].")
     if type(batch_size) is not int or batch_size < 1:
         raise ValueError("batch_size must be a positive integer.")
+    if isinstance(learning_rate, bool) or not math.isfinite(learning_rate) or learning_rate <= 0.0:
+        raise ValueError("learning_rate must be a positive finite float.")
     if type(memory_order) is not int or not 1 <= memory_order <= MAX_CONTEXT:
         raise ValueError(f"memory_order must be an integer in [1, {MAX_CONTEXT}].")
     if not 0.0 <= genre_dropout < 1.0:
         raise ValueError("genre_dropout must be in [0.0, 1.0).")
+    seen_genres: set[str] = set()
+    for idx, name in enumerate(genres):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"genres[{idx}] must not be empty.")
+        if name in seen_genres:
+            raise ValueError("genres must not contain duplicates.")
+        seen_genres.add(name)
 
     sizes = tuple(vocab_sizes_from_vocabularies(vocabularies).values())
     offsets = stream_offsets(sizes)
@@ -411,7 +430,7 @@ def write_bundle(
         )
         source_label = "user_midi"
     else:
-        examples = reference_examples(vocabularies)
+        examples = reference_examples(vocabularies, history_len=memory_order)
         source_label = "original_symbolic_reference"
 
     return write_bundle_from_examples(

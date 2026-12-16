@@ -2099,8 +2099,8 @@ def run_section_wise(
                 section_name=sec.name,
                 section_index=sec_idx,
                 is_section_start=is_start,
-                source_state=edge.source,
-                target_state=edge.target,
+                source_state=musical_state(edge.source),
+                target_state=musical_state(edge.target),
                 data_logp=float(edge_diag.data_logp),
                 data_contribution=float(edge_diag.data_contribution),
                 gttm_raw_features=dict(edge_diag.raw_feature_contributions),
@@ -2120,7 +2120,7 @@ def run_section_wise(
                 target_groove_energy=edge_diag.target_groove_energy,
                 realized_groove_energy=edge_diag.realized_groove_energy,
                 final_log_weight=float(edge.log_weight),
-                right_context_states=tuple(edge_diag.right_contexts),
+                right_context_states=tuple(musical_state(s) for s in edge_diag.right_contexts),
             )
             try:
                 diag.verify_decomposition(tol=1e-9)

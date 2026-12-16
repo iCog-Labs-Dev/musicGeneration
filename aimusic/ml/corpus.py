@@ -56,11 +56,16 @@ def infer_genre_from_filename(filename: str) -> str | None:
 
 
 def canonical_composition_key(filename: str) -> str:
-    """Group alternate arrangements (e.g. '.1.mid', '.2.mid') under one composition key."""
+    """Group alternate arrangements (e.g. '.1.mid', '_1.mid', punctuation variants) under one key."""
     name = Path(filename).name
     name = re.sub(r"^(jazz|prog)_", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"\.\d+(\.midi?)$", r"\1", name, flags=re.IGNORECASE)
     name = re.sub(r"\.midi?$", "", name, flags=re.IGNORECASE)
+    while True:
+        stripped = re.sub(r"(?:\.\d+|_\d+)$", "", name)
+        if stripped == name:
+            break
+        name = stripped
+    name = re.sub(r"[()\[\]\"'.,!?]", " ", name)
     return re.sub(r"\s+", " ", name).strip().lower()
 
 
@@ -223,10 +228,11 @@ def build_reproducible_splits(
             continue
         eligible.append(rec)
 
-    # Deduplicate identical content hashes (keep first sorted filename) to prevent cross-split leakage.
+    # Deduplicate identical content hashes (prefer reserved filenames first, then sorted order)
+    # to prevent cross-split leakage or dropping a reserved listening-suite file.
     seen_hashes: dict[str, str] = {}
     deduped: list[CorpusFileRecord] = []
-    for rec in eligible:
+    for rec in sorted(eligible, key=lambda r: (r.filename not in reserved, r.filename)):
         if rec.sha256 in seen_hashes:
             excluded.append({
                 "filename": rec.filename,
@@ -235,6 +241,7 @@ def build_reproducible_splits(
             continue
         seen_hashes[rec.sha256] = rec.filename
         deduped.append(rec)
+    deduped.sort(key=lambda r: r.filename)
 
     # Group by (genre, composition_key) so alternate arrangements stay together.
     groups_by_genre: dict[str, dict[str, list[CorpusFileRecord]]] = defaultdict(lambda: defaultdict(list))

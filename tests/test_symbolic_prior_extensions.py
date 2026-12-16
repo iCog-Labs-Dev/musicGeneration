@@ -446,6 +446,101 @@ class TestSlice5NineteenEdo(unittest.TestCase):
         self.assertEqual(p12.manifest.genres, ("jazz_fusion", "progressive_rock"))
         self.assertEqual(p19.manifest.genres, ("jazz_fusion", "progressive_rock"))
 
+    def test_training_input_validation_and_reference_order2(self):
+        import tempfile
+        from aimusic.core.core_types import BeatState
+        from aimusic.ml.symbolic_training import reference_examples, train_symbolic_mlp, write_bundle
+        from aimusic.scoring.priors import PriorContext, PriorQuery
+
+        vocabs = build_default_vocabularies(StyleConfig(), edo=12)
+        exs = reference_examples(vocabs)[:8]
+        for bad_genres in (("jazz", "jazz"), ("",), ("   ",)):
+            with self.assertRaises(ValueError):
+                train_symbolic_mlp(exs, vocabs, epochs=1, hidden_width=8, genres=bad_genres)
+        for bad_lr in (float("nan"), -0.01, 0.0, True):
+            with self.assertRaises(ValueError):
+                train_symbolic_mlp(exs, vocabs, epochs=1, hidden_width=8, learning_rate=bad_lr)
+        # All-BOS query without source-ending history must fail closed
+        s0 = BeatState(0, 0, 0, 0, 0, 0, 0, 0)
+        s1 = BeatState(0, 1, 0, 0, 1, 0, 0, 0)
+        bad_q = PriorQuery(s0, s1, 0, PriorContext(history=(), bos_padding=2, memory_order=2))
+        with self.assertRaises(ValueError):
+            train_symbolic_mlp([bad_q], vocabs, epochs=1, hidden_width=8, memory_order=2)
+        # write_bundle without midi_dir must support memory_order=2
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "ref_o2"
+            write_bundle(out, memory_order=2, epochs=1, hidden_width=8)
+            loaded = load_trained_neural_prior(out, edo=12, memory_order=2)
+            self.assertIsInstance(loaded, NeuralPrior)
+
+    def test_section_wise_order2_and_cli_integration_for_packaged_bundles(self):
+        import subprocess
+        import sys
+        import tempfile
+        from aimusic.core.config import PlanConfig, SectioningStrategy
+        from aimusic.core.core_types import AugmentedBeatState
+
+        resources = Path(__file__).resolve().parents[1] / "aimusic" / "ml" / "resources"
+        for name, edo in (("corpus_12edo_o2_genre", 12), ("corpus_19edo_o2_genre", 19)):
+            p = load_trained_neural_prior(resources / name, edo=edo, memory_order=2)
+            cfg = MethodARunConfig(
+                total_beats=8,
+                seed=7,
+                edo=edo,
+                genre="jazz_fusion",
+                style_config=StyleConfig(allowed_meters=("4/4",), groove_families=("straight",)),
+                plan_config=PlanConfig(sectioning_strategy=SectioningStrategy.SECTION_WISE, section_names=("A", "B")),
+                sb_config=SBConfig(
+                    horizon_t=8, k_max=64, d_max=8, proposal_budget=64,
+                    memory_order=2, prior_guided_proposals=True,
+                ),
+            )
+            res, _ = run_method_a(cfg, key=RNGKey(7), prior=p, vocabularies=p.expected_vocabularies)
+            self.assertTrue(res.diagnostics.bridge_converged)
+            for td in res.diagnostics.transition_diagnostics:
+                self.assertNotIsInstance(td.source_state, AugmentedBeatState)
+                self.assertNotIsInstance(td.target_state, AugmentedBeatState)
+
+        with tempfile.TemporaryDirectory() as td:
+            # CLI works with packaged order-2 12-EDO bundle + 7/8 meter + genre
+            proc_12 = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--beats", "4", "--seed", "7", "--meter", "7/8",
+                    "--prior-bundle", str(resources / "corpus_12edo_o2_genre"),
+                    "--prior-genre", "jazz_fusion",
+                    "--out", str(Path(td) / "out12"),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_12.returncode, 0, msg=proc_12.stderr)
+
+            # CLI works with packaged order-2 19-EDO bundle
+            proc_19 = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--beats", "4", "--seed", "7", "--edo", "19",
+                    "--prior-bundle", str(resources / "corpus_19edo_o2_genre"),
+                    "--prior-genre", "progressive_rock",
+                    "--out", str(Path(td) / "out19"),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_19.returncode, 0, msg=proc_19.stderr)
+
+            # CLI fails closed on --prior-genre with non-genre-conditioned builtin v1
+            proc_bogus = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--beats", "4", "--seed", "7",
+                    "--prior-bundle", "builtin",
+                    "--prior-genre", "bogus",
+                    "--out", str(Path(td) / "out_bogus"),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(proc_bogus.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

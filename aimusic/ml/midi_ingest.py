@@ -61,7 +61,12 @@ def _merge_tracks_to_messages(midi_file: mido.MidiFile) -> list[tuple[int, int, 
 
 def _parse_mts_bulk_tuning_dump(data: Tuple[int, ...]) -> list[float | None] | None:
     """Parse an MTS Bulk Tuning Dump SysEx payload (without F0/F7) into 128 MIDI pitches."""
-    if len(data) < 405 or data[0] != 0x7E or data[2] != 0x08 or data[3] != 0x01:
+    if len(data) < 406 or data[0] != 0x7E or data[2] != 0x08 or data[3] != 0x01:
+        return None
+    checksum = 0
+    for value in data[:405]:
+        checksum ^= value
+    if (checksum & 0x7F) != (data[405] & 0x7F):
         return None
     table: list[float | None] = [None] * 128
     offset = 21  # 5-byte header + 16-byte tuning name
@@ -120,10 +125,17 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
 
     changes = sorted(signatures.items())
     end = last_onset + 1
-    if end and changes[-1][1][1] >= 8 and changes[-1][0] < end and last_note_tick >= 0:
+    active_at_last_onset = (
+        max((item for item in changes if item[0] <= last_onset), key=lambda item: item[0])
+        if last_onset >= 0
+        else None
+    )
+    if end and active_at_last_onset is not None and active_at_last_onset[1][1] >= 8 and last_note_tick >= 0:
         end = max(end, last_note_tick)
     beats: list[BeatWindow] = []
     active: dict[tuple[int, int], list[float]] = {}
+    unmatched_offs_at_tick: dict[tuple[int, int], int] = {}
+    last_event_tick = -1
     mts_table: list[float | None] = [None] * 128
     rpn_msb: dict[int, int] = {}
     rpn_lsb: dict[int, int] = {}
@@ -151,6 +163,9 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
             while cursor < len(timeline_events) and timeline_events[cursor][0] < right:
                 tick, message = timeline_events[cursor]
                 cursor += 1
+                if tick != last_event_tick:
+                    unmatched_offs_at_tick.clear()
+                    last_event_tick = tick
                 if message.type == "sysex":
                     parsed = _parse_mts_bulk_tuning_dump(tuple(message.data))
                     if parsed is not None:
@@ -162,6 +177,9 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
                         rpn_msb[ch] = message.value
                     elif message.control == 100:
                         rpn_lsb[ch] = message.value
+                    elif message.control in (98, 99):
+                        rpn_msb[ch] = 127
+                        rpn_lsb[ch] = 127
                     elif rpn_msb.get(ch) == 0 and rpn_lsb.get(ch) == 0:
                         if message.control == 6:
                             bend_range_semitones[ch] = float(message.value)
@@ -186,7 +204,10 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
                         message.channel, 2.0
                     )
                     onset_pitches.append(pitch_val)
-                    active.setdefault(key, []).append(pitch_val)
+                    if unmatched_offs_at_tick.get(key, 0) > 0:
+                        unmatched_offs_at_tick[key] -= 1
+                    else:
+                        active.setdefault(key, []).append(pitch_val)
                 elif key in active:
                     stack = active[key]
                     if len(stack) > 1:
@@ -195,6 +216,8 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
                         active.pop(key, None)
                         if tick == start:
                             held.pop(key, None)
+                else:
+                    unmatched_offs_at_tick[key] = unmatched_offs_at_tick.get(key, 0) + 1
             held_ints = {note for _, note in held}
             held_floats = [p for pitches in held.values() for p in pitches]
             all_floats = tuple(sorted(set(round(p, 6) for p in (*onset_pitches, *held_floats))))

@@ -1186,22 +1186,61 @@ def build_sparse_graph(
                 ordered_candidates = matching_cands + non_matching_cands
             else:
                 ordered_candidates = ranked_candidates
-            if preserve_start_support and history_quota is None:
-                kept_states = _keep_every_start_lineage(
-                    ordered_candidates, resolved_sb.k_max, next_lineage
-                )
-                kept_state_set = set(kept_states)
-                for state in ordered_candidates:
-                    if state in kept_state_set:
-                        continue
-                    pruned_states.append(
-                        PrunedState(
-                            time_index=next_time,
-                            state=state,
-                            reason="k_max_prune",
-                            heuristic_score=score_by_state[state],
-                        )
+            if preserve_start_support:
+                if history_quota is None:
+                    kept_states = _keep_every_start_lineage(
+                        ordered_candidates, resolved_sb.k_max, next_lineage
                     )
+                    kept_state_set = set(kept_states)
+                    for state in ordered_candidates:
+                        if state in kept_state_set:
+                            continue
+                        pruned_states.append(
+                            PrunedState(
+                                time_index=next_time,
+                                state=state,
+                                reason="k_max_prune",
+                                heuristic_score=score_by_state[state],
+                            )
+                        )
+                else:
+                    quota_filtered: list[BeatState] = []
+                    quota_histories_per_state: dict[BeatState, int] = {}
+                    quota_pruned: set[BeatState] = set()
+                    for state in ordered_candidates:
+                        if isinstance(state, AugmentedBeatState):
+                            current_state = state.history[-1]
+                            history_count = quota_histories_per_state.get(current_state, 0)
+                            if history_count < history_quota:
+                                quota_histories_per_state[current_state] = history_count + 1
+                                quota_filtered.append(state)
+                            else:
+                                quota_pruned.add(state)
+                        else:
+                            quota_filtered.append(state)
+                    # Ensure every start lineage has at least one candidate before k_max pruning.
+                    covered = {origin for s in quota_filtered for origin in next_lineage[s]}
+                    for state in ordered_candidates:
+                        if state in quota_pruned and any(o not in covered for o in next_lineage[state]):
+                            quota_filtered.append(state)
+                            quota_pruned.remove(state)
+                            covered.update(next_lineage[state])
+                    kept_states = _keep_every_start_lineage(
+                        quota_filtered, resolved_sb.k_max, next_lineage
+                    )
+                    kept_state_set = set(kept_states)
+                    for state in ordered_candidates:
+                        if state in kept_state_set:
+                            continue
+                        reason = "history_quota_prune" if state in quota_pruned else "k_max_prune"
+                        pruned_states.append(
+                            PrunedState(
+                                time_index=next_time,
+                                state=state,
+                                reason=reason,
+                                heuristic_score=score_by_state[state],
+                            )
+                        )
                 kept_edges = [edge for edge in kept_edges if edge.target in kept_state_set]
             else:
                 retained: set[BeatState] = set()

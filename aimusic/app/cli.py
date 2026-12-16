@@ -660,9 +660,8 @@ def handle_generate(
         lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
-    prior_genre = getattr(args, "prior_genre", None)
-    if prior_genre is None and fusion_prog:
-        prior_genre = "jazz_fusion"
+    explicit_prior_genre = getattr(args, "prior_genre", None)
+    prior_genre = explicit_prior_genre
     run_config = MethodARunConfig(
         total_beats=args.beats,
         seed=args.seed,
@@ -718,13 +717,25 @@ def handle_generate(
                 print("Error: prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.",
                       file=sys.stderr)
                 sys.exit(2)
+            bundle_order = int(loaded_prior.manifest.memory_order or 1)
+            if bundle_order != sb_config.memory_order:
+                sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
+                run_config = dataclasses.replace(run_config, sb_config=sb_config)
+            bundle_genres = getattr(loaded_prior.manifest, "genres", ())
+            if explicit_prior_genre is None and "jazz_fusion" in bundle_genres:
+                prior_genre = "jazz_fusion"
+                run_config = dataclasses.replace(run_config, genre=prior_genre)
             prior_details = describe_prior(loaded_prior)
         else:
-            req_order = run_config.sb_config.memory_order if run_config.sb_config is not None else 1
             run_vocab = build_default_vocabularies(style_config, edo=args.edo)
             loaded_prior = load_trained_neural_prior(
-                prior_bundle, inference=runtime, edo=args.edo, memory_order=req_order,
+                prior_bundle, inference=runtime, edo=args.edo, memory_order=None,
             )
+            loaded_manifest = getattr(loaded_prior, "manifest", None)
+            bundle_order = int(loaded_manifest.memory_order) if loaded_manifest is not None else 1
+            if bundle_order != sb_config.memory_order:
+                sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
+                run_config = dataclasses.replace(run_config, sb_config=sb_config)
             if (
                 hasattr(loaded_prior, "expected_vocabularies")
                 and loaded_prior.expected_vocabularies is not None
@@ -737,14 +748,26 @@ def handle_generate(
                 bundle_vocab = loaded_prior.expected_vocabularies
                 prior = load_trained_neural_prior(
                     prior_bundle, inference=runtime, edo=args.edo,
-                    vocabularies=bundle_vocab, memory_order=req_order,
+                    vocabularies=bundle_vocab, memory_order=bundle_order,
                 )
             else:
                 prior = load_trained_neural_prior(
                     prior_bundle, inference=runtime, edo=args.edo,
-                    vocabularies=run_vocab, memory_order=req_order,
+                    vocabularies=run_vocab, memory_order=bundle_order,
                 )
             prior_details = describe_prior(prior)
+        if explicit_prior_genre is not None:
+            manifest_obj = getattr(prior, "manifest", None)
+            supported_genres = tuple(getattr(manifest_obj, "genres", ()))
+            if not supported_genres:
+                raise ValueError(
+                    f"Prior bundle '{prior_bundle}' does not support genre conditioning "
+                    f"(--prior-genre {explicit_prior_genre!r})."
+                )
+            if explicit_prior_genre not in supported_genres:
+                raise ValueError(
+                    f"Unsupported prior genre {explicit_prior_genre!r}; expected one of {supported_genres}."
+                )
     if not prior_enabled:
         prior = NullPrior()
         prior_details = {"mode": "algorithmic_neutral"}
@@ -1246,7 +1269,11 @@ def main() -> None:
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
     gen_parser.add_argument("--edo", type=int, default=12)
-    gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
+    gen_parser.add_argument(
+        "--meter",
+        choices=(*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8"),
+        default="4/4",
+    )
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")

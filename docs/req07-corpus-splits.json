@@ -8,8 +8,8 @@
   ],
   "reserved_filenames": [],
   "counts": {
-    "train": 222,
-    "val": 37,
+    "train": 224,
+    "val": 35,
     "heldout": 33
   },
   "excluded_count": 8,
@@ -56,6 +56,7 @@
       "jazz_Antone S Walloch - No Denaro.mid",
       "jazz_Antone S Walloch - Palm Tree.mid",
       "jazz_Average White Band - Pick Up The Pieces.1.mid",
+      "jazz_Beach Boys - Palisades Park.mid",
       "jazz_Chick Corea - 500 Miles High.mid",
       "jazz_Chick Corea - Mirror, Mirror.mid",
       "jazz_Chick Corea - No Mystery.mid",
@@ -70,6 +71,7 @@
       "jazz_Dionne Warwick - Do You Know the Way to San Jose.mid",
       "jazz_Dionne Warwick - Heartbreaker.mid",
       "jazz_Dionne Warwick - Ill Never Love This Way Again.mid",
+      "jazz_Dionne Warwick - Walk On By.mid",
       "jazz_Freddy Cannon - Palisades Park.mid",
       "jazz_George Benson - Breezin.mid",
       "jazz_George Benson - Feel Like Making Love.mid",
@@ -78,30 +80,31 @@
       "jazz_George Benson - This Masquerade.1.mid",
       "jazz_George Benson - This Masquerade.mid",
       "jazz_George Benson - This Masquerade_1.mid",
+      "jazz_George Michael - Dont Let The Sun Go Down On Me.mid",
       "jazz_George Michael - Faith.1.mid",
       "jazz_George Michael - Faith.mid",
+      "jazz_George Michael - Faith_1.mid",
       "jazz_George Michael - Fast Love.mid",
-      "jazz_George Michael - Father Figure.mid",
-      "jazz_George Michael - Jesus To A Child.mid",
       "jazz_George Michael - One More Try.mid",
       "jazz_George Michael - Outside.mid",
       "jazz_Herbie Hancock - Chameleon.mid",
-      "jazz_Herbie Hancock - My Funny Valentine.mid",
       "jazz_Herbie Hancock - Rock It.mid",
       "jazz_Jamiroquai - Alright.mid",
       "jazz_Jamiroquai - Blow Your Mind.1.mid",
       "jazz_Jamiroquai - Blow Your Mind.mid",
-      "jazz_Jamiroquai - Canned Heat.mid",
-      "jazz_Jamiroquai - Deeper Underground.1.mid",
-      "jazz_Jamiroquai - Deeper Underground.2.mid",
-      "jazz_Jamiroquai - Deeper Underground.mid",
       "jazz_Jamiroquai - Love Foolosophy.mid",
       "jazz_Jamiroquai - Mr Moon.mid",
+      "jazz_Jamiroquai - Too Young to Die.1.mid",
+      "jazz_Jamiroquai - Too Young to Die.2.mid",
+      "jazz_Jamiroquai - Too Young to Die.mid",
       "jazz_Jamiroquai - Virtual Insanity.mid",
-      "jazz_Kenny G - Songbird.1.mid",
-      "jazz_Kenny G - Songbird.mid",
+      "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid",
+      "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid",
+      "jazz_Lionel Richie - Dancing on the Ceiling.mid",
       "jazz_Lionel Richie - Hello.mid",
-      "jazz_Lionel Richie - Three Times A Lady.mid",
+      "jazz_Louis Armstrong - (What a) Wonderful World.1.mid",
+      "jazz_Louis Armstrong - (What a) Wonderful World.mid",
+      "jazz_Louis Armstrong - Hello, Dolly!.mid",
       "jazz_Louis Armstrong - What A Wonderful World.mid",
       "jazz_Michael Jackson - Remember the Time.mid",
       "jazz_Michael Jackson - The Girl Is Mine.mid",
@@ -109,20 +112,19 @@
       "jazz_Nina Simone - Since I Fell for You.mid",
       "jazz_Oscar Peterson - East of the Sun.mid",
       "jazz_Oscar Peterson - I Want to Be Happy.mid",
-      "jazz_Oscar Peterson - John Browns Body.mid",
-      "jazz_Oscar Peterson - When Your Lover Has Gone.mid",
+      "jazz_Oscar Peterson - Ive Got a Crush on You.mid",
       "jazz_Oscar Peterson - Witchcraft.mid",
       "jazz_Oscar Peterson - Young and Foolish.mid",
       "jazz_Pat Metheny - American Garage.mid",
       "jazz_Robert Miles - Children.5.mid",
       "jazz_Robert Miles - Children.9.mid",
       "jazz_Robert Miles - Children.mid",
-      "jazz_Sade - Cherry Pie.mid",
+      "jazz_Sade - Smooth Operator.1.mid",
+      "jazz_Sade - Smooth Operator.mid",
       "jazz_Sade - Why Cant We Live Together.mid",
-      "jazz_Santana - Europa (Earths Cry Heavens Smile).mid",
-      "jazz_Santana - Evil Ways.mid",
-      "jazz_Santana - Maria Maria.1.mid",
-      "jazz_Santana - Maria Maria.2.mid",
+      "jazz_Santana - Black Magic Woman   Gypsy Queen.1.mid",
+      "jazz_Santana - Hope Youre Feeling Better.mid",
+      "jazz_Santana - Jingo.mid",
       "jazz_Santana - Oye Como Va.1.mid",
       "jazz_Santana - Samba Pa Ti.mid",
       "jazz_Santana - Shes Not There.2.mid",
@@ -145,6 +147,7 @@
       "jazz_Steely Dan - FM.2.mid",
       "jazz_Steely Dan - FM.3.mid",
       "jazz_Steely Dan - FM.4.mid",
+      "jazz_Steely Dan - Hey Nineteen.2.mid",
       "jazz_Steely Dan - Josie.1.mid",
       "jazz_Steely Dan - Josie.mid",
       "jazz_Steely Dan - Kid Charlemagne.2.mid",
@@ -161,7 +164,6 @@
       "jazz_Steely Dan - Rikki Dont Lose That Number.4.mid",
       "jazz_Swing Out Sister - Am I the Same Girl.mid",
       "jazz_The Brecker Brothers - Lovely Lady.mid",
-      "jazz_UZEB - Noisy Nights.mid",
       "prog_Alan Parsons Project - Eye In The Sky.mid",
       "prog_Beatles - Yes It Is.mid",
       "prog_Bone - Look Into My Eyes.mid",
@@ -273,24 +275,22 @@
       "prog_Yes - Your Move.mid"
     ],
     "val": [
-      "jazz_Beach Boys - Palisades Park.mid",
-      "jazz_Dionne Warwick - Walk On By.mid",
-      "jazz_Jamiroquai - Too Young to Die.1.mid",
-      "jazz_Jamiroquai - Too Young to Die.2.mid",
-      "jazz_Jamiroquai - Too Young to Die.mid",
-      "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid",
-      "jazz_Lionel Richie - Dancing on the Ceiling.mid",
-      "jazz_Louis Armstrong - (What a) Wonderful World.1.mid",
-      "jazz_Louis Armstrong - (What a) Wonderful World.mid",
-      "jazz_Michael Jackson - Black or White.mid",
+      "jazz_George Michael - Father Figure.mid",
+      "jazz_Herbie Hancock - My Funny Valentine.mid",
+      "jazz_Jamiroquai - Canned Heat.mid",
+      "jazz_Jamiroquai - Deeper Underground.1.mid",
+      "jazz_Jamiroquai - Deeper Underground.2.mid",
+      "jazz_Jamiroquai - Deeper Underground.mid",
+      "jazz_Kenny G - Songbird.1.mid",
+      "jazz_Kenny G - Songbird.mid",
+      "jazz_Lionel Richie - Three Times A Lady.mid",
       "jazz_Michael Jackson - The Way You Make Me Feel.mid",
       "jazz_Michael Jackson - Thriller.mid",
-      "jazz_Sade - Smooth Operator.1.mid",
-      "jazz_Sade - Smooth Operator.mid",
-      "jazz_Santana - Black Magic Woman   Gypsy Queen.1.mid",
+      "jazz_Oscar Peterson - When Your Lover Has Gone.mid",
+      "jazz_Robert Miles - Fable (Dream version).mid",
+      "jazz_Santana - Europa (Earths Cry Heavens Smile).mid",
       "jazz_Santana - Everybodys Everything.mid",
-      "jazz_Santana - Hope Youre Feeling Better.mid",
-      "jazz_Santana - Jingo.mid",
+      "jazz_Santana - Evil Ways.mid",
       "prog_Genesis - Abacab.mid",
       "prog_Genesis - In the Cage.mid",
       "prog_Genesis - Never A Time.mid",
@@ -317,16 +317,16 @@
       "jazz_Chick Corea - The One Step.mid",
       "jazz_George Benson - Give Me the Night.1.mid",
       "jazz_George Benson - Give Me the Night.mid",
-      "jazz_George Michael - Dont Let The Sun Go Down On Me.mid",
-      "jazz_George Michael - Faith_1.mid",
-      "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid",
-      "jazz_Louis Armstrong - Hello, Dolly!.mid",
+      "jazz_George Michael - Jesus To A Child.mid",
+      "jazz_Michael Jackson - Black or White.mid",
       "jazz_Michael Jackson - The Lady in My Life.mid",
-      "jazz_Oscar Peterson - Ive Got a Crush on You.mid",
+      "jazz_Oscar Peterson - John Browns Body.mid",
       "jazz_Oscar Peterson - This Cant Be Love.mid",
-      "jazz_Robert Miles - Fable (Dream version).mid",
-      "jazz_Steely Dan - Hey Nineteen.2.mid",
+      "jazz_Sade - Cherry Pie.mid",
+      "jazz_Santana - Maria Maria.1.mid",
+      "jazz_Santana - Maria Maria.2.mid",
       "jazz_Steely Dan - Pretzel Logic.1.mid",
+      "jazz_UZEB - Noisy Nights.mid",
       "prog_Genesis - Another Record.mid",
       "prog_Genesis - Jesus He Knows Me.5.mid",
       "prog_Genesis - One Mans Fool.mid",
@@ -449,7 +449,7 @@
     },
     "jazz_Chick Corea - Mirror, Mirror.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "chick corea - mirror, mirror",
+      "composition_key": "chick corea - mirror mirror",
       "sha256": "a10ae246314ebc755a7d3af33891f360c0ab1641657a7400bb3afc2b721a84a0",
       "transitions": 247,
       "meters": [
@@ -485,7 +485,7 @@
     },
     "jazz_Chick Corea - Sundance (Chick Corea).1.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "chick corea - sundance (chick corea)",
+      "composition_key": "chick corea - sundance chick corea",
       "sha256": "a257511df09e3d289029dc1e30cfe730daddafb04b9412ef624fa7df4edddb37",
       "transitions": 322,
       "meters": [
@@ -494,7 +494,7 @@
     },
     "jazz_Chick Corea - Sundance (Chick Corea).mid": {
       "genre": "jazz_fusion",
-      "composition_key": "chick corea - sundance (chick corea)",
+      "composition_key": "chick corea - sundance chick corea",
       "sha256": "389d003eb29b9f17ee5d160635da399e76d765d5aa0d0d722c011dd24e2561bf",
       "transitions": 334,
       "meters": [
@@ -669,7 +669,7 @@
     },
     "jazz_George Benson - This Masquerade_1.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "george benson - this masquerade_1",
+      "composition_key": "george benson - this masquerade",
       "sha256": "0008d3b7fb3f2845026eedfff495f8487c1e7042bdc12d3b1b753ceadee7d19c",
       "transitions": 418,
       "meters": [
@@ -705,7 +705,7 @@
     },
     "jazz_George Michael - Faith_1.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "george michael - faith_1",
+      "composition_key": "george michael - faith",
       "sha256": "084b09550126205823e60cb2a5b1656b09994d9fe3e2f21f295766ea377e6ad9",
       "transitions": 260,
       "meters": [
@@ -905,7 +905,7 @@
     },
     "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid": {
       "genre": "jazz_fusion",
-      "composition_key": "jamiroquai - when you gonna learn (digeridoo)",
+      "composition_key": "jamiroquai - when you gonna learn digeridoo",
       "sha256": "8b9e1b116fe3a08e6477598003a352af27c7bf3c35bef657b1aa69a012bad319",
       "transitions": 336,
       "meters": [
@@ -914,7 +914,7 @@
     },
     "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid": {
       "genre": "jazz_fusion",
-      "composition_key": "jan & dean - the little old lady (from pasadena)",
+      "composition_key": "jan & dean - the little old lady from pasadena",
       "sha256": "9b6f4bd9d4105f5992ee2ae89ba2a2ff0a60f3717e02f19b42d7ed5434bb1535",
       "transitions": 342,
       "meters": [
@@ -968,7 +968,7 @@
     },
     "jazz_Louis Armstrong - (What a) Wonderful World.1.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "louis armstrong - (what a) wonderful world",
+      "composition_key": "louis armstrong - what a wonderful world",
       "sha256": "f4e38023a54970379f926cbed3ac5e66a27c7d7d5e20562b3684fd63a83da501",
       "transitions": 150,
       "meters": [
@@ -977,7 +977,7 @@
     },
     "jazz_Louis Armstrong - (What a) Wonderful World.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "louis armstrong - (what a) wonderful world",
+      "composition_key": "louis armstrong - what a wonderful world",
       "sha256": "6367410bbaefcbed8fcfba278c1ebfc4e54e64a81e6b962cdfad00ee1f12a5f8",
       "transitions": 462,
       "meters": [
@@ -986,7 +986,7 @@
     },
     "jazz_Louis Armstrong - Hello, Dolly!.mid": {
       "genre": "jazz_fusion",
-      "composition_key": "louis armstrong - hello, dolly!",
+      "composition_key": "louis armstrong - hello dolly",
       "sha256": "885cb54e15fa0bd1deffa5b18a268385af12121dfc47adc13c7e6ef1c06d7a9d",
       "transitions": 298,
       "meters": [
@@ -1185,7 +1185,7 @@
     },
     "jazz_Robert Miles - Fable (Dream version).mid": {
       "genre": "jazz_fusion",
-      "composition_key": "robert miles - fable (dream version)",
+      "composition_key": "robert miles - fable dream version",
       "sha256": "3206fb4fdb4b750e2d28dc116642a830cfcb825dd0e65c2de3a9e030d1be1c45",
       "transitions": 875,
       "meters": [
@@ -1239,7 +1239,7 @@
     },
     "jazz_Santana - Europa (Earths Cry Heavens Smile).mid": {
       "genre": "jazz_fusion",
-      "composition_key": "santana - europa (earths cry heavens smile)",
+      "composition_key": "santana - europa earths cry heavens smile",
       "sha256": "24510c9ff9860f8e43906995068174b3fa1e2d407f4ca54b7d885e43d289f7be",
       "transitions": 400,
       "meters": [
@@ -1744,7 +1744,7 @@
     },
     "prog_Carpenters - Yesterday Once More (Reprise).1.mid": {
       "genre": "progressive_rock",
-      "composition_key": "carpenters - yesterday once more (reprise)",
+      "composition_key": "carpenters - yesterday once more reprise",
       "sha256": "6b76c47160c9e29a980fc524addaca94c3e9cb2422ac643e95de786f1d076536",
       "transitions": 369,
       "meters": [
@@ -1862,7 +1862,7 @@
     },
     "prog_Genesis - In the Cage (medley)- The Cinema Show   Slipperman.mid": {
       "genre": "progressive_rock",
-      "composition_key": "genesis - in the cage (medley)- the cinema show slipperman",
+      "composition_key": "genesis - in the cage medley - the cinema show slipperman",
       "sha256": "4332a02acffa1c6dafa035340d77eda6a0e9e13ef6383fcc8663d48d44452bae",
       "transitions": 2218,
       "meters": [
@@ -2068,7 +2068,7 @@
     },
     "prog_Genesis - Unquiet Slumbers For The Sleepers...In That Quiet Earth - Afterglow.mid": {
       "genre": "progressive_rock",
-      "composition_key": "genesis - unquiet slumbers for the sleepers...in that quiet earth - afterglow",
+      "composition_key": "genesis - unquiet slumbers for the sleepers in that quiet earth - afterglow",
       "sha256": "6de8e46cd44ec88ccce44d67a9e4a32dc0e51055889993cefec29402e3e053a1",
       "transitions": 1139,
       "meters": [
@@ -2115,7 +2115,7 @@
     },
     "prog_MFSB - TSOP (The Sound of Philadelphia).mid": {
       "genre": "progressive_rock",
-      "composition_key": "mfsb - tsop (the sound of philadelphia)",
+      "composition_key": "mfsb - tsop the sound of philadelphia",
       "sha256": "66a8108c5175d92493ccf0e6ab83bbbefd91c7c2e161172fe9a5a8a5186d6861",
       "transitions": 376,
       "meters": [
@@ -2154,7 +2154,7 @@
     },
     "prog_Naked Eyes - (Theres) Always Something There to Remind Me.mid": {
       "genre": "progressive_rock",
-      "composition_key": "naked eyes - (theres) always something there to remind me",
+      "composition_key": "naked eyes - theres always something there to remind me",
       "sha256": "6867607f7484fd4322ed950e5fdffb844336acdec67e5e9a0f44d8d8e3a731ef",
       "transitions": 468,
       "meters": [
@@ -2286,7 +2286,7 @@
     },
     "prog_Pink Floyd - Another Brick in the Wall, Part 2.2.mid": {
       "genre": "progressive_rock",
-      "composition_key": "pink floyd - another brick in the wall, part 2",
+      "composition_key": "pink floyd - another brick in the wall part 2",
       "sha256": "7608f21b7f63d75d990091ab7e55cf3ccb8109ee1e69d4476b975ea2f1a3fc17",
       "transitions": 345,
       "meters": [
@@ -2295,7 +2295,7 @@
     },
     "prog_Pink Floyd - Another Brick in the Wall, Part I.mid": {
       "genre": "progressive_rock",
-      "composition_key": "pink floyd - another brick in the wall, part i",
+      "composition_key": "pink floyd - another brick in the wall part i",
       "sha256": "9796623e730a67c455e7ddb4f9a6bd7dd83d8b84b86257cb60fccd53e828af46",
       "transitions": 345,
       "meters": [
@@ -2340,7 +2340,7 @@
     },
     "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.2.mid": {
       "genre": "progressive_rock",
-      "composition_key": "pink floyd - shine on you crazy diamond, part two",
+      "composition_key": "pink floyd - shine on you crazy diamond part two",
       "sha256": "c9ff154ccc252981e0f96a4c020634f8a182d1b90091b5b195bbc21d5121d77d",
       "transitions": 861,
       "meters": [
@@ -2349,7 +2349,7 @@
     },
     "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.4.mid": {
       "genre": "progressive_rock",
-      "composition_key": "pink floyd - shine on you crazy diamond, part two",
+      "composition_key": "pink floyd - shine on you crazy diamond part two",
       "sha256": "4753985c7d511a81459e2e2eaf2986ed3595cd565e25534da1120268745535c9",
       "transitions": 783,
       "meters": [
@@ -2646,7 +2646,7 @@
     },
     "prog_Stratovarius - Hold On To Your Dream (Acoustic).mid": {
       "genre": "progressive_rock",
-      "composition_key": "stratovarius - hold on to your dream (acoustic)",
+      "composition_key": "stratovarius - hold on to your dream acoustic",
       "sha256": "a406232695e06b2179a4dc3b2eb572be48d9be2506059b42cdf0a194ff256456",
       "transitions": 497,
       "meters": [
@@ -2731,7 +2731,7 @@
     },
     "prog_Symphony X - Evolution (The Grand Design).mid": {
       "genre": "progressive_rock",
-      "composition_key": "symphony x - evolution (the grand design)",
+      "composition_key": "symphony x - evolution the grand design",
       "sha256": "4446454d4d4bb8810a7a00102c9ecf07087ada73b2e181d653c68e03a41ce919",
       "transitions": 700,
       "meters": [
@@ -2821,7 +2821,7 @@
     },
     "prog_Symphony X - Revelation (Divus Pennae Ex Tragoedia).mid": {
       "genre": "progressive_rock",
-      "composition_key": "symphony x - revelation (divus pennae ex tragoedia)",
+      "composition_key": "symphony x - revelation divus pennae ex tragoedia",
       "sha256": "258e610282c76f76cdae147bb39379c6075a919defb8da6dbc9bdbf76448a1b4",
       "transitions": 1165,
       "meters": [
@@ -2893,7 +2893,7 @@
     },
     "prog_The Beach Boys - Help Me, Ronda.mid": {
       "genre": "progressive_rock",
-      "composition_key": "the beach boys - help me, ronda",
+      "composition_key": "the beach boys - help me ronda",
       "sha256": "82c40958d5ff7967adc9aa4c71a7d4a75268e556477ec784102f81679c7d7b4d",
       "transitions": 389,
       "meters": [
@@ -3002,7 +3002,7 @@
     },
     "prog_UB40 - (I Cant Help) Falling In Love With You.2.mid": {
       "genre": "progressive_rock",
-      "composition_key": "ub40 - (i cant help) falling in love with you",
+      "composition_key": "ub40 - i cant help falling in love with you",
       "sha256": "4a99ecdcfe344857c2ae52b44e8560e855dfb839ec0b9a79d21b9bf8809f7823",
       "transitions": 247,
       "meters": [

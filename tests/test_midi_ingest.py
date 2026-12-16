@@ -189,6 +189,66 @@ class TestMidiIngest(unittest.TestCase):
             self.assertEqual(len(states_mts), 1)
             self.assertEqual(vocabs_19.chords.token_for_id(states_mts[0].chord_id).root_pc, 0)
 
+    def test_zero_length_note_does_not_stick_in_denominator_ge_8_beats(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            mid = mido.MidiFile(ticks_per_beat=480)
+            tr = mid.add_track()
+            tr.append(mido.MetaMessage("time_signature", numerator=6, denominator=8, time=0))
+            tr.append(mido.Message("note_on", channel=0, note=60, velocity=100, time=0))
+            tr.append(mido.Message("note_off", channel=0, note=60, velocity=0, time=0))
+            tr.append(mido.Message("note_on", channel=0, note=64, velocity=100, time=480))
+            tr.append(mido.Message("note_off", channel=0, note=64, velocity=0, time=240))
+            path = Path(tmp_dir) / "zero_len.mid"
+            mid.save(str(path))
+            grid = parse_midi_beats(path)
+            self.assertEqual(grid.beats[0].harmonic_pitches, (60,))
+            self.assertEqual(grid.beats[1].harmonic_pitches, ())
+            self.assertEqual(grid.beats[2].harmonic_pitches, (64,))
+
+    def test_nrpn_deselects_rpn_and_trailing_time_signature_and_mts_checksum(self):
+        from aimusic.core.config import EDOConfig, MicrotonalRendering
+        from aimusic.ml.midi_ingest import _parse_mts_bulk_tuning_dump
+        from aimusic.render.midi_render import _mts_tuning_sysex
+        from aimusic.theory.edo import EDO
+
+        raw = list(
+            _mts_tuning_sysex(
+                EDO(EDOConfig(n=19, base_tuning=60.0, microtonal_rendering_method=MicrotonalRendering.MTS))
+            ).data
+        )
+        self.assertIsNotNone(_parse_mts_bulk_tuning_dump(tuple(raw)))
+        raw[-1] ^= 0x55
+        self.assertIsNone(_parse_mts_bulk_tuning_dump(tuple(raw)))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            mid = mido.MidiFile(ticks_per_beat=480)
+            tr = mid.add_track()
+            tr.append(mido.Message("control_change", channel=0, control=101, value=0, time=0))
+            tr.append(mido.Message("control_change", channel=0, control=100, value=0, time=0))
+            tr.append(mido.Message("control_change", channel=0, control=6, value=12, time=0))
+            tr.append(mido.Message("control_change", channel=0, control=99, value=1, time=0))
+            tr.append(mido.Message("control_change", channel=0, control=98, value=2, time=0))
+            tr.append(mido.Message("control_change", channel=0, control=6, value=64, time=0))
+            tr.append(mido.Message("pitchwheel", channel=0, pitch=8191, time=0))
+            tr.append(mido.Message("note_on", channel=0, note=60, velocity=100, time=0))
+            tr.append(mido.Message("note_off", channel=0, note=60, velocity=0, time=480))
+            p_nrpn = Path(tmp_dir) / "nrpn.mid"
+            mid.save(str(p_nrpn))
+            grid = parse_midi_beats(p_nrpn)
+            self.assertAlmostEqual(grid.beats[0].harmonic_midi_pitches[0], 72.0, places=3)
+
+            mid2 = mido.MidiFile(ticks_per_beat=480)
+            tr2 = mid2.add_track()
+            tr2.append(mido.MetaMessage("time_signature", numerator=6, denominator=8, time=0))
+            tr2.append(mido.Message("note_on", channel=0, note=60, velocity=100, time=0))
+            tr2.append(mido.Message("note_off", channel=0, note=60, velocity=0, time=720))
+            tr2.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=240))
+            p_ts = Path(tmp_dir) / "trailing_ts.mid"
+            mid2.save(str(p_ts))
+            grid2 = parse_midi_beats(p_ts)
+            self.assertEqual(len(grid2.beats), 3)
+            self.assertTrue(all(b.harmonic_pitches == (60,) for b in grid2.beats))
+
 
 if __name__ == "__main__":
     unittest.main()

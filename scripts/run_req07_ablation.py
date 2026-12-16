@@ -101,9 +101,7 @@ def _run_graph_ablation(
             midi_path = midi_out_dir / f"{label}_seed{seed}.mid"
             render_midi(score, edo_obj, str(midi_path))
             row["midi_file"] = str(midi_path)
-            row["note_events"] = sum(
-                len(getattr(score, attr, ())) for attr in ("bass", "comping", "lead", "drums")
-            )
+            row["note_events"] = len(score.note_events)
         rows.append(row)
 
     return {
