@@ -83,6 +83,7 @@ APPROVED_CONTEXT_METADATA_KEYS: Tuple[str, ...] = (
     "history_semantics",  # first-order or fixed-order augmented
     "memory_order",  # configured inclusive history-window length
     "history_bos_padding",  # missing leading states at beginning of sequence
+    "genre",  # optional style/genre conditioning label (e.g. jazz_fusion, progressive_rock)
 )
 
 
@@ -619,6 +620,7 @@ def build_prior_context(
     sections: Sequence[object] = (),
     history: Optional[Sequence[BeatState]] = None,
     memory_order: Optional[int] = None,
+    genre: Optional[str] = None,
 ) -> PriorContext:
     """The single producer of production prior contexts (see the REQ-08 contract above).
 
@@ -668,6 +670,9 @@ def build_prior_context(
     metadata.extend((("history_semantics", semantics),
                      ("memory_order", str(memory_order)),
                      ("history_bos_padding", str(bos_padding))))
+    if genre is not None:
+        _require_non_empty_str("genre", genre)
+        metadata.append(("genre", genre))
     unapproved = [key for key, _ in metadata if key not in APPROVED_CONTEXT_METADATA_KEYS]
     if unapproved:
         raise ValueError(f"Unapproved prior context metadata keys: {unapproved}")
@@ -873,6 +878,7 @@ class NeuralPriorManifest:
     expected_edo: Optional[int] = None
     metadata: MetadataPairs = ()
     memory_order: Optional[int] = None
+    genres: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_int("manifest_version", self.manifest_version, minimum=1)
@@ -889,10 +895,16 @@ class NeuralPriorManifest:
             _require_int("expected_edo", self.expected_edo, minimum=1)
         if self.memory_order is not None:
             _require_int("memory_order", self.memory_order, minimum=1)
+        genres_tuple = tuple(self.genres)
+        for idx, g in enumerate(genres_tuple):
+            _require_non_empty_str(f"genres[{idx}]", g)
+        if len(genres_tuple) != len(set(genres_tuple)):
+            raise ValueError("genres must not contain duplicates.")
+        object.__setattr__(self, "genres", genres_tuple)
         object.__setattr__(self, "metadata", _coerce_metadata("metadata", self.metadata))
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        result: dict[str, object] = {
             "manifest_version": self.manifest_version,
             "model_family": self.model_family,
             "model_version": self.model_version,
@@ -905,9 +917,21 @@ class NeuralPriorManifest:
             "memory_order": self.memory_order,
             "metadata": [list(item) for item in self.metadata],
         }
+        if self.genres:
+            result["genres"] = list(self.genres)
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> "NeuralPriorManifest":
+        raw_genres = data.get("genres", ())
+        if raw_genres is None:
+            genres_val: Tuple[str, ...] = ()
+        elif isinstance(raw_genres, (list, tuple)):
+            if any(not isinstance(g, str) for g in raw_genres):
+                raise ValueError("genres entries must be non-empty strings.")
+            genres_val = tuple(raw_genres)
+        else:
+            raise ValueError("genres must be a list of strings.")
         return cls(
             manifest_version=int(cast(int, data.get("manifest_version", 1))),
             model_family=str(data.get("model_family", "external_neural_prior")),
@@ -921,6 +945,7 @@ class NeuralPriorManifest:
             supports_batch_scoring=bool(data.get("supports_batch_scoring", True)),
             expected_edo=cast(Optional[int], data.get("expected_edo")),
             memory_order=cast(Optional[int], data.get("memory_order")),
+            genres=genres_val,
             metadata=cast(MetadataPairs, tuple(tuple(item) for item in cast(Sequence[Tuple[str, str]], data.get("metadata", ())))),
         )
 

@@ -70,7 +70,14 @@ include-package-data = false
 
 [tool.setuptools.package-data]
 "aimusic.audio" = ["resources/*.yaml"]
-"aimusic.ml" = ["resources/symbolic_mlp_v1/*.json", "resources/symbolic_mlp_v1/*.npz"]
+"aimusic.ml" = [
+  "resources/symbolic_mlp_v1/*.json",
+  "resources/symbolic_mlp_v1/*.npz",
+  "resources/corpus_12edo_o2_genre/*.json",
+  "resources/corpus_12edo_o2_genre/*.npz",
+  "resources/corpus_19edo_o2_genre/*.json",
+  "resources/corpus_19edo_o2_genre/*.npz",
+]
 
 [tool.setuptools.packages.find]
 include = ["aimusic*"]

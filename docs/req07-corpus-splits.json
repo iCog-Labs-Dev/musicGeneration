@@ -1,0 +1,3202 @@
+{
+  "schema_version": 1,
+  "seed": 42,
+  "ratios": [
+    0.75,
+    0.125,
+    0.125
+  ],
+  "reserved_filenames": [],
+  "counts": {
+    "train": 222,
+    "val": 37,
+    "heldout": 33
+  },
+  "excluded_count": 8,
+  "excluded": [
+    {
+      "filename": "jazz_Bob James - Orpheus.mid",
+      "reason": "xlsx_issue: does not match the reference"
+    },
+    {
+      "filename": "jazz_Santana - Songs of Freedom.mid",
+      "reason": "xlsx_issue: does not match the reference"
+    },
+    {
+      "filename": "jazz_Spyro Gyra - Swamp Thing.mid",
+      "reason": "xlsx_issue: does not match the reference"
+    },
+    {
+      "filename": "jazz_Steely Dan - Rikki Dont Lose That Number.mid",
+      "reason": "xlsx_issue: broken file"
+    },
+    {
+      "filename": "prog_Genesis - Riding The Scree.mid",
+      "reason": "transitions<1"
+    },
+    {
+      "filename": "prog_Guns N Roses - Yesterdays.mid",
+      "reason": "xlsx_issue: does not match the reference"
+    },
+    {
+      "filename": "prog_Jethro Tull - Rainbow Blues.mid",
+      "reason": "parse_error: Could not decode key with 2 flats and mode 255"
+    },
+    {
+      "filename": "prog_Peter Gabriel - Solsbury Hill.mid",
+      "reason": "parse_error: data byte must be in range 0..127"
+    }
+  ],
+  "splits": {
+    "train": [
+      "jazz_Antone S Walloch - Bobsled.mid",
+      "jazz_Antone S Walloch - Connie.mid",
+      "jazz_Antone S Walloch - Fast Lane.mid",
+      "jazz_Antone S Walloch - Just Jazz.mid",
+      "jazz_Antone S Walloch - No Denaro.mid",
+      "jazz_Antone S Walloch - Palm Tree.mid",
+      "jazz_Average White Band - Pick Up The Pieces.1.mid",
+      "jazz_Chick Corea - 500 Miles High.mid",
+      "jazz_Chick Corea - Mirror, Mirror.mid",
+      "jazz_Chick Corea - No Mystery.mid",
+      "jazz_Chick Corea - Spain.2.mid",
+      "jazz_Chick Corea - Spain.mid",
+      "jazz_Chick Corea - Sundance (Chick Corea).1.mid",
+      "jazz_Chick Corea - Sundance (Chick Corea).mid",
+      "jazz_Crusaders - Streetlife.1.mid",
+      "jazz_Crusaders - Streetlife.mid",
+      "jazz_Dave Brubeck - Take Five.2.mid",
+      "jazz_Davis Miles - All Blues.mid",
+      "jazz_Dionne Warwick - Do You Know the Way to San Jose.mid",
+      "jazz_Dionne Warwick - Heartbreaker.mid",
+      "jazz_Dionne Warwick - Ill Never Love This Way Again.mid",
+      "jazz_Freddy Cannon - Palisades Park.mid",
+      "jazz_George Benson - Breezin.mid",
+      "jazz_George Benson - Feel Like Making Love.mid",
+      "jazz_George Benson - In Your Eyes.1.mid",
+      "jazz_George Benson - In Your Eyes.mid",
+      "jazz_George Benson - This Masquerade.1.mid",
+      "jazz_George Benson - This Masquerade.mid",
+      "jazz_George Benson - This Masquerade_1.mid",
+      "jazz_George Michael - Faith.1.mid",
+      "jazz_George Michael - Faith.mid",
+      "jazz_George Michael - Fast Love.mid",
+      "jazz_George Michael - Father Figure.mid",
+      "jazz_George Michael - Jesus To A Child.mid",
+      "jazz_George Michael - One More Try.mid",
+      "jazz_George Michael - Outside.mid",
+      "jazz_Herbie Hancock - Chameleon.mid",
+      "jazz_Herbie Hancock - My Funny Valentine.mid",
+      "jazz_Herbie Hancock - Rock It.mid",
+      "jazz_Jamiroquai - Alright.mid",
+      "jazz_Jamiroquai - Blow Your Mind.1.mid",
+      "jazz_Jamiroquai - Blow Your Mind.mid",
+      "jazz_Jamiroquai - Canned Heat.mid",
+      "jazz_Jamiroquai - Deeper Underground.1.mid",
+      "jazz_Jamiroquai - Deeper Underground.2.mid",
+      "jazz_Jamiroquai - Deeper Underground.mid",
+      "jazz_Jamiroquai - Love Foolosophy.mid",
+      "jazz_Jamiroquai - Mr Moon.mid",
+      "jazz_Jamiroquai - Virtual Insanity.mid",
+      "jazz_Kenny G - Songbird.1.mid",
+      "jazz_Kenny G - Songbird.mid",
+      "jazz_Lionel Richie - Hello.mid",
+      "jazz_Lionel Richie - Three Times A Lady.mid",
+      "jazz_Louis Armstrong - What A Wonderful World.mid",
+      "jazz_Michael Jackson - Remember the Time.mid",
+      "jazz_Michael Jackson - The Girl Is Mine.mid",
+      "jazz_Nina Simone - My Baby Just Cares for Me.1.mid",
+      "jazz_Nina Simone - Since I Fell for You.mid",
+      "jazz_Oscar Peterson - East of the Sun.mid",
+      "jazz_Oscar Peterson - I Want to Be Happy.mid",
+      "jazz_Oscar Peterson - John Browns Body.mid",
+      "jazz_Oscar Peterson - When Your Lover Has Gone.mid",
+      "jazz_Oscar Peterson - Witchcraft.mid",
+      "jazz_Oscar Peterson - Young and Foolish.mid",
+      "jazz_Pat Metheny - American Garage.mid",
+      "jazz_Robert Miles - Children.5.mid",
+      "jazz_Robert Miles - Children.9.mid",
+      "jazz_Robert Miles - Children.mid",
+      "jazz_Sade - Cherry Pie.mid",
+      "jazz_Sade - Why Cant We Live Together.mid",
+      "jazz_Santana - Europa (Earths Cry Heavens Smile).mid",
+      "jazz_Santana - Evil Ways.mid",
+      "jazz_Santana - Maria Maria.1.mid",
+      "jazz_Santana - Maria Maria.2.mid",
+      "jazz_Santana - Oye Como Va.1.mid",
+      "jazz_Santana - Samba Pa Ti.mid",
+      "jazz_Santana - Shes Not There.2.mid",
+      "jazz_Santana - Shes Not There.mid",
+      "jazz_Santana - Smooth.2.mid",
+      "jazz_Santana - Smooth.mid",
+      "jazz_Santana - The Game of Love.mid",
+      "jazz_Spyro Gyra - Morning Dance.mid",
+      "jazz_Steely Dan - Aja.3.mid",
+      "jazz_Steely Dan - Aja.4.mid",
+      "jazz_Steely Dan - Aja.mid",
+      "jazz_Steely Dan - Black Friday.1.mid",
+      "jazz_Steely Dan - Bodhisattva.mid",
+      "jazz_Steely Dan - Deacon Blues.1.mid",
+      "jazz_Steely Dan - Deacon Blues.mid",
+      "jazz_Steely Dan - Do It Again.1.mid",
+      "jazz_Steely Dan - Do It Again.3.mid",
+      "jazz_Steely Dan - Do It Again.mid",
+      "jazz_Steely Dan - FM.1.mid",
+      "jazz_Steely Dan - FM.2.mid",
+      "jazz_Steely Dan - FM.3.mid",
+      "jazz_Steely Dan - FM.4.mid",
+      "jazz_Steely Dan - Josie.1.mid",
+      "jazz_Steely Dan - Josie.mid",
+      "jazz_Steely Dan - Kid Charlemagne.2.mid",
+      "jazz_Steely Dan - Kid Charlemagne.4.mid",
+      "jazz_Steely Dan - My Old School.1.mid",
+      "jazz_Steely Dan - My Old School.mid",
+      "jazz_Steely Dan - Peg.1.mid",
+      "jazz_Steely Dan - Peg.2.mid",
+      "jazz_Steely Dan - Peg.3.mid",
+      "jazz_Steely Dan - Reeling in the Years.1.mid",
+      "jazz_Steely Dan - Reeling in the Years.2.mid",
+      "jazz_Steely Dan - Reeling in the Years.mid",
+      "jazz_Steely Dan - Rikki Dont Lose That Number.2.mid",
+      "jazz_Steely Dan - Rikki Dont Lose That Number.4.mid",
+      "jazz_Swing Out Sister - Am I the Same Girl.mid",
+      "jazz_The Brecker Brothers - Lovely Lady.mid",
+      "jazz_UZEB - Noisy Nights.mid",
+      "prog_Alan Parsons Project - Eye In The Sky.mid",
+      "prog_Beatles - Yes It Is.mid",
+      "prog_Bone - Look Into My Eyes.mid",
+      "prog_Bruce Springsteen - Streets of Philadelphia.2.mid",
+      "prog_Carmen Eric - Hungry Eyes.mid",
+      "prog_Carnes Kim - Bette Davis Eyes.mid",
+      "prog_Carpenters - Yesterday Once More (Reprise).1.mid",
+      "prog_Genesis - Afterglow.1.mid",
+      "prog_Genesis - Calling All Stations.mid",
+      "prog_Genesis - Carpet Crawl.mid",
+      "prog_Genesis - Domino.1.mid",
+      "prog_Genesis - Entangled.mid",
+      "prog_Genesis - Firth of Fifth.1.mid",
+      "prog_Genesis - Heathaze.mid",
+      "prog_Genesis - Hold On My Heart.1.mid",
+      "prog_Genesis - Horizons.mid",
+      "prog_Genesis - In Too Deep.4.mid",
+      "prog_Genesis - In the Cage (medley)- The Cinema Show   Slipperman.mid",
+      "prog_Genesis - Man Of Our Times.mid",
+      "prog_Genesis - Many Too Many.1.mid",
+      "prog_Genesis - No Son of Mine.2.mid",
+      "prog_Genesis - Paperlate.2.mid",
+      "prog_Genesis - Ravine.mid",
+      "prog_Genesis - Shipwrecked.mid",
+      "prog_Genesis - Thats All.2.mid",
+      "prog_Genesis - The Light Dies Down On Broadway.mid",
+      "prog_Genesis - The Return of the Giant Hogweed.mid",
+      "prog_Genesis - There Must Be Some Other Way.mid",
+      "prog_Genesis - Throwing It All Away.mid",
+      "prog_Genesis - Turn It On Again.2.mid",
+      "prog_Genesis - Turn It On Again.4.mid",
+      "prog_Genesis - Uncertain Weather.mid",
+      "prog_Genesis - Unquiet Slumbers For The Sleepers...In That Quiet Earth - Afterglow.mid",
+      "prog_John Elton - Philadelphia Freedom.mid",
+      "prog_King Crimson - 21st Century Schizoid Man.mid",
+      "prog_Marillion - Going Under.mid",
+      "prog_Mike Oldfield - Ommadawn.mid",
+      "prog_Naked Eyes - (Theres) Always Something There to Remind Me.mid",
+      "prog_Pain of Salvation - Circles.mid",
+      "prog_Pain of Salvation - Inside Out.mid",
+      "prog_Pain of Salvation - Morning On Earth.mid",
+      "prog_Pain of Salvation - No Way.mid",
+      "prog_Pain of Salvation - Plains Of Dawn.mid",
+      "prog_Pain of Salvation - She Likes To Hide.mid",
+      "prog_Pain of Salvation - Tell Me You Dont Know.mid",
+      "prog_Pain of Salvation - Waking Every God.mid",
+      "prog_Peter Gabriel - Sledgehammer.2.mid",
+      "prog_Peter Gabriel - Walk Through the Fire.1.mid",
+      "prog_Peter Gabriel - Walk Through the Fire.mid",
+      "prog_Pink Floyd - Another Brick in the Wall, Part 2.2.mid",
+      "prog_Pink Floyd - Another Brick in the Wall, Part I.mid",
+      "prog_Pink Floyd - Have a Cigar.1.mid",
+      "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.2.mid",
+      "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.4.mid",
+      "prog_Pink Floyd - The Trial.4.mid",
+      "prog_Pink Floyd - Us and Them.mid",
+      "prog_Procol Harum - A Salty Dog.mid",
+      "prog_Procol Harum - A Whiter Shade Of Pale.2.mid",
+      "prog_Rush - Cinderella Man.mid",
+      "prog_Rush - Cygnus X-1 Book II Hemispheres- PreludeApollo-DionysusArmageddonCygnusThe Sphere.1.mid",
+      "prog_Rush - In the Mood.1.mid",
+      "prog_Rush - La Villa Strangiato.mid",
+      "prog_Rush - Manhattan Project.1.mid",
+      "prog_Rush - Mission.2.mid",
+      "prog_Rush - Pieces of Eight.mid",
+      "prog_Rush - Red Lenses.mid",
+      "prog_Rush - Something for Nothing.mid",
+      "prog_Rush - Subdivisions.4.mid",
+      "prog_Rush - The Camera Eye.1.mid",
+      "prog_Rush - The Enemy Within.mid",
+      "prog_Rush - The Necromancer.mid",
+      "prog_Stratovarius - 4000 Rainy Nights.mid",
+      "prog_Stratovarius - A Million Light Years Away.mid",
+      "prog_Stratovarius - Call Of The Wilderness.mid",
+      "prog_Stratovarius - Father Time.mid",
+      "prog_Stratovarius - Goodbye.mid",
+      "prog_Stratovarius - Hold On To Your Dream (Acoustic).mid",
+      "prog_Stratovarius - Karjalan Kunnailla.mid",
+      "prog_Stratovarius - Phoenix.mid",
+      "prog_Stratovarius - Stratofortress.mid",
+      "prog_Stratovarius - Tears Of Ice.mid",
+      "prog_Stratovarius - Tommorow.mid",
+      "prog_Stratovarius - Twilight Time.mid",
+      "prog_Symphony X - Evolution (The Grand Design).mid",
+      "prog_Symphony X - Iconoclast.mid",
+      "prog_Symphony X - Orion - The Hunter.mid",
+      "prog_Symphony X - Paradise Lost.mid",
+      "prog_Symphony X - Revelation (Divus Pennae Ex Tragoedia).mid",
+      "prog_Symphony X - The Odyssey.mid",
+      "prog_Symphony X - The Relic.mid",
+      "prog_Symphony X - Through The Looking Glass.mid",
+      "prog_The Beatles - With a Little Help From My Friends.1.mid",
+      "prog_The Beatles - With a Little Help From My Friends.mid",
+      "prog_The Moody Blues - The Other Side of Life.mid",
+      "prog_The Who - These Eyes.mid",
+      "prog_Tom Jones - Help Yourself.1.mid",
+      "prog_Tom Jones - Help Yourself.mid",
+      "prog_Yes - Awaken.mid",
+      "prog_Yes - Cinema.mid",
+      "prog_Yes - Evensong.mid",
+      "prog_Yes - Excerpts From The Six Wives of Henry VIII.mid",
+      "prog_Yes - Five Percent For Nothing.mid",
+      "prog_Yes - If Only You Knew.mid",
+      "prog_Yes - Machine Messiah.mid",
+      "prog_Yes - Sound Chaser.mid",
+      "prog_Yes - Starship Trooper.1.mid",
+      "prog_Yes - Tempus Fugit.mid",
+      "prog_Yes - To Be Over.mid",
+      "prog_Yes - Your Move.mid"
+    ],
+    "val": [
+      "jazz_Beach Boys - Palisades Park.mid",
+      "jazz_Dionne Warwick - Walk On By.mid",
+      "jazz_Jamiroquai - Too Young to Die.1.mid",
+      "jazz_Jamiroquai - Too Young to Die.2.mid",
+      "jazz_Jamiroquai - Too Young to Die.mid",
+      "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid",
+      "jazz_Lionel Richie - Dancing on the Ceiling.mid",
+      "jazz_Louis Armstrong - (What a) Wonderful World.1.mid",
+      "jazz_Louis Armstrong - (What a) Wonderful World.mid",
+      "jazz_Michael Jackson - Black or White.mid",
+      "jazz_Michael Jackson - The Way You Make Me Feel.mid",
+      "jazz_Michael Jackson - Thriller.mid",
+      "jazz_Sade - Smooth Operator.1.mid",
+      "jazz_Sade - Smooth Operator.mid",
+      "jazz_Santana - Black Magic Woman   Gypsy Queen.1.mid",
+      "jazz_Santana - Everybodys Everything.mid",
+      "jazz_Santana - Hope Youre Feeling Better.mid",
+      "jazz_Santana - Jingo.mid",
+      "prog_Genesis - Abacab.mid",
+      "prog_Genesis - In the Cage.mid",
+      "prog_Genesis - Never A Time.mid",
+      "prog_Jethro Tull - Living in the Past.1.mid",
+      "prog_Peter Gabriel - Steam.mid",
+      "prog_Pink Floyd - Brain Damage.1.mid",
+      "prog_Pink Floyd - Brain Damage.2.mid",
+      "prog_Pink Floyd - Brain Damage.4.mid",
+      "prog_Pink Floyd - Wish You Were Here.6.mid",
+      "prog_Rush - Limelight.1.mid",
+      "prog_Rush - Time Stand Still.mid",
+      "prog_Stratovarius - Cold Winter Nights.mid",
+      "prog_Stratovarius - Episode.mid",
+      "prog_Stratovarius - Speed Of Light.mid",
+      "prog_The Moody Blues - The Night- Nights in White Satin.mid",
+      "prog_The Platters - Smoke Gets in Your Eyes.mid",
+      "prog_The Pointer Sisters - Yes We Can Can.mid",
+      "prog_UB40 - (I Cant Help) Falling In Love With You.2.mid",
+      "prog_Uriah Heep - The Wizard.mid"
+    ],
+    "heldout": [
+      "jazz_Antone S Walloch - Car Chase.mid",
+      "jazz_Beach Boys - Pasadena.mid",
+      "jazz_Chick Corea - The One Step.mid",
+      "jazz_George Benson - Give Me the Night.1.mid",
+      "jazz_George Benson - Give Me the Night.mid",
+      "jazz_George Michael - Dont Let The Sun Go Down On Me.mid",
+      "jazz_George Michael - Faith_1.mid",
+      "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid",
+      "jazz_Louis Armstrong - Hello, Dolly!.mid",
+      "jazz_Michael Jackson - The Lady in My Life.mid",
+      "jazz_Oscar Peterson - Ive Got a Crush on You.mid",
+      "jazz_Oscar Peterson - This Cant Be Love.mid",
+      "jazz_Robert Miles - Fable (Dream version).mid",
+      "jazz_Steely Dan - Hey Nineteen.2.mid",
+      "jazz_Steely Dan - Pretzel Logic.1.mid",
+      "prog_Genesis - Another Record.mid",
+      "prog_Genesis - Jesus He Knows Me.5.mid",
+      "prog_Genesis - One Mans Fool.mid",
+      "prog_Genesis - Ripples.1.mid",
+      "prog_Heart - All Eyes.mid",
+      "prog_MFSB - TSOP (The Sound of Philadelphia).mid",
+      "prog_Marillion - Just for the Record.mid",
+      "prog_Rush - Roll The Bones.mid",
+      "prog_Rush - Witch Hunt.mid",
+      "prog_Stratovarius - Anthem Of The World.mid",
+      "prog_Stratovarius - We Are The Future.mid",
+      "prog_Symphony X - Incantations Of The Apprentice.mid",
+      "prog_Symphony X - Out Of The Ashes.mid",
+      "prog_The Beach Boys - Help Me, Ronda.mid",
+      "prog_The Beatles - Yesterday.8.mid",
+      "prog_The Beatles - Yesterday.mid",
+      "prog_Yes - Does It Really Happen.mid",
+      "prog_Yes - Mood For A Day.mid"
+    ]
+  },
+  "files": {
+    "jazz_Antone S Walloch - Bobsled.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - bobsled",
+      "sha256": "d2d56eef7a37f0d067dc5a62312d561a82072f6e1db71bebfd0d8c7d34b8742a",
+      "transitions": 429,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - Car Chase.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - car chase",
+      "sha256": "1b1729a7ef3e99fa64b45a68586e992feac9b59fbeb8900def2a6eda3951c421",
+      "transitions": 259,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - Connie.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - connie",
+      "sha256": "248aa550fd9bd51b1fd5a2fadc7234c1d504bdb994ee24edc13b015695259a74",
+      "transitions": 282,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - Fast Lane.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - fast lane",
+      "sha256": "7fe76dff103e741cd8ff505a5ad32659ea0204006f934b53d8fccd24ca78779f",
+      "transitions": 276,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - Just Jazz.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - just jazz",
+      "sha256": "f04c08e20f31d631cc59a4fc1c8d328cd0c776d209f2a03556810efb8e0ee7ed",
+      "transitions": 255,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - No Denaro.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - no denaro",
+      "sha256": "f200a66e74b028b418124464d7e626d2e970a06685b9355438200b49076810b5",
+      "transitions": 346,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Antone S Walloch - Palm Tree.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "antone s walloch - palm tree",
+      "sha256": "8be0adc621ee2171941a8068f1c657e57d1ff04df7c0aa970672d7d4682bbe89",
+      "transitions": 262,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Average White Band - Pick Up The Pieces.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "average white band - pick up the pieces",
+      "sha256": "a617374815b0d77d2c0d9ec4e091c1c8bffa675081741b9bdd5b895c912605a7",
+      "transitions": 325,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Beach Boys - Palisades Park.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "beach boys - palisades park",
+      "sha256": "35ae583c21357b7c5cdd134183ae8e6de4df8cf5abcc8095bed8b710e965a18e",
+      "transitions": 280,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Beach Boys - Pasadena.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "beach boys - pasadena",
+      "sha256": "ed74faf07735082f9d2c52b8d10e34e183a8238091aea9ec99ee23d063ab49ca",
+      "transitions": 355,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - 500 Miles High.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - 500 miles high",
+      "sha256": "e271cbc40a8cc80a59150cfc2cb913a72a7c91afb4d1a2297aa27bdf91f8aec4",
+      "transitions": 350,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - Mirror, Mirror.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - mirror, mirror",
+      "sha256": "a10ae246314ebc755a7d3af33891f360c0ab1641657a7400bb3afc2b721a84a0",
+      "transitions": 247,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - No Mystery.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - no mystery",
+      "sha256": "16d1f01ec4a1253169b62b1dda21057884dd6fc8d5739df541851657a1b3d0c3",
+      "transitions": 689,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - Spain.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - spain",
+      "sha256": "8d08dcd74e09704294fd9733c43b8ddf35552f63a0942276d494ecd6cd415b6a",
+      "transitions": 643,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - Spain.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - spain",
+      "sha256": "91512799d4b824b3d8d9a806cb3f36f7499ac8cbee839497a0a759b3e18b8438",
+      "transitions": 338,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - Sundance (Chick Corea).1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - sundance (chick corea)",
+      "sha256": "a257511df09e3d289029dc1e30cfe730daddafb04b9412ef624fa7df4edddb37",
+      "transitions": 322,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Chick Corea - Sundance (Chick Corea).mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - sundance (chick corea)",
+      "sha256": "389d003eb29b9f17ee5d160635da399e76d765d5aa0d0d722c011dd24e2561bf",
+      "transitions": 334,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "jazz_Chick Corea - The One Step.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "chick corea - the one step",
+      "sha256": "b33fb81decd1447332f761053d40cb8912f7767315110d43848740d1bf2fada1",
+      "transitions": 114,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "jazz_Crusaders - Streetlife.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "crusaders - streetlife",
+      "sha256": "1ec139239ba6114b7e138de53766d6ced7f2ba259dbb4f252603a7b2e80a6217",
+      "transitions": 877,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Crusaders - Streetlife.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "crusaders - streetlife",
+      "sha256": "3fcc781b70e8decdb010fa2ebecc47582e5db72e20bdff643736b37624adf4bb",
+      "transitions": 558,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "jazz_Dave Brubeck - Take Five.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "dave brubeck - take five",
+      "sha256": "2af0225ca50206087922b71ca81382f37f349e79259859c4b2b7911b673473d1",
+      "transitions": 890,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Davis Miles - All Blues.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "davis miles - all blues",
+      "sha256": "299f68165b7c58a7068a7ff2e52c6afb017b1a70802b008c57eb01fe0fbfc90e",
+      "transitions": 469,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "jazz_Dionne Warwick - Do You Know the Way to San Jose.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "dionne warwick - do you know the way to san jose",
+      "sha256": "ec1bbeecb255b3043ba609b0e7a75654d2092f024520a9a069cc1fa5c9d3868a",
+      "transitions": 254,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Dionne Warwick - Heartbreaker.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "dionne warwick - heartbreaker",
+      "sha256": "d573118e945880e9214ba6ffdaf2a256d461c4c2507153cc2d506cf0d3df92fb",
+      "transitions": 404,
+      "meters": [
+        "2/4",
+        "4/4",
+        "5/4"
+      ]
+    },
+    "jazz_Dionne Warwick - Ill Never Love This Way Again.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "dionne warwick - ill never love this way again",
+      "sha256": "566a9da52388e6c150ccac1a478befcc0960c7fd8fb9de774f648100069b7877",
+      "transitions": 244,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Dionne Warwick - Walk On By.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "dionne warwick - walk on by",
+      "sha256": "202d143ce426e3453accab01655ae7e8f1ffd9c7d621bbd7f44b1ef48a049f86",
+      "transitions": 272,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Freddy Cannon - Palisades Park.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "freddy cannon - palisades park",
+      "sha256": "0c1fefcd00e8e21a645e54dd1cc8617f5561cdf1e2895a4ec98620322de26a8c",
+      "transitions": 320,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - Breezin.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - breezin",
+      "sha256": "75b4a2d66ba6a2b0d469d2056fe181f7af3eca6c133c9016d52f296b96d0a412",
+      "transitions": 384,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - Feel Like Making Love.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - feel like making love",
+      "sha256": "3f10dfd15b80a6b5afb048b450dba2fcd51e1135e8092191681922cdbb3a6711",
+      "transitions": 460,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - Give Me the Night.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - give me the night",
+      "sha256": "630519be1c4fa5d68c67357f76bbb78129b36e5ea1e4e5d0dcdc0cd84af3b221",
+      "transitions": 305,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - Give Me the Night.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - give me the night",
+      "sha256": "4d20a9d16572921ddc98c3e1ff382e36410a60c76d2485f870e07244ae4af463",
+      "transitions": 513,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - In Your Eyes.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - in your eyes",
+      "sha256": "15cda43aabe748dfe383babbb3e7a980037dabf1455cc37eefe631b25629267a",
+      "transitions": 200,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - In Your Eyes.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - in your eyes",
+      "sha256": "b5c7170f5b5e579bd7aec4e086236fbf830df0a4d8f8176f776b5f0ec3e849d7",
+      "transitions": 194,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - This Masquerade.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - this masquerade",
+      "sha256": "f4ffea08759da4da994969b1db04a5b2cc78ea9940b3b9c0b002c8ad777f6b32",
+      "transitions": 900,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - This Masquerade.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - this masquerade",
+      "sha256": "d42d0a4bb908c728929cab5e45a11f983f7e25df03b5d5f9f8e17b2305acb501",
+      "transitions": 440,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Benson - This Masquerade_1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george benson - this masquerade_1",
+      "sha256": "0008d3b7fb3f2845026eedfff495f8487c1e7042bdc12d3b1b753ceadee7d19c",
+      "transitions": 418,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Dont Let The Sun Go Down On Me.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - dont let the sun go down on me",
+      "sha256": "0795b48e7eae8fa31e5a2f9a89c2bafc3951a6a95d85aea4abd7ea7908c625dc",
+      "transitions": 373,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Faith.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - faith",
+      "sha256": "c576b14dffe7823e885f0d844e16c6c43dd1cd5e0df84094984093395e47f7e8",
+      "transitions": 260,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Faith.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - faith",
+      "sha256": "f752c895c47a9af9eaf2d9d63c3ed82c42a8b53cf17ee656ad8c6f9dd13a97e0",
+      "transitions": 514,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Faith_1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - faith_1",
+      "sha256": "084b09550126205823e60cb2a5b1656b09994d9fe3e2f21f295766ea377e6ad9",
+      "transitions": 260,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Fast Love.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - fast love",
+      "sha256": "d96524d40ad2292c06cea5cd0faf6b199b0a416f8c509e6f101c9349ed90705d",
+      "transitions": 535,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Father Figure.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - father figure",
+      "sha256": "ad9bf9ceb7415dd1c9023fa540c61666932252b89ea05fe63a0b1e7010c4d880",
+      "transitions": 460,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - Jesus To A Child.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - jesus to a child",
+      "sha256": "8fc4da7646d367d1141228eb5a9bf4c0a8ee22489d50c3b3caa629167bcfa692",
+      "transitions": 359,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_George Michael - One More Try.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - one more try",
+      "sha256": "feeebad362b60f4f172043710a9449e727a891d4ab0aa59a2131c010c23805c4",
+      "transitions": 677,
+      "meters": [
+        "12/8"
+      ]
+    },
+    "jazz_George Michael - Outside.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "george michael - outside",
+      "sha256": "69b2689d7a2d14b33375d2b8e239838d03247c685409162e4c22b9f4e7f55dd8",
+      "transitions": 575,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Herbie Hancock - Chameleon.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "herbie hancock - chameleon",
+      "sha256": "531f1afa270ad914458228c3e1ec73ee6579eb449587247531b599c337d9d36e",
+      "transitions": 149,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Herbie Hancock - My Funny Valentine.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "herbie hancock - my funny valentine",
+      "sha256": "a3e889b800233557f528a03d85db278a65ce1e7fd5d55c5b39b39893dce5426b",
+      "transitions": 294,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Herbie Hancock - Rock It.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "herbie hancock - rock it",
+      "sha256": "7d9499719ba6e2b7e6a1f41dad22b87d46e6db79d3e387d783cf0d5c6c4ffb68",
+      "transitions": 580,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Alright.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - alright",
+      "sha256": "afd87531055904b42891a5338cffb50bc7e08232547e46cf190c06737aaff44d",
+      "transitions": 418,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Blow Your Mind.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - blow your mind",
+      "sha256": "01304b4c0669530016ef41a0281d2a5d6002534b76a223239d51883dbb42c5b4",
+      "transitions": 431,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Blow Your Mind.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - blow your mind",
+      "sha256": "5779f2869b28a31f1e2d8ee4969c7a59591d8f899f18670e6042e836234c7f01",
+      "transitions": 431,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Canned Heat.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - canned heat",
+      "sha256": "857c5963c34b48f1444c5f4a09e6daf69b8cfae0e485577cce706a222072fbab",
+      "transitions": 421,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Deeper Underground.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - deeper underground",
+      "sha256": "f7f00eceeb095d0fb332e6018e2e4e3e88f30debbc1c451ae726aba701e497d5",
+      "transitions": 337,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Deeper Underground.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - deeper underground",
+      "sha256": "c135d04167c097f9b6846e41d9e0120c78bb1f01fc21aa60df4cad121bd6e1cd",
+      "transitions": 337,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Deeper Underground.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - deeper underground",
+      "sha256": "565464d353f2a847e8695bd9846a2227ca577118d4a39bf8349e4838ebb385ac",
+      "transitions": 337,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Love Foolosophy.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - love foolosophy",
+      "sha256": "dcdd86f94dd7b903cd665c27c959328b6dca5fa1b8bf3c347fd631c7916ed085",
+      "transitions": 477,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Mr Moon.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - mr moon",
+      "sha256": "f120ef29440a55bbf8569bad74d628f3027ee7d18a2d6d8b29b3e58236f7bfba",
+      "transitions": 505,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Too Young to Die.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - too young to die",
+      "sha256": "6ddc55fd711d16cd1584edef945ca67a9c636add1d078bd6d367a1c2df177b9a",
+      "transitions": 572,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Too Young to Die.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - too young to die",
+      "sha256": "6875d562960fe069c03759ab3b8c311450827a63caa556a8c01528464c8862d2",
+      "transitions": 572,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Too Young to Die.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - too young to die",
+      "sha256": "f5994cb7f1b6bbb4810e99e292a694597ae62cd142a5f4e1c7925aa1201a63d8",
+      "transitions": 572,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - Virtual Insanity.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - virtual insanity",
+      "sha256": "c8ccee9a73b511cb7feb2f8176166e45bb92c3c91e05fddb51c6f65d37cdce62",
+      "transitions": 230,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jamiroquai - when you gonna learn (digeridoo)",
+      "sha256": "8b9e1b116fe3a08e6477598003a352af27c7bf3c35bef657b1aa69a012bad319",
+      "transitions": 336,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "jan & dean - the little old lady (from pasadena)",
+      "sha256": "9b6f4bd9d4105f5992ee2ae89ba2a2ff0a60f3717e02f19b42d7ed5434bb1535",
+      "transitions": 342,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Kenny G - Songbird.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "kenny g - songbird",
+      "sha256": "b46698ea1cc01860739581a4cc1518ff6efdcbff69607c35f8076f7d9e941b07",
+      "transitions": 237,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Kenny G - Songbird.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "kenny g - songbird",
+      "sha256": "93713c7a39b90a81053790f16a732539450dfabb561390fd4d0c3763db67f45f",
+      "transitions": 237,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Lionel Richie - Dancing on the Ceiling.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "lionel richie - dancing on the ceiling",
+      "sha256": "694fee3e3b1159676f849d19fecf8579d89d07d7c8b995bebb64133f397eb390",
+      "transitions": 581,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Lionel Richie - Hello.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "lionel richie - hello",
+      "sha256": "b79a2927c99bb6e0a660a6569acb57b97d345db179d6e5cf53ddf664aba00992",
+      "transitions": 63,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Lionel Richie - Three Times A Lady.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "lionel richie - three times a lady",
+      "sha256": "53364fd961581d0dfaf4156cda9937fcfa032c36067f55a264d32e0e379b8081",
+      "transitions": 252,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "jazz_Louis Armstrong - (What a) Wonderful World.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "louis armstrong - (what a) wonderful world",
+      "sha256": "f4e38023a54970379f926cbed3ac5e66a27c7d7d5e20562b3684fd63a83da501",
+      "transitions": 150,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Louis Armstrong - (What a) Wonderful World.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "louis armstrong - (what a) wonderful world",
+      "sha256": "6367410bbaefcbed8fcfba278c1ebfc4e54e64a81e6b962cdfad00ee1f12a5f8",
+      "transitions": 462,
+      "meters": [
+        "6/8"
+      ]
+    },
+    "jazz_Louis Armstrong - Hello, Dolly!.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "louis armstrong - hello, dolly!",
+      "sha256": "885cb54e15fa0bd1deffa5b18a268385af12121dfc47adc13c7e6ef1c06d7a9d",
+      "transitions": 298,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Louis Armstrong - What A Wonderful World.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "louis armstrong - what a wonderful world",
+      "sha256": "afe7bf515a80568c39135cf9a15ee1b0d087b1cef30ca69beb4af7e23dfeb485",
+      "transitions": 150,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Michael Jackson - Black or White.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - black or white",
+      "sha256": "43469c0ca7876a0265c2ea015e3b9950557eeb037def919d170ccf38717add3b",
+      "transitions": 341,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Michael Jackson - Remember the Time.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - remember the time",
+      "sha256": "449528c8711227a8cfd323593bb7fda3886ff7789da541bbaf59da00e0aa25e8",
+      "transitions": 250,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Michael Jackson - The Girl Is Mine.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - the girl is mine",
+      "sha256": "a3a3f05d1ee41af16e5770d09d19a644a558fae28f644a91ee62d6c2de969fd8",
+      "transitions": 389,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Michael Jackson - The Lady in My Life.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - the lady in my life",
+      "sha256": "d0fbeafb58f288f5290f1f054def93544b294f965f2f6045da65c6f160da17cb",
+      "transitions": 294,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Michael Jackson - The Way You Make Me Feel.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - the way you make me feel",
+      "sha256": "40fb5da4790255166fafeb60ac52b4b59f485ba8cb4362591f1a3d09d110ddc3",
+      "transitions": 1641,
+      "meters": [
+        "12/8"
+      ]
+    },
+    "jazz_Michael Jackson - Thriller.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "michael jackson - thriller",
+      "sha256": "f2009a24cfe9937c20a875c710da9584be618229477aa472228f3c7a3a8c5e3f",
+      "transitions": 639,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Nina Simone - My Baby Just Cares for Me.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "nina simone - my baby just cares for me",
+      "sha256": "c8e6f960ae14c0a2b6b157540f4112f5c2e00e9e733c285c3e6daf63fe794832",
+      "transitions": 410,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "jazz_Nina Simone - Since I Fell for You.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "nina simone - since i fell for you",
+      "sha256": "d059cbb0968e6701c0f831f87a42c66986ae372f6095e074ad599d8de9ef965a",
+      "transitions": 453,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - East of the Sun.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - east of the sun",
+      "sha256": "1781594f58a77d7bc8a3a60a9a0bf32d998f7cc542cb4e5a5cc706b9343c0dc3",
+      "transitions": 380,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - I Want to Be Happy.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - i want to be happy",
+      "sha256": "82c84b9b3cb6b40a25a0a63f10b0f696a27a937f6ae169be8055ff87a31720b1",
+      "transitions": 493,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - Ive Got a Crush on You.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - ive got a crush on you",
+      "sha256": "67a1166dec6cfba2f8dbf7bed845cb4f3c26224ec0b80f8b32b5c3b27f597fef",
+      "transitions": 226,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - John Browns Body.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - john browns body",
+      "sha256": "e331168cf3f5a33c059d9f0c2c5d140dd27cb577d5fdd833559cc175ce3bf3b2",
+      "transitions": 509,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - This Cant Be Love.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - this cant be love",
+      "sha256": "bb1eceba1cb5b634dd54bccbbe64c4ce0c5f3e1811c7e188d814e3c29868aedb",
+      "transitions": 544,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - When Your Lover Has Gone.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - when your lover has gone",
+      "sha256": "80123f15436acd7193e157e12da6a41719e3aede8da03d08a17901cfc7ffbf9a",
+      "transitions": 407,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - Witchcraft.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - witchcraft",
+      "sha256": "7e703461e64780909487131abbb0d8b05d00327a80a371d161faaad269253744",
+      "transitions": 329,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Oscar Peterson - Young and Foolish.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "oscar peterson - young and foolish",
+      "sha256": "a0f5e461f5dc30f088383170e5b27d7d9a29317054ad7188a37ca2c4d69513d2",
+      "transitions": 239,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Pat Metheny - American Garage.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "pat metheny - american garage",
+      "sha256": "420790730b0fad5e564c9c170bb014602f510c7fb06dcfce711b74244a216bb1",
+      "transitions": 449,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Robert Miles - Children.5.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "robert miles - children",
+      "sha256": "d28842812aff85b5bbb09646285ae603849abf2ec45bc48b47e9ef662cddea00",
+      "transitions": 530,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Robert Miles - Children.9.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "robert miles - children",
+      "sha256": "1111576178940015bb5226b1ce0a39ffd4984ee7fd107d99a79423645903d336",
+      "transitions": 544,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Robert Miles - Children.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "robert miles - children",
+      "sha256": "76c74b54864574a04d7c40e7726395c183d1e4e8e1c5c64a6f8381b5cf69101c",
+      "transitions": 915,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Robert Miles - Fable (Dream version).mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "robert miles - fable (dream version)",
+      "sha256": "3206fb4fdb4b750e2d28dc116642a830cfcb825dd0e65c2de3a9e030d1be1c45",
+      "transitions": 875,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Sade - Cherry Pie.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "sade - cherry pie",
+      "sha256": "e37aa8794b84e42c6ad3060dcff9b2f84dab323bbbb01d8f51fb121fc83d5c03",
+      "transitions": 486,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Sade - Smooth Operator.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "sade - smooth operator",
+      "sha256": "d06c614c0875ed0b639bf1ea421a84001998f1b00e1bafc3d139592f815931fe",
+      "transitions": 567,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Sade - Smooth Operator.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "sade - smooth operator",
+      "sha256": "8ec29e71cfeee91e8fd1c65e3304180221f08cafe365707f4c2ce0bb86029611",
+      "transitions": 567,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Sade - Why Cant We Live Together.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "sade - why cant we live together",
+      "sha256": "68c26d4e383b2863790f5ba0504f6ca39f413e289636eefc753c51f3aa33c6f5",
+      "transitions": 509,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Black Magic Woman   Gypsy Queen.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - black magic woman gypsy queen",
+      "sha256": "75e5acd31d4a40826ed2a82fac7263db6cc94c4e01200027d9cac6e6dcc6453b",
+      "transitions": 385,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Europa (Earths Cry Heavens Smile).mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - europa (earths cry heavens smile)",
+      "sha256": "24510c9ff9860f8e43906995068174b3fa1e2d407f4ca54b7d885e43d289f7be",
+      "transitions": 400,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Everybodys Everything.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - everybodys everything",
+      "sha256": "69d1ebbe7abb4e275ff3527c40b3ad467929eccddff4ec6cc4d1d77a461c4a1c",
+      "transitions": 454,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Evil Ways.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - evil ways",
+      "sha256": "70b5a03fcf3e3adbdff5c5ae53f85ec9e27eb3c0d6235748607fb8cfc0dcd6e6",
+      "transitions": 478,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Hope Youre Feeling Better.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - hope youre feeling better",
+      "sha256": "639f4a397cbaf6e6c97897e07d79e8ff46c5b282b508de5bf5f24b94521310b9",
+      "transitions": 341,
+      "meters": [
+        "4/4",
+        "7/8"
+      ]
+    },
+    "jazz_Santana - Jingo.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - jingo",
+      "sha256": "148833759e5fe9c4b4e2a00b735f28362fe1bb66d52673b8c011f33bebd61340",
+      "transitions": 482,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Maria Maria.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - maria maria",
+      "sha256": "3e022a1ca656f02b1155a2109f92002b84ac12c08d8d59e9342926c09c90a0aa",
+      "transitions": 391,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Maria Maria.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - maria maria",
+      "sha256": "baad1cc5d4a56ab3d69b8f03f436b89f7880f7120a0226bd506e55bf9a3d299c",
+      "transitions": 391,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Oye Como Va.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - oye como va",
+      "sha256": "ddad6bd4df64b04bb64c57014963dd8f4db61e5c63dab00ba1d309a2b6e94a80",
+      "transitions": 499,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Samba Pa Ti.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - samba pa ti",
+      "sha256": "83bf3b15665bb0ad5b0deaacb363c187276e8accdbdcd2f46b2ae1c9b0f9781c",
+      "transitions": 312,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Shes Not There.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - shes not there",
+      "sha256": "209397371945f41ac2513068756850ebb2d71736e6ebd333cbf6d93f4fd54d28",
+      "transitions": 307,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Shes Not There.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - shes not there",
+      "sha256": "0e78e506bf2723dac08359db27e5db1d0af4b65930a1bdb0c915d98c02186837",
+      "transitions": 307,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Smooth.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - smooth",
+      "sha256": "0d7b156d48826babf969d58b6d4b6a7172048bbf90efd9e461c41bc9086775d7",
+      "transitions": 554,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - Smooth.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - smooth",
+      "sha256": "e0f9c71d2bf01d24405f15663e639ed097326a71d121c09e2e24388fad9a6ce2",
+      "transitions": 556,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Santana - The Game of Love.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "santana - the game of love",
+      "sha256": "58b3b0dc451310b4c6941743fb4e3dc17893f8c47f7dcacf5c0d149e9ace7d55",
+      "transitions": 496,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Spyro Gyra - Morning Dance.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "spyro gyra - morning dance",
+      "sha256": "1ac728b6c11200d715561d656e7ee503482256569c8fcdab279ba41b21973197",
+      "transitions": 403,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Aja.3.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - aja",
+      "sha256": "bb888927e9e0677838efeb8f7f1103c5ba638a846ef788412d1f164ae4e6aa50",
+      "transitions": 654,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Aja.4.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - aja",
+      "sha256": "b39bd3574b87b0113543f401473b046341613a1ef937c0a2adf9de60aba5f507",
+      "transitions": 654,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Aja.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - aja",
+      "sha256": "7e1e5292422d5c98911b21da2c2b2f4cbafde8ff220607e6a50f62ac47522efb",
+      "transitions": 654,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Black Friday.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - black friday",
+      "sha256": "6fcd6f4e09da7b1ee54a93edb29822169907be921ba066f5e9d678ed1bc08e3d",
+      "transitions": 585,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Bodhisattva.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - bodhisattva",
+      "sha256": "4a6e5af1ee12e46b45f96321afcaac2c7c15c257d2239303a5f38ead6603af8f",
+      "transitions": 525,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Deacon Blues.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - deacon blues",
+      "sha256": "f4b333e28e7571982d87002f9a22a5773e25a43babebd2decf96cf82b8a16aed",
+      "transitions": 485,
+      "meters": [
+        "1/4",
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Deacon Blues.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - deacon blues",
+      "sha256": "91e7e24f3a3ef3ddbbf6b823c0839d3488dfa97c3aa0a74603c5589a377cc6c9",
+      "transitions": 793,
+      "meters": [
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Do It Again.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - do it again",
+      "sha256": "b315e9f924fd319fe26c900fddd3e4433b4592bf82df3c831405c4eab8a0423e",
+      "transitions": 686,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Do It Again.3.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - do it again",
+      "sha256": "3afbd669426ecc71c849f066e389d25db322e0657f9fc66fbf14a7d51a7ee2b9",
+      "transitions": 686,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Do It Again.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - do it again",
+      "sha256": "5adb6a6ff4e0ba64028aaf6eb33c416242483b4821fbbc4c5b7ea1cc0274193f",
+      "transitions": 686,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - FM.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - fm",
+      "sha256": "ce88a563e371c523adb134ac9181bc2cc14c6772f71332b79b3adda5914fbdee",
+      "transitions": 483,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - FM.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - fm",
+      "sha256": "c22fb3fed2d82e8690ed6b286c604a83cd3f65505584361c5561512fdda5e299",
+      "transitions": 483,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - FM.3.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - fm",
+      "sha256": "4431d8aa51f7fe98b9b208040f89fc66b2dc058c38a482aca1dacbc437a859c9",
+      "transitions": 483,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - FM.4.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - fm",
+      "sha256": "88c33557a629ba57d711024081040d3e5299c1ef5c2ba7abe4c31d8837e9fa02",
+      "transitions": 483,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Hey Nineteen.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - hey nineteen",
+      "sha256": "b0e9f6b595b7462cb798676f8ac1ae7a252da2f768c6efff87af350a21eea077",
+      "transitions": 526,
+      "meters": [
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Josie.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - josie",
+      "sha256": "ccb5474c8ddf65e164a47ee082565580eebe9881b4f8495288ebb08ffe6068eb",
+      "transitions": 479,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Josie.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - josie",
+      "sha256": "c4d01a5ed33411a313b9548946ad924c67ed2bf093d0ceaf0dece27c0a52404d",
+      "transitions": 475,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Kid Charlemagne.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - kid charlemagne",
+      "sha256": "59fcb161e7d2334026d109acbf8df7d960cec6cf31c78143d54f7658801e057f",
+      "transitions": 429,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Kid Charlemagne.4.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - kid charlemagne",
+      "sha256": "83bf52710a183828826e5cf5c3f21dffa1ef36d0bd822d46c46deca04a97f94e",
+      "transitions": 429,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - My Old School.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - my old school",
+      "sha256": "41eede67e42191ce29d06982872b10eb54e1c23f4c31753a24c1e4167d798e4c",
+      "transitions": 715,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - My Old School.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - my old school",
+      "sha256": "5781b7dcf688056673227915bfbb27e546fd8de61f514348a2f51334ec5eeaaa",
+      "transitions": 715,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Peg.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - peg",
+      "sha256": "c24c7b9771f24ee99408161e60de788faaa0cc59ec677e204da15d8f3a5af0c9",
+      "transitions": 415,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Peg.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - peg",
+      "sha256": "4f53da924d960e67d0a07a5f59c5d927be3896ddee8143f12075cb1dc828d7b2",
+      "transitions": 415,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Peg.3.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - peg",
+      "sha256": "ed09432b119aea4c0f38c1f5844b8470c93db48be0e0764adf93cfa6af39cab9",
+      "transitions": 415,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Pretzel Logic.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - pretzel logic",
+      "sha256": "8853b118636c082861f3b2945ba534a13429612e507d9d3a7552d2de8c1d07b5",
+      "transitions": 393,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Reeling in the Years.1.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - reeling in the years",
+      "sha256": "05f36b5442dafcf832a1fb23f9eca435037a9e573d2c4080b9eeea45681aef05",
+      "transitions": 567,
+      "meters": [
+        "4/4",
+        "6/4"
+      ]
+    },
+    "jazz_Steely Dan - Reeling in the Years.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - reeling in the years",
+      "sha256": "36a2a34897c0b3dd57bd023117cc84df5f7e65f5bb1c3d027fbf946925783809",
+      "transitions": 567,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Reeling in the Years.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - reeling in the years",
+      "sha256": "5386dfb6936d3bbe31cdf67c08c142f4f6734c8a5e31f3aa527c6d57efb04fff",
+      "transitions": 573,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Rikki Dont Lose That Number.2.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - rikki dont lose that number",
+      "sha256": "28b5a0516653ee48bffdd535e98c8f3d50aceccf6d2abf43bf6cdc9facbcea26",
+      "transitions": 466,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Steely Dan - Rikki Dont Lose That Number.4.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "steely dan - rikki dont lose that number",
+      "sha256": "0b0e4e14f270d02c2e4e0828fab7227e4e31b44bfd77f87cec2d92f58c21b255",
+      "transitions": 464,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_Swing Out Sister - Am I the Same Girl.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "swing out sister - am i the same girl",
+      "sha256": "ef904464976bfbbf41308d960200b0424d39e45d4431c8e96ffaa9e1c93a58c3",
+      "transitions": 389,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_The Brecker Brothers - Lovely Lady.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "the brecker brothers - lovely lady",
+      "sha256": "7ac081a9bb60d82362520889e2f6cb728c3be7a53b5758bf8c1471e3c347b458",
+      "transitions": 245,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "jazz_UZEB - Noisy Nights.mid": {
+      "genre": "jazz_fusion",
+      "composition_key": "uzeb - noisy nights",
+      "sha256": "4c29cadf0be404c9745004be0fdb4d7a356ae415fe3af724ef318a91325f45c5",
+      "transitions": 508,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Alan Parsons Project - Eye In The Sky.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "alan parsons project - eye in the sky",
+      "sha256": "c9f09dbaff2c3d361f21064792ab20053714c209a61dc8a867fcb3e222bedf91",
+      "transitions": 488,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Beatles - Yes It Is.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "beatles - yes it is",
+      "sha256": "5d6209f5dddd136e431f71d1237543c57100b01608c374bf21617d27baefe8fe",
+      "transitions": 548,
+      "meters": [
+        "12/8",
+        "6/8"
+      ]
+    },
+    "prog_Bone - Look Into My Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "bone - look into my eyes",
+      "sha256": "0c10f93660eaa88a53a27bd7f615be3ab9f6855cfb0f07879e8be25398915376",
+      "transitions": 507,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Bruce Springsteen - Streets of Philadelphia.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "bruce springsteen - streets of philadelphia",
+      "sha256": "48b4e354b27706a73a4501637175d4c58bf5e6d8ee922e3bd7beee2caea45743",
+      "transitions": 179,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Carmen Eric - Hungry Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "carmen eric - hungry eyes",
+      "sha256": "722992797c6f650d5af9fb25141e03a6a3d2c10e446eec4f891eac70b7880ca9",
+      "transitions": 433,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Carnes Kim - Bette Davis Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "carnes kim - bette davis eyes",
+      "sha256": "dcd71261116353f326f8049b0b59be500b9cf643332c8526729af96f212e1c9c",
+      "transitions": 404,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Carpenters - Yesterday Once More (Reprise).1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "carpenters - yesterday once more (reprise)",
+      "sha256": "6b76c47160c9e29a980fc524addaca94c3e9cb2422ac643e95de786f1d076536",
+      "transitions": 369,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Abacab.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - abacab",
+      "sha256": "23891c2c41561ff58d5e71fd3c6be0d87d2bb846d1e5a44505c0d3a20ee5d79d",
+      "transitions": 523,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Afterglow.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - afterglow",
+      "sha256": "7935ee4a0f2c15b4eca2b5f082f72b19671ecda3e1ac7622acad92da3723f3ca",
+      "transitions": 364,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Another Record.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - another record",
+      "sha256": "5383a6f3e8c6d6fc39ea2a5d11bbc6d990a7a80f33c89b1161366f8ad42799a2",
+      "transitions": 362,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Calling All Stations.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - calling all stations",
+      "sha256": "5646c11088077f078cbd6f290fde244583336114a03281c1a4b532a64d986c88",
+      "transitions": 496,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Carpet Crawl.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - carpet crawl",
+      "sha256": "b7d4b383c18b632cce595bd3ff989c98f227bbd199c47e9121c6e2eae760926f",
+      "transitions": 443,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Domino.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - domino",
+      "sha256": "d5ef87294d895873de70099ede359838b78cd5ee6e2addd80c7d5fa8116f82a3",
+      "transitions": 1257,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Entangled.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - entangled",
+      "sha256": "4bf20b76aa9c1192454c2dcc223ea00cc781c931c9af60e23924e5b0d48e376e",
+      "transitions": 976,
+      "meters": [
+        "6/8",
+        "7/8"
+      ]
+    },
+    "prog_Genesis - Firth of Fifth.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - firth of fifth",
+      "sha256": "bb9a2c11f8a872ceb21a3e618240e6ae8b01a794a868c32f2a230473fbf059cd",
+      "transitions": 576,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Heathaze.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - heathaze",
+      "sha256": "f0bb97023af9d9f79399fcd1b6b82736e8065444d6ffd522c3835bfe797c7e8a",
+      "transitions": 505,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Hold On My Heart.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - hold on my heart",
+      "sha256": "52e3a7df5b8b91b054b12c915bedb2ac5be22a0e62aa9de32aaace5c41d72579",
+      "transitions": 366,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Horizons.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - horizons",
+      "sha256": "ec2b74953fb38a3ec5a619bc81ff9a22c2390f0ead3fee5d7748a93508822bc2",
+      "transitions": 182,
+      "meters": [
+        "2/4"
+      ]
+    },
+    "prog_Genesis - In Too Deep.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - in too deep",
+      "sha256": "49cc116759107afd238968982182544f35bf782fae74fab9dced16f60c53df93",
+      "transitions": 499,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - In the Cage (medley)- The Cinema Show   Slipperman.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - in the cage (medley)- the cinema show slipperman",
+      "sha256": "4332a02acffa1c6dafa035340d77eda6a0e9e13ef6383fcc8663d48d44452bae",
+      "transitions": 2218,
+      "meters": [
+        "19/16",
+        "3/4",
+        "4/4",
+        "5/8",
+        "6/4",
+        "7/4",
+        "7/8"
+      ]
+    },
+    "prog_Genesis - In the Cage.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - in the cage",
+      "sha256": "44a447af2488f88da8111eaebb3bcf7ef8fc3f510702e818a2defc6318175d4c",
+      "transitions": 2218,
+      "meters": [
+        "19/16",
+        "3/4",
+        "4/4",
+        "5/8",
+        "6/4",
+        "7/4",
+        "7/8"
+      ]
+    },
+    "prog_Genesis - Jesus He Knows Me.5.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - jesus he knows me",
+      "sha256": "9d3b97021f37c4c4896639c988737371ff732a20880e61a72d114ebecd9e2c7c",
+      "transitions": 382,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Man Of Our Times.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - man of our times",
+      "sha256": "b9a7c2bd308c13130582e2686a048826cca2df5956335949a9db3f81e2926ad5",
+      "transitions": 540,
+      "meters": [
+        "3/4",
+        "4/4",
+        "5/4",
+        "6/4"
+      ]
+    },
+    "prog_Genesis - Many Too Many.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - many too many",
+      "sha256": "ba14788813847591d38bf9a5c46494dfaf73befdec1ac050a0b65bddab39136b",
+      "transitions": 194,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Never A Time.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - never a time",
+      "sha256": "9dbad4a6d0a5a864d77085de6eeae85bc022b59fd721b391d35620e66e91d79e",
+      "transitions": 261,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - No Son of Mine.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - no son of mine",
+      "sha256": "7e76f0df708fc7f503ffbea1b6c4b3753d97fe0d4fc6716c14135dc174c552db",
+      "transitions": 632,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - One Mans Fool.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - one mans fool",
+      "sha256": "ec8265305121e4f009e8b7a2b65fd47afa8417ce06bbf6e4ee1df4549f84ae9d",
+      "transitions": 692,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Paperlate.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - paperlate",
+      "sha256": "21281b2a8dc09ee29ed66a25924fe58b8632e288a30e1e1cac0989f0f60deaca",
+      "transitions": 363,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Ravine.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - ravine",
+      "sha256": "856ad7e40d5114bfa56ead3ca307c837d357c4bddba103020ab4b80f0358d09d",
+      "transitions": 180,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Ripples.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - ripples",
+      "sha256": "aac5dabcaa2da5affb6c8a11c11422b58d609ce88fb3dd5b96811e6eda38be61",
+      "transitions": 486,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Shipwrecked.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - shipwrecked",
+      "sha256": "1b150221976b02206fdbdc2d15b1e180a6b07be8bac555a644651da8e031f56f",
+      "transitions": 360,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Thats All.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - thats all",
+      "sha256": "62290cc7cbccb1576efecbc6e965c99612b0826ac831ad7f0f1fc95b4bf536d6",
+      "transitions": 366,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - The Light Dies Down On Broadway.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - the light dies down on broadway",
+      "sha256": "bd3f3b62c973f16ec3565f97f2741238a565d47d0fbfe00637686e852bf5c17b",
+      "transitions": 267,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - The Return of the Giant Hogweed.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - the return of the giant hogweed",
+      "sha256": "a66c067efaf4ac9bfec4c302c7e38a40192125ac75f007d72c4556b16931360b",
+      "transitions": 909,
+      "meters": [
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "prog_Genesis - There Must Be Some Other Way.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - there must be some other way",
+      "sha256": "e9dfbb029d0d750dace56dcaa22b50a8a4e22fdc6e798815f5f45a9089c0b452",
+      "transitions": 783,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Throwing It All Away.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - throwing it all away",
+      "sha256": "feabe925350562faf6286a349912714006ff893016289b250fb9d9ef2df13d0f",
+      "transitions": 324,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Turn It On Again.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - turn it on again",
+      "sha256": "88983a5adc09a5611c62da6e27b12f29729151135f39ceee66037106e8c305f5",
+      "transitions": 6,
+      "meters": [
+        "13/8",
+        "17/8",
+        "4/8",
+        "7/8",
+        "8/8"
+      ]
+    },
+    "prog_Genesis - Turn It On Again.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - turn it on again",
+      "sha256": "918e47cef78496320d0bcf39df439684f4f075cf6d95c54b3e3f87f30bb8b55f",
+      "transitions": 6,
+      "meters": [
+        "13/8",
+        "17/8",
+        "4/8",
+        "7/8",
+        "8/8"
+      ]
+    },
+    "prog_Genesis - Uncertain Weather.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - uncertain weather",
+      "sha256": "3bb5951588193acd7ac80aee68f684055f57921d0c7a46842b01c87142e0aaca",
+      "transitions": 454,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Genesis - Unquiet Slumbers For The Sleepers...In That Quiet Earth - Afterglow.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "genesis - unquiet slumbers for the sleepers...in that quiet earth - afterglow",
+      "sha256": "6de8e46cd44ec88ccce44d67a9e4a32dc0e51055889993cefec29402e3e053a1",
+      "transitions": 1139,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "prog_Heart - All Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "heart - all eyes",
+      "sha256": "a6b8b5dac4cbb3f6dd5e1a9e25ffca19f7b894063299f0f3bb7af86db0d9c4b2",
+      "transitions": 335,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Jethro Tull - Living in the Past.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "jethro tull - living in the past",
+      "sha256": "5245be9d682e8ed921874d7b9a49f2b72500d472a1c9b9b2dbfa980a7e969aa4",
+      "transitions": 474,
+      "meters": [
+        "4/4",
+        "5/4"
+      ]
+    },
+    "prog_John Elton - Philadelphia Freedom.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "john elton - philadelphia freedom",
+      "sha256": "cb5f01c10e752e22a79f8acd8ed8d508c5ef42d2aec878d10afc19e21d999a5c",
+      "transitions": 397,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_King Crimson - 21st Century Schizoid Man.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "king crimson - 21st century schizoid man",
+      "sha256": "06fc65bca237e57452a0c63833847f307daf572e16c58fba39a1d8dff26e771f",
+      "transitions": 325,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_MFSB - TSOP (The Sound of Philadelphia).mid": {
+      "genre": "progressive_rock",
+      "composition_key": "mfsb - tsop (the sound of philadelphia)",
+      "sha256": "66a8108c5175d92493ccf0e6ab83bbbefd91c7c2e161172fe9a5a8a5186d6861",
+      "transitions": 376,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Marillion - Going Under.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "marillion - going under",
+      "sha256": "1d59f9fc4f9191cdd5ec50a8a75210e0ca01ddc4fc4122d9b3640c8d9bdb4ee0",
+      "transitions": 179,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Marillion - Just for the Record.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "marillion - just for the record",
+      "sha256": "4ba66c2fcfc5849706a0a59ed1319dbbd96512ff6304ed11b094ff594b49ecb8",
+      "transitions": 440,
+      "meters": [
+        "4/4",
+        "7/8"
+      ]
+    },
+    "prog_Mike Oldfield - Ommadawn.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "mike oldfield - ommadawn",
+      "sha256": "11028c17176dbe7b4f56d5e121a849a94d77b9bd33149ec33b2b67a974bc661b",
+      "transitions": 569,
+      "meters": [
+        "2/4",
+        "4/4",
+        "7/8"
+      ]
+    },
+    "prog_Naked Eyes - (Theres) Always Something There to Remind Me.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "naked eyes - (theres) always something there to remind me",
+      "sha256": "6867607f7484fd4322ed950e5fdffb844336acdec67e5e9a0f44d8d8e3a731ef",
+      "transitions": 468,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pain of Salvation - Circles.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - circles",
+      "sha256": "9796ba457f3ecdd67c0c38216e4046017baf28445d12764919ead09b9a67e1dc",
+      "transitions": 119,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pain of Salvation - Inside Out.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - inside out",
+      "sha256": "c38bdce5384ea913dfa413ab5feb7032ea9ab9e37a1133cf8ce2d9d52186fccd",
+      "transitions": 447,
+      "meters": [
+        "11/8",
+        "17/16",
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4",
+        "7/8",
+        "9/8"
+      ]
+    },
+    "prog_Pain of Salvation - Morning On Earth.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - morning on earth",
+      "sha256": "c02a6f2890f2ebcbc7d5262ebcc47eb2223441fcec43c356ee0870854fb7bae7",
+      "transitions": 340,
+      "meters": [
+        "4/4",
+        "6/8"
+      ]
+    },
+    "prog_Pain of Salvation - No Way.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - no way",
+      "sha256": "d5d37344cd628a07ba3342dfb61d18178e9b4dda5f56f8878555a37d8d4c9dcd",
+      "transitions": 534,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4"
+      ]
+    },
+    "prog_Pain of Salvation - Plains Of Dawn.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - plains of dawn",
+      "sha256": "7b4a51d8d22b606268c6183837467d529c5898f887b7958b9c290ccde2922cf9",
+      "transitions": 629,
+      "meters": [
+        "2/4",
+        "4/4",
+        "5/4",
+        "5/8",
+        "6/4",
+        "7/8"
+      ]
+    },
+    "prog_Pain of Salvation - She Likes To Hide.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - she likes to hide",
+      "sha256": "28a3146143ac7447fbd49a1d93a012471999e01729936eb63cb741f1c966349b",
+      "transitions": 223,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "prog_Pain of Salvation - Tell Me You Dont Know.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - tell me you dont know",
+      "sha256": "b8dc832c50f309d2193640d5e6d490c2a0ba9b6fe91c1eabc18dd5b1bf6ccc6c",
+      "transitions": 297,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pain of Salvation - Waking Every God.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pain of salvation - waking every god",
+      "sha256": "580150c497c25f0e8966f4f3cf62eb805730c99f21932cf785de6bde3ddf94b5",
+      "transitions": 668,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "prog_Peter Gabriel - Sledgehammer.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "peter gabriel - sledgehammer",
+      "sha256": "6d72ed14e2e9c022847e8d60cec206877c8685d67b42722009a9ad363be0d199",
+      "transitions": 452,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Peter Gabriel - Steam.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "peter gabriel - steam",
+      "sha256": "8f30cf03ae8cf2adcb16019f35faa4455e122b590dc378f7f6adc32f9c1cdc5b",
+      "transitions": 636,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Peter Gabriel - Walk Through the Fire.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "peter gabriel - walk through the fire",
+      "sha256": "11e7ac0121355b7c66a0ee6ba74b522a5a4a29bd0319465f667633b27ba99ec2",
+      "transitions": 317,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Peter Gabriel - Walk Through the Fire.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "peter gabriel - walk through the fire",
+      "sha256": "3b972c0a6ae40c48788c1b8395856c2a7910819a808962b7b3dda73e58991908",
+      "transitions": 317,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Another Brick in the Wall, Part 2.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - another brick in the wall, part 2",
+      "sha256": "7608f21b7f63d75d990091ab7e55cf3ccb8109ee1e69d4476b975ea2f1a3fc17",
+      "transitions": 345,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Another Brick in the Wall, Part I.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - another brick in the wall, part i",
+      "sha256": "9796623e730a67c455e7ddb4f9a6bd7dd83d8b84b86257cb60fccd53e828af46",
+      "transitions": 345,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Brain Damage.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - brain damage",
+      "sha256": "2a4ca93d6b4e9859f3fab0f24186b5bfee29216e4998dbb29a4398683ee2522a",
+      "transitions": 372,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Brain Damage.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - brain damage",
+      "sha256": "dd10f9d3bea0107dfbad983925135c9960ac79ad4b27661d057e66cbeffc1aa8",
+      "transitions": 372,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Brain Damage.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - brain damage",
+      "sha256": "0735576642145ed5ccf3c0cd058a34b040158204d46fdb4a4875941a026faeac",
+      "transitions": 370,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Have a Cigar.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - have a cigar",
+      "sha256": "6555d2cc859cbda2f18de3c292508700f686e8ab83b5d42a6dfaae931bf3854a",
+      "transitions": 335,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - shine on you crazy diamond, part two",
+      "sha256": "c9ff154ccc252981e0f96a4c020634f8a182d1b90091b5b195bbc21d5121d77d",
+      "transitions": 861,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - shine on you crazy diamond, part two",
+      "sha256": "4753985c7d511a81459e2e2eaf2986ed3595cd565e25534da1120268745535c9",
+      "transitions": 783,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - The Trial.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - the trial",
+      "sha256": "f547d45a53d8038e70de85f5e3b3ca5931eab8f559ffd9dba2e5e1ce8bd5b68a",
+      "transitions": 468,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Us and Them.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - us and them",
+      "sha256": "9f599b93b8af1ce80d08a36fe11eb2fa58691907cba1c7d0458f6bc137aa954a",
+      "transitions": 476,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Pink Floyd - Wish You Were Here.6.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "pink floyd - wish you were here",
+      "sha256": "ccceed45ca6b94c42b70b7cf01e953d01cf25e131bb49338c67508f62996f205",
+      "transitions": 406,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Procol Harum - A Salty Dog.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "procol harum - a salty dog",
+      "sha256": "28d21c8bdbade402c7bad27130cf46aeffa6baca9d4d9c5fe5aa85f8e124ab1c",
+      "transitions": 232,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Procol Harum - A Whiter Shade Of Pale.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "procol harum - a whiter shade of pale",
+      "sha256": "17d808a3dbe5990999c9bc500e097f6329b37d8f7629333a9541cc76b19ea1c0",
+      "transitions": 332,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Cinderella Man.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - cinderella man",
+      "sha256": "6ed1dea02bc9619ee884e90cf53a03d8cb7a5c062b6c93b272d0247bd554627f",
+      "transitions": 366,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4"
+      ]
+    },
+    "prog_Rush - Cygnus X-1 Book II Hemispheres- PreludeApollo-DionysusArmageddonCygnusThe Sphere.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - cygnus x-1 book ii hemispheres- preludeapollo-dionysusarmageddoncygnusthe sphere",
+      "sha256": "bd460c7684e48e1f17a2e5052b8c898bf90e4f004d949f2308e4fd7880f438e4",
+      "transitions": 358,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - In the Mood.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - in the mood",
+      "sha256": "c6171655a9ba68213ed36546a6ad595243b98d3890cfffe05c088a1c27490296",
+      "transitions": 451,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - La Villa Strangiato.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - la villa strangiato",
+      "sha256": "624d99e242af0769702ffd0c6887d1872aca2a3d910883b5ea7cf1a27adb4d8d",
+      "transitions": 1227,
+      "meters": [
+        "12/8",
+        "2/4",
+        "3/4",
+        "3/8",
+        "4/4",
+        "7/8",
+        "9/8"
+      ]
+    },
+    "prog_Rush - Limelight.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - limelight",
+      "sha256": "1a5000cad754b05bcfcb5de33a7c1fae712a0fdaf8d4bcb096e4b3aa51264146",
+      "transitions": 268,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Manhattan Project.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - manhattan project",
+      "sha256": "d7b0b62081b69885377e0a4737bb7a3b27b84cb0af670fb230ec0bc4f6407999",
+      "transitions": 473,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Mission.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - mission",
+      "sha256": "c8f526d0bea637ca2dcc2bd942f953001f65516b1820881828a8c428c7116565",
+      "transitions": 532,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Pieces of Eight.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - pieces of eight",
+      "sha256": "bbbb37f51b55e95170d9011bec2756c84b9660433211f530613b3c46284bafef",
+      "transitions": 229,
+      "meters": [
+        "11/4",
+        "3/4",
+        "7/4",
+        "8/4"
+      ]
+    },
+    "prog_Rush - Red Lenses.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - red lenses",
+      "sha256": "cf29ca0b394465ef6f3fad57a8348e7e7b37b161b44d915bed114bf1d2e4ddfa",
+      "transitions": 415,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Roll The Bones.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - roll the bones",
+      "sha256": "1ec9045c885e4d22ac6876d742d3f76f6ee03ec4f0af030886e5c199793878a9",
+      "transitions": 539,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Something for Nothing.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - something for nothing",
+      "sha256": "e4ec641a9f69ee270c405bbef7e0a0ada64750cf7eee6c571c3a9ddce47927e9",
+      "transitions": 336,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Subdivisions.4.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - subdivisions",
+      "sha256": "f43ea96b86017cf093c8ed27551df099e77bed67bc53af960f923c9047533299",
+      "transitions": 246,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - The Camera Eye.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - the camera eye",
+      "sha256": "637f777d302fa006d82a42bf7f10f9ec3d584e9e3e7a92c328eaeae496d36f38",
+      "transitions": 661,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - The Enemy Within.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - the enemy within",
+      "sha256": "660fada62607471e10b4127fc57557ba3ccb36be17c7863a9b1537e0fa10b895",
+      "transitions": 671,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - The Necromancer.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - the necromancer",
+      "sha256": "a69767e35505e482ace66dac5a9b75e30938c969d7fe9a576e0cd07677de371a",
+      "transitions": 424,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Rush - Time Stand Still.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - time stand still",
+      "sha256": "df90ef8cc5cb219226f5b2605f34c5edf3a6155b7db8e179ed25c9b1cf261d9d",
+      "transitions": 681,
+      "meters": [
+        "4/4",
+        "7/4"
+      ]
+    },
+    "prog_Rush - Witch Hunt.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "rush - witch hunt",
+      "sha256": "dd68d6636a387d25ad5ca4ba5e262b336076de3642f5404bc35d9ab3bdb8dc30",
+      "transitions": 346,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - 4000 Rainy Nights.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - 4000 rainy nights",
+      "sha256": "868dde777568c7923872b757c7386bb07b1914d2ca6cd8d5a6050935e99da827",
+      "transitions": 382,
+      "meters": [
+        "3/4",
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - A Million Light Years Away.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - a million light years away",
+      "sha256": "27ae9f461b8fa27deba260a89a56e4f897c4d297b1a82ea41174a72f4280e363",
+      "transitions": 709,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Anthem Of The World.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - anthem of the world",
+      "sha256": "8daf20c7593cf661251a7e47feb3e1eaa905244b139dec11c5171b51be907954",
+      "transitions": 1228,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Call Of The Wilderness.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - call of the wilderness",
+      "sha256": "d5468df4c185ee3d2604c38551a4f8c393dc08732cc8ed53ef82210e7cb2bfc4",
+      "transitions": 116,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Cold Winter Nights.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - cold winter nights",
+      "sha256": "c149304e4adeb495d3bfaf922a683564540fc191f51032e1441ca378ba995675",
+      "transitions": 794,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Episode.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - episode",
+      "sha256": "43e1b3421542c51790e503ba4c10576015c22b35bc5b5f77db02b5614610d7be",
+      "transitions": 127,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Father Time.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - father time",
+      "sha256": "e8a5ecfa32eb637b912e2b31eca53a15d1197110e8c981fd0bde42d3e7db5ab8",
+      "transitions": 757,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Goodbye.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - goodbye",
+      "sha256": "ee69ad2e3f42a9fd26130ae92b9c7ba4a5dd4a8ef714500ec6455565c5469900",
+      "transitions": 172,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Hold On To Your Dream (Acoustic).mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - hold on to your dream (acoustic)",
+      "sha256": "a406232695e06b2179a4dc3b2eb572be48d9be2506059b42cdf0a194ff256456",
+      "transitions": 497,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Karjalan Kunnailla.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - karjalan kunnailla",
+      "sha256": "511343f1170930eb180eaa34c2855d6b07459614f972f1cccd7730ece3777d60",
+      "transitions": 106,
+      "meters": [
+        "3/4"
+      ]
+    },
+    "prog_Stratovarius - Phoenix.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - phoenix",
+      "sha256": "96706f418f6740fcc1bbd3be54e31cd6069ec6036a8f85dcfd65054ad8d567e6",
+      "transitions": 815,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Speed Of Light.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - speed of light",
+      "sha256": "c96e7d18dc364858ef349297e0b4122763bd93c5a724d57fecb31709777bd20e",
+      "transitions": 443,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Stratofortress.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - stratofortress",
+      "sha256": "6205275e991f22131ef5c1d1c96898920b28ae83053e1f714f129452cd170f51",
+      "transitions": 465,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Tears Of Ice.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - tears of ice",
+      "sha256": "6eede5e5b579d70ce0e0c5072aac2a48aa86dac4c7030568f6dcb43feb7d7c4e",
+      "transitions": 221,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Tommorow.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - tommorow",
+      "sha256": "8a1ceab906e8a0e2a64f367388672db35f9a37b3fff56e5cb5eb5e6ed145cdca",
+      "transitions": 151,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Stratovarius - Twilight Time.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - twilight time",
+      "sha256": "003a0395c8dea93bd46466731e975aac705c0787ee2965a9eaa3273ae1653fef",
+      "transitions": 382,
+      "meters": [
+        "2/4",
+        "4/4",
+        "5/4"
+      ]
+    },
+    "prog_Stratovarius - We Are The Future.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "stratovarius - we are the future",
+      "sha256": "5776be1824fa4c30b6aecb6bacd1154929ccbba9faace0d79030bf0ec321938d",
+      "transitions": 638,
+      "meters": [
+        "2/4",
+        "4/4"
+      ]
+    },
+    "prog_Symphony X - Evolution (The Grand Design).mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - evolution (the grand design)",
+      "sha256": "4446454d4d4bb8810a7a00102c9ecf07087ada73b2e181d653c68e03a41ce919",
+      "transitions": 700,
+      "meters": [
+        "3/4",
+        "4/4",
+        "5/4",
+        "6/4",
+        "7/4",
+        "9/8"
+      ]
+    },
+    "prog_Symphony X - Iconoclast.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - iconoclast",
+      "sha256": "22d9c1673803f8734a0498762f80bd5be48f8cf878078753feeb8d275e621461",
+      "transitions": 1084,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4",
+        "6/4",
+        "7/4",
+        "7/8",
+        "8/4",
+        "9/8"
+      ]
+    },
+    "prog_Symphony X - Incantations Of The Apprentice.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - incantations of the apprentice",
+      "sha256": "6fe51fd8d6c268638f25da39ce522297a8ff2a173feabf50faaa393068dc3a05",
+      "transitions": 431,
+      "meters": [
+        "10/4",
+        "4/4",
+        "7/4",
+        "7/8",
+        "8/4"
+      ]
+    },
+    "prog_Symphony X - Orion - The Hunter.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - orion - the hunter",
+      "sha256": "b546fafb501c8ba58b31aa2496475f36163216be5c65e2747c19e1e592553e22",
+      "transitions": 637,
+      "meters": [
+        "1/4",
+        "10/8",
+        "4/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/4",
+        "7/8",
+        "8/4"
+      ]
+    },
+    "prog_Symphony X - Out Of The Ashes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - out of the ashes",
+      "sha256": "22155ee84cba01f62ec744314eef5e155d05febe5554491d76eba1b961723134",
+      "transitions": 450,
+      "meters": [
+        "2/4",
+        "4/4",
+        "6/4",
+        "7/4"
+      ]
+    },
+    "prog_Symphony X - Paradise Lost.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - paradise lost",
+      "sha256": "5f7c8f1921fc0a609cdd0494f040cda769680a11164cd384263ef1159262372a",
+      "transitions": 1003,
+      "meters": [
+        "13/8",
+        "5/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/4",
+        "7/8",
+        "8/4",
+        "8/8"
+      ]
+    },
+    "prog_Symphony X - Revelation (Divus Pennae Ex Tragoedia).mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - revelation (divus pennae ex tragoedia)",
+      "sha256": "258e610282c76f76cdae147bb39379c6075a919defb8da6dbc9bdbf76448a1b4",
+      "transitions": 1165,
+      "meters": [
+        "3/4",
+        "3/8",
+        "4/4",
+        "4/8",
+        "5/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/4",
+        "7/8",
+        "8/8"
+      ]
+    },
+    "prog_Symphony X - The Odyssey.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - the odyssey",
+      "sha256": "f866096102b09bb9efa63aaa42db762c2f9dc1e513130cdcc8b9ceae5df47574",
+      "transitions": 2666,
+      "meters": [
+        "11/8",
+        "15/8",
+        "18/8",
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4",
+        "5/8",
+        "6/4",
+        "7/4",
+        "7/8",
+        "9/4",
+        "9/8"
+      ]
+    },
+    "prog_Symphony X - The Relic.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - the relic",
+      "sha256": "64d59085abedce0cdddf43fcef7c57264edb81f6eaf8192dee8ece87b828c729",
+      "transitions": 805,
+      "meters": [
+        "12/8",
+        "13/8",
+        "2/4",
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "prog_Symphony X - Through The Looking Glass.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "symphony x - through the looking glass",
+      "sha256": "89d62790a93099c2f56e1b4f6edd043ec4e79198318d538e89a0e062cb82b2e0",
+      "transitions": 1212,
+      "meters": [
+        "11/8",
+        "13/8",
+        "3/4",
+        "4/4",
+        "5/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/8",
+        "9/8"
+      ]
+    },
+    "prog_The Beach Boys - Help Me, Ronda.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the beach boys - help me, ronda",
+      "sha256": "82c40958d5ff7967adc9aa4c71a7d4a75268e556477ec784102f81679c7d7b4d",
+      "transitions": 389,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Beatles - With a Little Help From My Friends.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the beatles - with a little help from my friends",
+      "sha256": "f7d99e8b7301b4d2cb9e9d005d7419486e03ccb8fb4f7de833acc345ea8224ea",
+      "transitions": 280,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Beatles - With a Little Help From My Friends.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the beatles - with a little help from my friends",
+      "sha256": "fcd16c0b7e615bb28f70f3dbcd9ef3411141b9a62a1757296aa799889976fb4c",
+      "transitions": 280,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Beatles - Yesterday.8.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the beatles - yesterday",
+      "sha256": "b669ba7cdc3258da321e9bbcd0f639e40c0a1c61a5c4b026cad5e25e12b1c28a",
+      "transitions": 191,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Beatles - Yesterday.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the beatles - yesterday",
+      "sha256": "8e469be9d06ceb41cf550a99bfee9cdda523abb19e11750450bbe9713f7749af",
+      "transitions": 187,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Moody Blues - The Night- Nights in White Satin.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the moody blues - the night- nights in white satin",
+      "sha256": "da961acc0b2cbd05cf49a05c6e08b4ed42a526db5d57aeee9c4ea2ec31fc2c2b",
+      "transitions": 681,
+      "meters": [
+        "6/8"
+      ]
+    },
+    "prog_The Moody Blues - The Other Side of Life.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the moody blues - the other side of life",
+      "sha256": "54dd23fcba6de5588b942e362c093e15aae3b2f2da84c435077b26536264bd6e",
+      "transitions": 1895,
+      "meters": [
+        "12/8",
+        "2/8"
+      ]
+    },
+    "prog_The Platters - Smoke Gets in Your Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the platters - smoke gets in your eyes",
+      "sha256": "6126b092a64922cf578428a4a337e66109c854684dec022d38f5cfed351ea3ed",
+      "transitions": 125,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Pointer Sisters - Yes We Can Can.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the pointer sisters - yes we can can",
+      "sha256": "585b17b82445b55caf17a68d73392de775b855373852b923fb4ed99667430798",
+      "transitions": 330,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_The Who - These Eyes.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "the who - these eyes",
+      "sha256": "1c67d3076c629c6134cecb913f1c8abafb5110ce8490ef7dbc042e0fd378c0cb",
+      "transitions": 352,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Tom Jones - Help Yourself.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "tom jones - help yourself",
+      "sha256": "3674654d54fe945f023f18d425d288e67c43dd75f76b0d4417dcca36fc6124c9",
+      "transitions": 519,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Tom Jones - Help Yourself.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "tom jones - help yourself",
+      "sha256": "40cd517c20aa3acbcbc647d2dee65ae49d48132df368e409583bae9865c7b313",
+      "transitions": 362,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_UB40 - (I Cant Help) Falling In Love With You.2.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "ub40 - (i cant help) falling in love with you",
+      "sha256": "4a99ecdcfe344857c2ae52b44e8560e855dfb839ec0b9a79d21b9bf8809f7823",
+      "transitions": 247,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Uriah Heep - The Wizard.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "uriah heep - the wizard",
+      "sha256": "c2d79707bd4d91c5395f40ae19fdd733ef2392ed2a51ec7404229c2c2bd7902d",
+      "transitions": 396,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Yes - Awaken.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - awaken",
+      "sha256": "e1828d9f4db17fafc3a3bb4bc1d0985e55db0b8bdb2c3ee3739e5f5924ec07be",
+      "transitions": 1897,
+      "meters": [
+        "10/4",
+        "11/4",
+        "11/8",
+        "12/8",
+        "3/4",
+        "3/8",
+        "4/4",
+        "5/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/4",
+        "8/4",
+        "9/4"
+      ]
+    },
+    "prog_Yes - Cinema.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - cinema",
+      "sha256": "14f10c5f581b5689e6de1c81b00769a77e66d4fd38e10f0df16874094d7eff66",
+      "transitions": 227,
+      "meters": [
+        "3/4",
+        "4/4",
+        "7/4"
+      ]
+    },
+    "prog_Yes - Does It Really Happen.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - does it really happen",
+      "sha256": "46d176d5271e61bf3bf508ade574f1547272b29c388a440ec57379c8c2534621",
+      "transitions": 510,
+      "meters": [
+        "11/4",
+        "2/4",
+        "23/8",
+        "25/8",
+        "4/4",
+        "5/4",
+        "6/4",
+        "7/16"
+      ]
+    },
+    "prog_Yes - Evensong.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - evensong",
+      "sha256": "9784bf4a23140e860e366f013851838daa8493f24e366c02cc489e264d1eb48f",
+      "transitions": 85,
+      "meters": [
+        "2/4"
+      ]
+    },
+    "prog_Yes - Excerpts From The Six Wives of Henry VIII.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - excerpts from the six wives of henry viii",
+      "sha256": "063373553e96280fb0b5bbab6cd7d49d6aa237e0198961a5ccb44709e3022b87",
+      "transitions": 527,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Yes - Five Percent For Nothing.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - five percent for nothing",
+      "sha256": "bd0c5473079eae6bcf9809538a82b48437223c4bdf46d7dd94c0a93aa3243918",
+      "transitions": 63,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Yes - If Only You Knew.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - if only you knew",
+      "sha256": "973041ba57ddceaea82474eff270b163a573c7244104dfb2cb6cc84af4adf99c",
+      "transitions": 445,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Yes - Machine Messiah.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - machine messiah",
+      "sha256": "c3dce043adb5fa8b150262118e4e84f8fd8e7b48ae22e4d7daefb7c2c8732309",
+      "transitions": 1136,
+      "meters": [
+        "11/8",
+        "12/8",
+        "15/8",
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4",
+        "7/8",
+        "9/8"
+      ]
+    },
+    "prog_Yes - Mood For A Day.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - mood for a day",
+      "sha256": "29e11cc91e97649dac58302d93b6e8f8f13f89e1e9fc76fed6b5599e3e2b1af5",
+      "transitions": 498,
+      "meters": [
+        "2/4",
+        "4/8",
+        "5/8",
+        "6/8",
+        "8/8"
+      ]
+    },
+    "prog_Yes - Sound Chaser.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - sound chaser",
+      "sha256": "766ce9cb73516de97283ee75057b94cc518ee332fec2a772837cf11c415b5570",
+      "transitions": 31,
+      "meters": [
+        "10/16",
+        "11/16",
+        "12/16",
+        "13/16",
+        "14/16",
+        "16/16",
+        "17/16",
+        "18/16",
+        "2/4",
+        "20/16",
+        "21/16",
+        "24/16",
+        "26/16",
+        "3/4",
+        "4/4",
+        "8/16"
+      ]
+    },
+    "prog_Yes - Starship Trooper.1.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - starship trooper",
+      "sha256": "fe2855af549d7af40271bafc80057949fc2e3211d423dcfb6eb04ab401d0f6fd",
+      "transitions": 1436,
+      "meters": [
+        "4/4"
+      ]
+    },
+    "prog_Yes - Tempus Fugit.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - tempus fugit",
+      "sha256": "e5368db132ae8b0d16885161a01b4abc16476a5b80ea34860cd2797b7ea1cd59",
+      "transitions": 735,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4"
+      ]
+    },
+    "prog_Yes - To Be Over.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - to be over",
+      "sha256": "e8a476808453241c6abf58440f9454793cdca732ffaf4a94b037e7209fcfe47a",
+      "transitions": 980,
+      "meters": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "6/4"
+      ]
+    },
+    "prog_Yes - Your Move.mid": {
+      "genre": "progressive_rock",
+      "composition_key": "yes - your move",
+      "sha256": "5f86d852cda895391fccbbc3e8342e41bc539d618ff98c9c922c3024f155baf5",
+      "transitions": 451,
+      "meters": [
+        "4/4"
+      ]
+    }
+  }
+}

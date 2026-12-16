@@ -153,6 +153,7 @@ class MethodARunConfig:
     max_fallback_iterations: int = 100
     endpoint_interior_margin: float = 1e-2
     endpoint_marginal_tolerance: float = 1e-6
+    genre: Optional[str] = None
 
     def __post_init__(self) -> None:
         # Validates positivity and the tolerance relations in one place.
@@ -1509,6 +1510,7 @@ def build_method_a_graph(
         stitch_policy=stitch_policy,
         tonal_metric=tonal_metric,
         candidate_generator=candidate_generator,
+        genre=run_config.genre,
     )
     if performance is not None:
         graph = expand_performance(graph, performance, resolved_vocabs)
@@ -1896,6 +1898,7 @@ def run_section_wise(
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
                 preserve_start_support=True,
+                genre=run_config.genre,
             )
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:

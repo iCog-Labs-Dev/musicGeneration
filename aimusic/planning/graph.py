@@ -13,8 +13,10 @@ from aimusic.planning.candidates import (
     CandidateGenerationResult,
     CandidateRejection,
     MetricBoundCandidates,
+    get_valid_next_states,
     is_legal_transition,
 )
+_DEFAULT_GET_VALID_NEXT_STATES = get_valid_next_states
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import (
     AugmentedBeatState, BeatState, Edge, Layer, StateSortKey, augment_state, musical_state,
@@ -380,6 +382,7 @@ def _build_prior_context(
     section_view: Optional[EdgeSectionView] = None,
     section_context: Optional[PriorContext] = None,
     section_guided_proposals: bool = False,
+    genre: Optional[str] = None,
 ) -> PriorContext:
     # A distribution over multiple terminals does not identify one known endpoint.
     future_hints = end_layer.states if len(end_layer) == 1 else ()
@@ -393,6 +396,7 @@ def _build_prior_context(
         history=(source_state.history if isinstance(source_state, AugmentedBeatState)
                  else ((source,) if memory_order > 1 else None)),
         memory_order=memory_order,
+        genre=genre,
     )
     resolved_view = section_view
     if resolved_view is None and (section is not None or target_tension is not None):
@@ -512,6 +516,7 @@ def _rescore_retained_edges_with_windows(
     stitch_policy: Optional[StitchPolicy] = None,
     meters: Mapping[int, MeterSpec] | None = None,
     time_offset: int = 0,
+    genre: Optional[str] = None,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -571,6 +576,7 @@ def _rescore_retained_edges_with_windows(
                     sections=sections if isinstance(sections, Sequence) else (),
                     memory_order=memory_order, section_metadata=section_metadata,
                     section_view=sec_view, section_context=section_context,
+                    genre=genre,
                 )
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
@@ -851,6 +857,7 @@ def build_sparse_graph(
     section_starts: frozenset[int] = frozenset(),
     preserve_start_support: bool = False,
     time_offset: int = 0,
+    genre: Optional[str] = None,
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
 
@@ -950,9 +957,12 @@ def build_sparse_graph(
     resolved_sections, section_metadata = _resolve_graph_sections(
         section_seq, section_context, start_layer, end_layer,
     )
-    resolved_candidates: CandidateGenerator = (
-        candidate_generator if candidate_generator is not None else MetricBoundCandidates(tonal_metric)
-    )
+    if candidate_generator is not None:
+        resolved_candidates: CandidateGenerator = candidate_generator
+    elif get_valid_next_states is not _DEFAULT_GET_VALID_NEXT_STATES:
+        resolved_candidates = get_valid_next_states
+    else:
+        resolved_candidates = MetricBoundCandidates(tonal_metric)
     stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
         {} if stitch_policy is not None else None
     )
@@ -1009,6 +1019,7 @@ def build_sparse_graph(
                 section=current_section, target_tension=current_target_tension,
                 section_view=edge_sec_view, section_context=section_context,
                 section_guided_proposals=resolved_section_guided_proposals,
+                genre=genre,
             )
             if final_step:
                 candidate_result = _candidate_result_for_target_layer(
@@ -1255,6 +1266,7 @@ def build_sparse_graph(
         stitch_policy=stitch_policy,
         meters=meters,
         time_offset=time_offset,
+        genre=genre,
     )
     return SparseGraph(
         layers=tuple(layers),

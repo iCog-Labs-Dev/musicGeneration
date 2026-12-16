@@ -50,6 +50,7 @@ def build_transition_examples(
     *,
     history_len: int = 1,
     future_hint_len: int = 0,
+    genre: str | None = None,
 ) -> Tuple[PriorQuery, ...]:
     """Build causal corpus examples, optionally conditioned on the terminal beat."""
     if not isinstance(history_len, int) or isinstance(history_len, bool) or history_len < 1:
@@ -81,6 +82,7 @@ def build_transition_examples(
                     history=history if history_len > 1 else None,
                     memory_order=history_len,
                     future_hints=future_hints,
+                    genre=genre,
                 ),
             )
         )
@@ -95,21 +97,24 @@ def examples_to_tokenized(
 
 
 def corpus_file_examples(
-    midi_path: Path, vocabularies: Vocabularies, *, edo: int = 12,
+    midi_path: Path,
+    vocabularies: Vocabularies,
+    *,
+    edo: int = 12,
+    history_len: int = 1,
+    genre: str | None = None,
 ) -> tuple[int, tuple[PriorQuery, ...]]:
     indexed = annotate_beat_grid_indexed(parse_midi_beats(midi_path), vocabularies, edo=edo)
-    if "7/8" not in vocabularies.meters.label_map:
-        return len(indexed), build_transition_examples(tuple(state for _, state in indexed))
     examples: list[PriorQuery] = []
     group: list[BeatState] = []
     previous = -1
     for pulse, state in indexed:
         if pulse != previous + 1:
-            examples.extend(build_transition_examples(group))
+            examples.extend(build_transition_examples(group, history_len=history_len, genre=genre))
             group = []
         group.append(state)
         previous = pulse
-    examples.extend(build_transition_examples(group))
+    examples.extend(build_transition_examples(group, history_len=history_len, genre=genre))
     return len(indexed), tuple(examples)
 
 
@@ -118,6 +123,7 @@ def load_corpus_transitions(
     style_config: StyleConfig,
     *,
     edo: int = 12,
+    history_len: int = 1,
     progress: bool = True,
 ) -> Tuple[PriorQuery, ...]:
     """Load all MIDI files in a directory and extract transition queries."""
@@ -147,7 +153,7 @@ def load_corpus_transitions(
     t_start = time.monotonic()
     for midi_path in iterator:
         try:
-            _, examples = corpus_file_examples(midi_path, vocabularies, edo=edo)
+            _, examples = corpus_file_examples(midi_path, vocabularies, edo=edo, history_len=history_len)
             all_queries.extend(examples)
         except Exception as exc:
             failed.append((midi_path, str(exc)))

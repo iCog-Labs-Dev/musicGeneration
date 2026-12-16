@@ -92,6 +92,103 @@ class TestMidiIngest(unittest.TestCase):
         self.assertEqual(grid.beats[0].meter_signature, "4/4")
         self.assertIn(60, grid.beats[0].harmonic_pitches)
 
+    def test_six_eight_carries_sustained_harmony_and_four_four_splits_silent_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 6/8 sustained harmony
+            midi_68 = mido.MidiFile(ticks_per_beat=480)
+            tr = midi_68.add_track()
+            tr.append(mido.MetaMessage("time_signature", numerator=6, denominator=8, time=0))
+            tr.append(mido.Message("note_on", note=60, velocity=80, time=0, channel=0))
+            tr.append(mido.Message("note_off", note=60, velocity=0, time=1440, channel=0))
+            p68 = Path(tmp_dir) / "six_eight.mid"
+            midi_68.save(str(p68))
+            grid = parse_midi_beats(p68)
+            self.assertEqual(len(grid.beats), 6)
+            self.assertTrue(all(b.harmonic_pitches == (60,) for b in grid.beats))
+
+            # 4/4 silent gap at beat 1 must NOT stitch beat 0 -> beat 2
+            midi_gap = mido.MidiFile(ticks_per_beat=480)
+            tr2 = midi_gap.add_track()
+            tr2.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
+            tr2.append(mido.Message("note_on", note=60, velocity=80, time=0, channel=0))
+            tr2.append(mido.Message("note_off", note=60, velocity=0, time=480, channel=0))
+            tr2.append(mido.Message("note_on", note=67, velocity=80, time=480, channel=0))
+            tr2.append(mido.Message("note_off", note=67, velocity=0, time=480, channel=0))
+            pgap = Path(tmp_dir) / "four_four_gap.mid"
+            midi_gap.save(str(pgap))
+            vocab = build_default_vocabularies(StyleConfig(allowed_meters=("4/4",)))
+            count, examples = corpus_file_examples(pgap, vocab, history_len=2)
+            self.assertEqual(count, 2)
+            self.assertEqual(examples, ())
+
+    def test_19edo_mpe_and_mts_preserve_distinct_pitch_classes_on_same_midi_key(self):
+        from aimusic.core.config import EDOConfig, MicrotonalRendering
+        from aimusic.render.midi_render import _mts_tuning_sysex
+        from aimusic.theory.edo import EDO
+
+        vocabs_19 = build_default_vocabularies(StyleConfig(allowed_meters=("4/4",)), edo=19)
+        edo_mpe = EDO(EDOConfig(n=19, base_tuning=60.0, pitch_bend_range=48,
+                                microtonal_rendering_method=MicrotonalRendering.MPE))
+        # Steps 1 and 2 in 19-EDO both map to nearest MIDI key 61 with opposite bends!
+        k1, b1 = edo_mpe.to_midi(1)
+        k2, b2 = edo_mpe.to_midi(2)
+        self.assertEqual(k1, 61)
+        self.assertEqual(k2, 61)
+        self.assertNotEqual(b1, b2)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # MPE test with RPN 0,0 = +/-48 semitones
+            mid = mido.MidiFile(ticks_per_beat=480)
+            tr = mid.add_track()
+            tr.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
+            # RPN 0,0 pitch bend sensitivity = 48 semitones on channel 1
+            tr.append(mido.Message("control_change", channel=1, control=101, value=0, time=0))
+            tr.append(mido.Message("control_change", channel=1, control=100, value=0, time=0))
+            tr.append(mido.Message("control_change", channel=1, control=6, value=48, time=0))
+            tr.append(mido.Message("control_change", channel=1, control=38, value=0, time=0))
+            # Beat 0: 19-EDO step 1 (plus major triad tones 1+6=7, 1+11=12)
+            for idx, step in enumerate((1, 7, 12)):
+                ch = idx + 1
+                tr.append(mido.Message("control_change", channel=ch, control=101, value=0, time=0))
+                tr.append(mido.Message("control_change", channel=ch, control=100, value=0, time=0))
+                tr.append(mido.Message("control_change", channel=ch, control=6, value=48, time=0))
+                tr.append(mido.Message("control_change", channel=ch, control=38, value=0, time=0))
+                note, bend = edo_mpe.to_midi(step)
+                tr.append(mido.Message("pitchwheel", channel=ch, pitch=bend, time=0))
+                tr.append(mido.Message("note_on", channel=ch, note=note, velocity=80, time=0))
+            # Beat 1: 19-EDO step 2 (plus major triad tones 2+6=8, 2+11=13)
+            for idx, step in enumerate((1, 7, 12)):
+                note, _ = edo_mpe.to_midi(step)
+                tr.append(mido.Message("note_off", channel=idx + 1, note=note, velocity=0, time=480 if idx == 0 else 0))
+            for idx, step in enumerate((2, 8, 13)):
+                ch = idx + 1
+                note, bend = edo_mpe.to_midi(step)
+                tr.append(mido.Message("pitchwheel", channel=ch, pitch=bend, time=0))
+                tr.append(mido.Message("note_on", channel=ch, note=note, velocity=80, time=0))
+            p_mpe = Path(tmp_dir) / "mpe_19.mid"
+            mid.save(str(p_mpe))
+            grid_mpe = parse_midi_beats(p_mpe)
+            states_mpe = annotate_beat_grid(grid_mpe, vocabs_19, edo=19)
+            self.assertEqual(len(states_mpe), 2)
+            self.assertEqual(vocabs_19.chords.token_for_id(states_mpe[0].chord_id).root_pc, 1)
+            self.assertEqual(vocabs_19.chords.token_for_id(states_mpe[1].chord_id).root_pc, 2)
+
+            # MTS Bulk Tuning Dump SysEx test (base_tuning=60 -> step 0 is MIDI 60, NOT 60%19=3)
+            edo_mts = EDO(EDOConfig(n=19, base_tuning=60.0, microtonal_rendering_method=MicrotonalRendering.MTS))
+            mid_mts = mido.MidiFile(ticks_per_beat=480)
+            tr_m = mid_mts.add_track()
+            tr_m.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
+            tr_m.append(_mts_tuning_sysex(edo_mts))
+            for step in (0, 6, 11):
+                note, _ = edo_mts.to_midi(step)
+                tr_m.append(mido.Message("note_on", channel=0, note=note, velocity=80, time=0))
+            p_mts = Path(tmp_dir) / "mts_19.mid"
+            mid_mts.save(str(p_mts))
+            grid_mts = parse_midi_beats(p_mts)
+            states_mts = annotate_beat_grid(grid_mts, vocabs_19, edo=19)
+            self.assertEqual(len(states_mts), 1)
+            self.assertEqual(vocabs_19.chords.token_for_id(states_mts[0].chord_id).root_pc, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

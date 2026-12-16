@@ -660,6 +660,9 @@ def handle_generate(
         lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
+    prior_genre = getattr(args, "prior_genre", None)
+    if prior_genre is None and fusion_prog:
+        prior_genre = "jazz_fusion"
     run_config = MethodARunConfig(
         total_beats=args.beats,
         seed=args.seed,
@@ -671,6 +674,7 @@ def handle_generate(
         sb_config=sb_config,
         edo=args.edo,
         sections=sections,
+        genre=prior_genre,
     )
     prior_enabled = getattr(args, "prior", True)
     prior: Prior | None = NullPrior() if getattr(args, "null_prior", False) else None
@@ -716,11 +720,30 @@ def handle_generate(
                 sys.exit(2)
             prior_details = describe_prior(loaded_prior)
         else:
-            prior = load_trained_neural_prior(
-                prior_bundle, inference=runtime, edo=args.edo,
-                vocabularies=build_default_vocabularies(style_config, edo=args.edo),
-                memory_order=run_config.sb_config.memory_order if run_config.sb_config is not None else 1,
+            req_order = run_config.sb_config.memory_order if run_config.sb_config is not None else 1
+            run_vocab = build_default_vocabularies(style_config, edo=args.edo)
+            loaded_prior = load_trained_neural_prior(
+                prior_bundle, inference=runtime, edo=args.edo, memory_order=req_order,
             )
+            if (
+                hasattr(loaded_prior, "expected_vocabularies")
+                and loaded_prior.expected_vocabularies is not None
+                and all(m in loaded_prior.expected_vocabularies.meters.label_map for m in style_config.allowed_meters)
+                and all(
+                    any(g.family == fam for g in loaded_prior.expected_vocabularies.grooves)
+                    for fam in style_config.groove_families
+                )
+            ):
+                bundle_vocab = loaded_prior.expected_vocabularies
+                prior = load_trained_neural_prior(
+                    prior_bundle, inference=runtime, edo=args.edo,
+                    vocabularies=bundle_vocab, memory_order=req_order,
+                )
+            else:
+                prior = load_trained_neural_prior(
+                    prior_bundle, inference=runtime, edo=args.edo,
+                    vocabularies=run_vocab, memory_order=req_order,
+                )
             prior_details = describe_prior(prior)
     if not prior_enabled:
         prior = NullPrior()
@@ -803,6 +826,7 @@ def handle_generate(
                 **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior and prior_enabled else {}),
                 "prior_type": "trained" if prior_bundle and prior_enabled else "null" if isinstance(prior, NullPrior) else "configured",
                 "prior": prior_details,
+                **({"prior_genre": prior_genre} if prior_genre else {}),
                 "components": components.provenance,
             }
         ),
@@ -1332,6 +1356,8 @@ def main() -> None:
     gen_parser.add_argument("--prior-batch-size", type=int, default=32)
     gen_parser.add_argument("--prior-cache-size", type=int, default=512)
     gen_parser.add_argument("--prior-on-unavailable", choices=("error", "neutral"), default="error")
+    gen_parser.add_argument("--prior-genre", type=str, default=None,
+                            help="Optional genre label for genre-conditioned neural priors (e.g. jazz_fusion, progressive_rock).")
     gen_parser.add_argument("--prior", action=argparse.BooleanOptionalAction, default=True,
                             help="Use trained prior scores. --no-prior keeps the configured vocabulary for comparisons.")
     gen_parser.add_argument("--rough-mix", action=argparse.BooleanOptionalAction, default=None,

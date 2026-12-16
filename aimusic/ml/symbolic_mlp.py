@@ -61,17 +61,23 @@ class SymbolicMLP:
         context_length: int,
         max_batch_size: int,
         config: InferenceConfig,
+        *,
+        genres: tuple[str, ...] = (),
     ) -> None:
         self.sizes = sizes
         self.context_length = context_length
+        self.genres = tuple(genres)
+        self._genre_indexes = {name: i for i, name in enumerate(self.genres)}
         self.max_batch_size = min(config.batch_size, max_batch_size)
         self._offsets = stream_offsets(sizes)
         self._stream_indexes = {name: i for i, name in enumerate(STRUCTURAL_STREAM_NAMES)}
         self._cuts = np.cumsum(sizes)[:-1]
         self._input_width = sum(sizes) + 1
+        self._genre_offset = context_length * self._input_width
+        extra_genre_rows = (len(self.genres) + 1) if self.genres else 0
         hidden = weights["input_bias"].size
         shapes = {
-            "input_weights": (context_length * self._input_width, hidden),
+            "input_weights": (self._genre_offset + extra_genre_rows, hidden),
             "input_bias": (hidden,),
             "output_weights": (hidden, sum(sizes)),
             "output_bias": (sum(sizes),),
@@ -113,13 +119,36 @@ class SymbolicMLP:
             )
         return ((),) * query.bos_padding + history
 
-    def _compute_distribution(self, history: tuple[tuple[int, ...], ...]) -> np.ndarray:
+    def _genre_index(self, query: TokenizedPriorQuery) -> int | None:
+        if not self.genres:
+            return None
+        genre_value: str | None = None
+        for key, value in query.metadata:
+            if key == "genre":
+                genre_value = value
+                break
+        if genre_value is None:
+            return len(self.genres)  # explicit <unconditioned> embedding
+        index = self._genre_indexes.get(genre_value)
+        if index is None:
+            raise ValueError(
+                f"Unsupported prior genre {genre_value!r}; expected one of {self.genres}."
+            )
+        return index
+
+    def _compute_distribution(
+        self,
+        history: tuple[tuple[int, ...], ...],
+        genre_idx: int | None = None,
+    ) -> np.ndarray:
         rows = [
             pos * self._input_width + int(offset) + index
             for pos, event in enumerate(history)
             for offset, index in zip(self._offsets, event)
         ]
         rows.extend(pos * self._input_width + self._input_width - 1 for pos, event in enumerate(history) if not event)
+        if genre_idx is not None:
+            rows.append(self._genre_offset + genre_idx)
         parameters = self._weights
         hidden = np.tanh(parameters["input_weights"][rows].sum(axis=0) + parameters["input_bias"])
         logits = hidden @ parameters["output_weights"] + parameters["output_bias"]
@@ -129,7 +158,7 @@ class SymbolicMLP:
         return logits
 
     def score_transition(self, query: TokenizedPriorQuery) -> float:
-        values = self._distribution(self._history(query))
+        values = self._distribution(self._history(query), self._genre_index(query))
         target = query.next_event.as_tuple()
         score = 0.0
         for stream in query.target_streams:

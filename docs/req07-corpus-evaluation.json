@@ -1,0 +1,2101 @@
+{
+  "splits_file": "req07-corpus-splits.json",
+  "splits_counts": {
+    "train": 222,
+    "val": 37,
+    "heldout": 33
+  },
+  "graph_ablation_config": {
+    "seeds": [
+      7,
+      11,
+      23
+    ],
+    "beats": 16
+  },
+  "models": {
+    "corpus_12edo_o1": {
+      "edo": 12,
+      "memory_order": 1,
+      "genre_conditioned": false,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "2f29884c015a14f9447b9b95a534541998088103960776aabd0802ac083d075f",
+          "checkpoint": "8dc013e258589b353f3b3cdd18917105273ca160918a08e859fb639297b77598",
+          "tokenizer": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy"
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -150484.2492,
+        "mean_nll": 7.9462,
+        "perplexity_per_stream": 2.7,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.3304,
+        "entropy_reduction_pct": 54.01
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -115643.1205,
+        "mean_nll": 8.1686,
+        "perplexity_per_stream": 2.7762,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.1079,
+        "entropy_reduction_pct": 52.72
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -47234.2219,
+          "mean_nll": 8.3203,
+          "perplexity_per_stream": 2.8293,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 8.9563,
+          "entropy_reduction_pct": 51.84
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -68408.8985,
+          "mean_nll": 8.0671,
+          "perplexity_per_stream": 2.7412,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.2095,
+          "entropy_reduction_pct": 53.31
+        }
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 2,
+          "mean_chord_change_rate": 0.0833,
+          "mean_key_change_rate": 0.0833,
+          "mean_tension_mae": 0.3281,
+          "mean_retained_edges": 1116.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3337,
+              "retained_nodes": 318,
+              "retained_edges": 1132,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "C7",
+                "C7"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3178,
+              "retained_nodes": 269,
+              "retained_edges": 972,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3328,
+              "retained_nodes": 349,
+              "retained_edges": 1246,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmaj",
+                "Cmaj"
+              ]
+            }
+          ]
+        },
+        "neural_prior": {
+          "mean_unique_chords": 3.67,
+          "mean_chord_change_rate": 0.25,
+          "mean_key_change_rate": 0.125,
+          "mean_tension_mae": 0.3529,
+          "mean_retained_edges": 1273.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 4,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3569,
+              "retained_nodes": 351,
+              "retained_edges": 1235,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "D7",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_on_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3465,
+              "retained_nodes": 357,
+              "retained_edges": 1199,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Fmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 4,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3552,
+              "retained_nodes": 396,
+              "retained_edges": 1387,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "C7",
+                "C#maj",
+                "C#maj",
+                "C#maj"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "corpus_12edo_o2": {
+      "edo": 12,
+      "memory_order": 2,
+      "genre_conditioned": false,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "f8317d7d16640ba31ff86a71d873fb86bc301a0e79627e31bad0d258aed1727c",
+          "checkpoint": "2e9132a1c929b20635d884c4fdea636e04e636a05750d8e9c12c08f48a5ec2b9",
+          "tokenizer": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy"
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -144209.3134,
+        "mean_nll": 7.6148,
+        "perplexity_per_stream": 2.5905,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.6618,
+        "entropy_reduction_pct": 55.92
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -114200.474,
+        "mean_nll": 8.0667,
+        "perplexity_per_stream": 2.741,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.2098,
+        "entropy_reduction_pct": 53.31
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -46840.6717,
+          "mean_nll": 8.251,
+          "perplexity_per_stream": 2.8049,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.0256,
+          "entropy_reduction_pct": 52.24
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -67359.8023,
+          "mean_nll": 7.9434,
+          "perplexity_per_stream": 2.6991,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.3332,
+          "entropy_reduction_pct": 54.02
+        }
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 1.33,
+          "mean_chord_change_rate": 0.0208,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3321,
+          "mean_retained_edges": 511,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3265,
+              "retained_nodes": 99,
+              "retained_edges": 500,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3444,
+              "retained_nodes": 130,
+              "retained_edges": 521,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0,
+              "tension_mae": 0.3254,
+              "retained_nodes": 123,
+              "retained_edges": 512,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ]
+            }
+          ]
+        },
+        "neural_prior": {
+          "mean_unique_chords": 2.33,
+          "mean_chord_change_rate": 0.125,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.3715,
+          "mean_retained_edges": 605,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3834,
+              "retained_nodes": 194,
+              "retained_edges": 624,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_on_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.3627,
+              "retained_nodes": 175,
+              "retained_edges": 584,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "C7",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3684,
+              "retained_nodes": 185,
+              "retained_edges": 607,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "corpus_12edo_o1_genre": {
+      "edo": 12,
+      "memory_order": 1,
+      "genre_conditioned": true,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "626d42f7b8fc3521531909c09acb21415ec838313328200d0b2bf0e8514ff3de",
+          "checkpoint": "a30d21c35cd9bf4621625924b3ac403d61464fbc1973d8aae819cf85f88b873e",
+          "tokenizer": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy",
+          "genres": [
+            "jazz_fusion",
+            "progressive_rock"
+          ]
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -148543.1952,
+        "mean_nll": 7.8437,
+        "perplexity_per_stream": 2.6657,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.4329,
+        "entropy_reduction_pct": 54.6
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -115373.3,
+        "mean_nll": 8.1496,
+        "perplexity_per_stream": 2.7696,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.127,
+        "entropy_reduction_pct": 52.83
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -47434.2077,
+          "mean_nll": 8.3555,
+          "perplexity_per_stream": 2.8418,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 8.9211,
+          "entropy_reduction_pct": 51.64
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -67939.0923,
+          "mean_nll": 8.0117,
+          "perplexity_per_stream": 2.7223,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.2649,
+          "entropy_reduction_pct": 53.63
+        }
+      },
+      "heldout_unconditioned": {
+        "count": 14157,
+        "log_likelihood": -115530.877,
+        "mean_nll": 8.1607,
+        "perplexity_per_stream": 2.7734,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.1159,
+        "entropy_reduction_pct": 52.76
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 2,
+          "mean_chord_change_rate": 0.0833,
+          "mean_key_change_rate": 0.0833,
+          "mean_tension_mae": 0.3281,
+          "mean_retained_edges": 1116.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3337,
+              "retained_nodes": 318,
+              "retained_edges": 1132,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "C7",
+                "C7"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_genre_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3178,
+              "retained_nodes": 269,
+              "retained_edges": 972,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3328,
+              "retained_nodes": 349,
+              "retained_edges": 1246,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmaj",
+                "Cmaj"
+              ]
+            }
+          ]
+        },
+        "jazz_fusion": {
+          "mean_unique_chords": 3,
+          "mean_chord_change_rate": 0.25,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3368,
+          "mean_retained_edges": 1293,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 2,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3506,
+              "retained_nodes": 356,
+              "retained_edges": 1260,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_genre_jazz_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 4,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3413,
+              "retained_nodes": 378,
+              "retained_edges": 1269,
+              "bridge_converged": true,
+              "endpoint_modifications": [],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Fmaj",
+                "Fmaj",
+                "Fmaj",
+                "Fmaj",
+                "Fmaj",
+                "Fmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 3,
+              "chord_change_rate": 0.375,
+              "key_change_rate": 0,
+              "tension_mae": 0.3184,
+              "retained_nodes": 388,
+              "retained_edges": 1350,
+              "bridge_converged": true,
+              "endpoint_modifications": [],
+              "chord_preview": [
+                "Cmin",
+                "F7",
+                "Cmin",
+                "C7",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "F7"
+              ]
+            }
+          ]
+        },
+        "progressive_rock": {
+          "mean_unique_chords": 3.67,
+          "mean_chord_change_rate": 0.3542,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.35,
+          "mean_retained_edges": 1278.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.3625,
+              "retained_nodes": 350,
+              "retained_edges": 1242,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "C7",
+                "C7"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_genre_prog_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 4,
+              "chord_change_rate": 0.375,
+              "key_change_rate": 0,
+              "tension_mae": 0.3319,
+              "retained_nodes": 395,
+              "retained_edges": 1347,
+              "bridge_converged": true,
+              "endpoint_modifications": [],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "F7",
+                "Cmaj",
+                "C7",
+                "C7",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 4,
+              "chord_change_rate": 0.4375,
+              "key_change_rate": 0,
+              "tension_mae": 0.3556,
+              "retained_nodes": 351,
+              "retained_edges": 1247,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Gmaj",
+                "C7",
+                "Cmaj",
+                "Cmaj",
+                "C7",
+                "C7",
+                "Cmaj"
+              ]
+            }
+          ]
+        },
+        "unconditioned": {
+          "mean_unique_chords": 3.33,
+          "mean_chord_change_rate": 0.2292,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.3706,
+          "mean_retained_edges": 1242.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 4,
+              "chord_change_rate": 0.3125,
+              "key_change_rate": 0,
+              "tension_mae": 0.341,
+              "retained_nodes": 355,
+              "retained_edges": 1287,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "C7",
+                "C7",
+                "Cdim",
+                "Cdim",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o1_genre_uncond_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.3911,
+              "retained_nodes": 341,
+              "retained_edges": 1144,
+              "bridge_converged": true,
+              "endpoint_modifications": [],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmin"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 3,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3796,
+              "retained_nodes": 385,
+              "retained_edges": 1297,
+              "bridge_converged": true,
+              "endpoint_modifications": [],
+              "chord_preview": [
+                "Cmin",
+                "C7",
+                "C7",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "corpus_12edo_o2_genre": {
+      "edo": 12,
+      "memory_order": 2,
+      "genre_conditioned": true,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "aa38538a42ef0831c2078b5398909da1edc713b4bfa3e69fff8855851162d764",
+          "checkpoint": "aea2cdab6d64e65a7d9807672bf54b3a0aef6944424642d3bfdf969db4b0b98a",
+          "tokenizer": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy",
+          "genres": [
+            "jazz_fusion",
+            "progressive_rock"
+          ]
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -144002.1108,
+        "mean_nll": 7.6039,
+        "perplexity_per_stream": 2.587,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.6727,
+        "entropy_reduction_pct": 55.99
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -114271.4946,
+        "mean_nll": 8.0717,
+        "perplexity_per_stream": 2.7428,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.2048,
+        "entropy_reduction_pct": 53.28
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -46742.4335,
+          "mean_nll": 8.2337,
+          "perplexity_per_stream": 2.7988,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.0429,
+          "entropy_reduction_pct": 52.34
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -67529.0611,
+          "mean_nll": 7.9633,
+          "perplexity_per_stream": 2.7059,
+          "uniform_nll": 17.2766,
+          "nll_improvement_over_uniform": 9.3132,
+          "entropy_reduction_pct": 53.91
+        }
+      },
+      "heldout_unconditioned": {
+        "count": 14157,
+        "log_likelihood": -114442.1825,
+        "mean_nll": 8.0838,
+        "perplexity_per_stream": 2.7469,
+        "uniform_nll": 17.2766,
+        "nll_improvement_over_uniform": 9.1928,
+        "entropy_reduction_pct": 53.21
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 1.33,
+          "mean_chord_change_rate": 0.0208,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3321,
+          "mean_retained_edges": 511,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3265,
+              "retained_nodes": 99,
+              "retained_edges": 500,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_genre_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3444,
+              "retained_nodes": 130,
+              "retained_edges": 521,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0,
+              "tension_mae": 0.3254,
+              "retained_nodes": 123,
+              "retained_edges": 512,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ]
+            }
+          ]
+        },
+        "jazz_fusion": {
+          "mean_unique_chords": 2.33,
+          "mean_chord_change_rate": 0.1042,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3514,
+          "mean_retained_edges": 632.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0,
+              "tension_mae": 0.4015,
+              "retained_nodes": 167,
+              "retained_edges": 578,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_genre_jazz_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3316,
+              "retained_nodes": 235,
+              "retained_edges": 655,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "C#maj",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3211,
+              "retained_nodes": 231,
+              "retained_edges": 665,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmaj",
+                "C7",
+                "C7",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            }
+          ]
+        },
+        "progressive_rock": {
+          "mean_unique_chords": 2.33,
+          "mean_chord_change_rate": 0.2292,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.361,
+          "mean_retained_edges": 572.3,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 2,
+              "chord_change_rate": 0.3125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3278,
+              "retained_nodes": 149,
+              "retained_edges": 567,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmin",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_genre_prog_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0,
+              "tension_mae": 0.3746,
+              "retained_nodes": 168,
+              "retained_edges": 583,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmin",
+                "C7",
+                "C7",
+                "C7",
+                "C7",
+                "C7",
+                "C7",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0,
+              "tension_mae": 0.3806,
+              "retained_nodes": 177,
+              "retained_edges": 567,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ]
+            }
+          ]
+        },
+        "unconditioned": {
+          "mean_unique_chords": 2.67,
+          "mean_chord_change_rate": 0.2083,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.3556,
+          "mean_retained_edges": 612,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.317,
+              "retained_nodes": 161,
+              "retained_edges": 561,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "C7",
+                "Cmaj",
+                "C7",
+                "Cmin",
+                "Cmin",
+                "Cmin",
+                "Cmin"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_12edo_o2_genre_uncond_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 3,
+              "chord_change_rate": 0.3125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3741,
+              "retained_nodes": 172,
+              "retained_edges": 584,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "C7",
+                "C7",
+                "C7",
+                "Cmaj",
+                "C7",
+                "Cmaj",
+                "Cmaj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3756,
+              "retained_nodes": 220,
+              "retained_edges": 691,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj",
+                "Cmaj"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "corpus_19edo_o1": {
+      "edo": 19,
+      "memory_order": 1,
+      "genre_conditioned": false,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "01c29771708287d5ad686a1a9b3b186015b0019e271f3ac8d6dc0c9bada2d3c4",
+          "checkpoint": "b886857feaf011319fa45dd45f29066f921e2b49f309630e1ce22e89220c6d1f",
+          "tokenizer": "c26df804eb7901477774eae4745f635593f76e6ed9708e78531439b1675d18fd"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy"
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -160099.4736,
+        "mean_nll": 8.4539,
+        "perplexity_per_stream": 2.877,
+        "uniform_nll": 18.1956,
+        "nll_improvement_over_uniform": 9.7418,
+        "entropy_reduction_pct": 53.54
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -124493.3567,
+        "mean_nll": 8.7938,
+        "perplexity_per_stream": 3.0018,
+        "uniform_nll": 18.1956,
+        "nll_improvement_over_uniform": 9.4019,
+        "entropy_reduction_pct": 51.67
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -50150.1459,
+          "mean_nll": 8.8339,
+          "perplexity_per_stream": 3.0169,
+          "uniform_nll": 18.1956,
+          "nll_improvement_over_uniform": 9.3617,
+          "entropy_reduction_pct": 51.45
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -74343.2108,
+          "mean_nll": 8.7669,
+          "perplexity_per_stream": 2.9918,
+          "uniform_nll": 18.1956,
+          "nll_improvement_over_uniform": 9.4287,
+          "entropy_reduction_pct": 51.82
+        }
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 2,
+          "mean_chord_change_rate": 0.0833,
+          "mean_key_change_rate": 0.0833,
+          "mean_tension_mae": 0.3281,
+          "mean_retained_edges": 1116.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3337,
+              "retained_nodes": 318,
+              "retained_edges": 1132,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_07",
+                "pc_07"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o1_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3178,
+              "retained_nodes": 269,
+              "retained_edges": 972,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3328,
+              "retained_nodes": 349,
+              "retained_edges": 1246,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            }
+          ]
+        },
+        "neural_prior": {
+          "mean_unique_chords": 3.33,
+          "mean_chord_change_rate": 0.2292,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3696,
+          "mean_retained_edges": 1325,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.3385,
+              "retained_nodes": 363,
+              "retained_edges": 1388,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_3maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o1_on_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 4,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3901,
+              "retained_nodes": 366,
+              "retained_edges": 1277,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 3,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0,
+              "tension_mae": 0.3803,
+              "retained_nodes": 384,
+              "retained_edges": 1310,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_07",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "corpus_19edo_o2_genre": {
+      "edo": 19,
+      "memory_order": 2,
+      "genre_conditioned": true,
+      "prior_details": {
+        "mode": "trained",
+        "model_family": "symbolic_mlp",
+        "model_version": "1",
+        "manifest_version": 2,
+        "artifact_hashes": {
+          "manifest": "f2ea0ae0217d60ecda9c4c297d6f660f247acc15ab5df88400572745981d7eed",
+          "checkpoint": "c62d3c02036812ae6252401bb9f370861fafc224a751c141c52b8974aff63424",
+          "tokenizer": "c26df804eb7901477774eae4745f635593f76e6ed9708e78531439b1675d18fd"
+        },
+        "inference": {
+          "device": "cpu",
+          "dtype": "float32",
+          "batch_size": 32,
+          "cache_size": 512,
+          "on_unavailable": "error",
+          "backend": "numpy",
+          "genres": [
+            "jazz_fusion",
+            "progressive_rock"
+          ]
+        }
+      },
+      "val": {
+        "count": 18938,
+        "log_likelihood": -156468.2869,
+        "mean_nll": 8.2621,
+        "perplexity_per_stream": 2.8088,
+        "uniform_nll": 18.1956,
+        "nll_improvement_over_uniform": 9.9335,
+        "entropy_reduction_pct": 54.59
+      },
+      "heldout": {
+        "count": 14157,
+        "log_likelihood": -123071.717,
+        "mean_nll": 8.6933,
+        "perplexity_per_stream": 2.9644,
+        "uniform_nll": 18.1956,
+        "nll_improvement_over_uniform": 9.5023,
+        "entropy_reduction_pct": 52.22
+      },
+      "by_genre": {
+        "jazz_fusion": {
+          "count": 5677,
+          "log_likelihood": -49959.919,
+          "mean_nll": 8.8004,
+          "perplexity_per_stream": 3.0043,
+          "uniform_nll": 18.1956,
+          "nll_improvement_over_uniform": 9.3952,
+          "entropy_reduction_pct": 51.63
+        },
+        "progressive_rock": {
+          "count": 8480,
+          "log_likelihood": -73111.798,
+          "mean_nll": 8.6217,
+          "perplexity_per_stream": 2.9379,
+          "uniform_nll": 18.1956,
+          "nll_improvement_over_uniform": 9.574,
+          "entropy_reduction_pct": 52.62
+        }
+      },
+      "heldout_unconditioned": {
+        "count": 14157,
+        "log_likelihood": -123040.6848,
+        "mean_nll": 8.6912,
+        "perplexity_per_stream": 2.9636,
+        "uniform_nll": 18.1956,
+        "nll_improvement_over_uniform": 9.5045,
+        "entropy_reduction_pct": 52.23
+      },
+      "graph_ablation": {
+        "null_prior": {
+          "mean_unique_chords": 1.33,
+          "mean_chord_change_rate": 0.0208,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3321,
+          "mean_retained_edges": 511,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3265,
+              "retained_nodes": 99,
+              "retained_edges": 500,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o2_genre_null_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.0625,
+              "key_change_rate": 0,
+              "tension_mae": 0.3444,
+              "retained_nodes": 130,
+              "retained_edges": 521,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0,
+              "tension_mae": 0.3254,
+              "retained_nodes": 123,
+              "retained_edges": 512,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min"
+              ]
+            }
+          ]
+        },
+        "jazz_fusion": {
+          "mean_unique_chords": 2.33,
+          "mean_chord_change_rate": 0.1042,
+          "mean_key_change_rate": 0.125,
+          "mean_tension_mae": 0.3695,
+          "mean_retained_edges": 610.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 4,
+              "chord_change_rate": 0.1875,
+              "key_change_rate": 0,
+              "tension_mae": 0.3821,
+              "retained_nodes": 204,
+              "retained_edges": 637,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_77",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o2_genre_jazz_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3569,
+              "retained_nodes": 195,
+              "retained_edges": 632,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.375,
+              "tension_mae": 0.3695,
+              "retained_nodes": 167,
+              "retained_edges": 563,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            }
+          ]
+        },
+        "progressive_rock": {
+          "mean_unique_chords": 2.67,
+          "mean_chord_change_rate": 0.2292,
+          "mean_key_change_rate": 0,
+          "mean_tension_mae": 0.3817,
+          "mean_retained_edges": 621.7,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 3,
+              "chord_change_rate": 0.3125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3872,
+              "retained_nodes": 169,
+              "retained_edges": 578,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_07",
+                "pc_0maj",
+                "pc_07",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o2_genre_prog_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3764,
+              "retained_nodes": 193,
+              "retained_edges": 620,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_07",
+                "pc_0maj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 3,
+              "chord_change_rate": 0.25,
+              "key_change_rate": 0,
+              "tension_mae": 0.3814,
+              "retained_nodes": 205,
+              "retained_edges": 667,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_07",
+                "pc_8maj",
+                "pc_07",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            }
+          ]
+        },
+        "unconditioned": {
+          "mean_unique_chords": 1.67,
+          "mean_chord_change_rate": 0.1667,
+          "mean_key_change_rate": 0.0417,
+          "mean_tension_mae": 0.3338,
+          "mean_retained_edges": 611.3,
+          "all_converged": true,
+          "runs": [
+            {
+              "seed": 7,
+              "unique_chords": 2,
+              "chord_change_rate": 0.125,
+              "key_change_rate": 0,
+              "tension_mae": 0.3393,
+              "retained_nodes": 222,
+              "retained_edges": 651,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj",
+                "pc_0maj"
+              ],
+              "midi_file": "C:\\Users\\shime\\Desktop\\1\\icog\\New folder (2)\\artifacts\\listening_comparisons\\corpus_19edo_o2_genre_uncond_seed7.mid",
+              "note_events": 0
+            },
+            {
+              "seed": 11,
+              "unique_chords": 2,
+              "chord_change_rate": 0.375,
+              "key_change_rate": 0,
+              "tension_mae": 0.2895,
+              "retained_nodes": 177,
+              "retained_edges": 608,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0maj",
+                "pc_0min",
+                "pc_0maj",
+                "pc_0min",
+                "pc_0maj",
+                "pc_0min",
+                "pc_0maj",
+                "pc_0maj"
+              ]
+            },
+            {
+              "seed": 23,
+              "unique_chords": 1,
+              "chord_change_rate": 0,
+              "key_change_rate": 0.125,
+              "tension_mae": 0.3727,
+              "retained_nodes": 185,
+              "retained_edges": 575,
+              "bridge_converged": true,
+              "endpoint_modifications": [
+                "individual_removal"
+              ],
+              "chord_preview": [
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min",
+                "pc_0min"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "shared_subset_vs_builtin": {
+    "builtin_symbolic_mlp_v1": {
+      "count": 12791,
+      "log_likelihood": -295866.1216,
+      "mean_nll": 23.1308,
+      "perplexity_per_stream": 18.0176,
+      "uniform_nll": 15.639,
+      "nll_improvement_over_uniform": -7.4918,
+      "entropy_reduction_pct": -47.91
+    },
+    "corpus_12edo_o1_on_shared_subset": {
+      "count": 12791,
+      "log_likelihood": -103320.1462,
+      "mean_nll": 8.0776,
+      "perplexity_per_stream": 2.7448,
+      "uniform_nll": 17.2766,
+      "nll_improvement_over_uniform": 9.199,
+      "entropy_reduction_pct": 53.25
+    }
+  },
+  "spot_checks": [
+    {
+      "filename": "jazz_Chick Corea - Spain.mid",
+      "tempo_bpm": 100.0,
+      "total_pulses": 391,
+      "annotated_pulses": 358,
+      "meters_seen": [
+        "4/4"
+      ],
+      "first_beats": [
+        {
+          "pulse": 8,
+          "meter": "4/4",
+          "beat_in_bar": 0,
+          "key": "B",
+          "chord": "Bmin",
+          "role": "hold"
+        },
+        {
+          "pulse": 9,
+          "meter": "4/4",
+          "beat_in_bar": 1,
+          "key": "A",
+          "chord": "A7",
+          "role": "prep"
+        },
+        {
+          "pulse": 10,
+          "meter": "4/4",
+          "beat_in_bar": 2,
+          "key": "E",
+          "chord": "Emin",
+          "role": "change"
+        },
+        {
+          "pulse": 11,
+          "meter": "4/4",
+          "beat_in_bar": 3,
+          "key": "C#",
+          "chord": "C#7",
+          "role": "prep"
+        },
+        {
+          "pulse": 12,
+          "meter": "4/4",
+          "beat_in_bar": 0,
+          "key": "C#",
+          "chord": "C#dim",
+          "role": "change"
+        },
+        {
+          "pulse": 13,
+          "meter": "4/4",
+          "beat_in_bar": 1,
+          "key": "Eb",
+          "chord": "Ebmaj",
+          "role": "change"
+        }
+      ]
+    },
+    {
+      "filename": "jazz_Dave Brubeck - Take Five.2.mid",
+      "tempo_bpm": 167.0,
+      "total_pulses": 916,
+      "annotated_pulses": 891,
+      "meters_seen": [
+        "4/4"
+      ],
+      "first_beats": [
+        {
+          "pulse": 25,
+          "meter": "4/4",
+          "beat_in_bar": 1,
+          "key": "Eb",
+          "chord": "Ebmin",
+          "role": "hold"
+        },
+        {
+          "pulse": 26,
+          "meter": "4/4",
+          "beat_in_bar": 2,
+          "key": "C",
+          "chord": "Cmin",
+          "role": "change"
+        },
+        {
+          "pulse": 27,
+          "meter": "4/4",
+          "beat_in_bar": 3,
+          "key": "Eb",
+          "chord": "Ebmin",
+          "role": "change"
+        },
+        {
+          "pulse": 28,
+          "meter": "4/4",
+          "beat_in_bar": 0,
+          "key": "C",
+          "chord": "C7",
+          "role": "prep"
+        },
+        {
+          "pulse": 29,
+          "meter": "4/4",
+          "beat_in_bar": 1,
+          "key": "C#",
+          "chord": "C#maj",
+          "role": "change"
+        },
+        {
+          "pulse": 30,
+          "meter": "4/4",
+          "beat_in_bar": 2,
+          "key": "Eb",
+          "chord": "Ebmin",
+          "role": "change"
+        }
+      ]
+    },
+    {
+      "filename": "prog_Yes - Awaken.mid",
+      "tempo_bpm": 70.0,
+      "total_pulses": 2527,
+      "annotated_pulses": 1919,
+      "meters_seen": [
+        "10/4",
+        "11/4",
+        "11/8",
+        "12/8",
+        "3/4",
+        "3/8",
+        "4/4",
+        "5/4",
+        "5/8",
+        "6/4",
+        "6/8",
+        "7/4",
+        "8/4",
+        "9/4"
+      ],
+      "first_beats": [
+        {
+          "pulse": 6,
+          "meter": "3/4",
+          "beat_in_bar": 0,
+          "key": "D",
+          "chord": "Dmaj",
+          "role": "hold"
+        },
+        {
+          "pulse": 7,
+          "meter": "3/4",
+          "beat_in_bar": 1,
+          "key": "C",
+          "chord": "Cmaj",
+          "role": "change"
+        },
+        {
+          "pulse": 8,
+          "meter": "3/4",
+          "beat_in_bar": 2,
+          "key": "A",
+          "chord": "A7",
+          "role": "prep"
+        },
+        {
+          "pulse": 17,
+          "meter": "3/4",
+          "beat_in_bar": 0,
+          "key": "C",
+          "chord": "Cmaj",
+          "role": "change"
+        },
+        {
+          "pulse": 18,
+          "meter": "3/4",
+          "beat_in_bar": 1,
+          "key": "D",
+          "chord": "D7",
+          "role": "prep"
+        },
+        {
+          "pulse": 19,
+          "meter": "3/4",
+          "beat_in_bar": 2,
+          "key": "C",
+          "chord": "Cmaj",
+          "role": "change"
+        }
+      ]
+    }
+  ]
+}
