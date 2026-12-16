@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-from aimusic.planning.candidates import MetricBoundCandidates, is_legal_transition
+from aimusic.planning.candidates import MetricBoundCandidates, NeighborCache, is_legal_transition
 from aimusic.core.component_types import CandidateGenerationResult, CandidateRejection
 from aimusic.core.protocols import TonalMetric
 from aimusic.planning.protocols import CandidateGenerator
@@ -19,6 +19,9 @@ from aimusic.core.rng import RNGKey
 from aimusic.planning.sections import interpolate_arc
 from aimusic.planning.stitching import StitchPolicy
 from aimusic.scoring.priors import (
+    NeuralPrior,
+    NeuralPriorSession,
+    NeuralPriorScoringStats,
     NullPrior,
     Prior,
     PriorContext,
@@ -236,6 +239,8 @@ class GraphDiagnostics:
 
     layer_sizes: Tuple[int, ...]
     layer_diagnostics: Tuple[LayerBuildDiagnostics, ...]
+    prior_stats: NeuralPriorScoringStats | None = None
+    neighbor_cache_hits: int = 0
 
     @property
     def total_rejections(self) -> int:
@@ -472,6 +477,7 @@ def _rescore_retained_edges_with_windows(
     stitch_policy: Optional[StitchPolicy] = None,
     meters: Mapping[int, MeterSpec] | None = None,
     time_offset: int = 0,
+    bar_indices: tuple[int, ...] = (),
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -496,6 +502,7 @@ def _rescore_retained_edges_with_windows(
     diagnostic_layers: list[Tuple[EdgeScoreDiagnostics, ...]] = []
 
     for time_index, edges in enumerate(provisional_layers):
+        bar = bar_indices[time_index] if bar_indices else None
         successor_targets: dict[BeatState, Tuple[BeatState, ...]] = {}
         if time_index + 1 < len(provisional_layers):
             grouped: dict[BeatState, set[BeatState]] = {}
@@ -517,11 +524,11 @@ def _rescore_retained_edges_with_windows(
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
                 windows = tuple(
-                    TransitionWindow(right_state=right_state)
+                    TransitionWindow(right_state=right_state, bar_index=bar)
                     for right_state in right_contexts
                 )
             else:
-                windows = (None,)
+                windows = (None if bar is None else TransitionWindow(bar_index=bar),)
             group_sizes.append(len(windows))
 
             sec_view = (
@@ -839,8 +846,12 @@ def build_sparse_graph(
     resolved_style = StyleConfig() if style_config is None else style_config
     resolved_vocabs = _resolved_vocabs(vocabularies)
     resolved_prior = _resolved_prior(prior)
+    session = NeuralPriorSession(resolved_prior) if isinstance(resolved_prior, NeuralPrior) else None
+    if session is not None:
+        resolved_prior = session
+    cache = NeighborCache(resolved_vocabs) if candidate_generator is None else None
     resolved_candidates: CandidateGenerator = (
-        MetricBoundCandidates(tonal_metric) if candidate_generator is None else candidate_generator
+        MetricBoundCandidates(tonal_metric, cache) if candidate_generator is None else candidate_generator
     )
     resolved_edo = _edo_size(resolved_vocabs) if edo is None else edo
     validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
@@ -877,6 +888,16 @@ def build_sparse_graph(
     if chord_schedule and len(chord_schedule) != total_beats:
         raise ValueError("Chord schedule must specify a chord for every sounding pulse.")
     meters = resolved_vocabs.meters.id_map if meter_schedule else None
+    # Arrival bar numbers on an explicit form, including a truncated bar at a join.
+    bars: list[int] = []
+    bar_start = 0
+    bar_index = 0
+    for arrival, meter_id in enumerate(meter_schedule[:-1], 1):
+        length = resolved_vocabs.meters.token_for_id(meter_id).beats_per_bar
+        if arrival in section_starts or arrival - bar_start == length:
+            bar_start = arrival
+            bar_index += 1
+        bars.append(bar_index)
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
         raise ValueError("end_layer.time_index must equal start_layer.time_index + total_beats.")
@@ -1009,6 +1030,7 @@ def build_sparse_graph(
                     queries,
                     prior=resolved_prior,
                     weights=pass1_weights,
+                    windows=(TransitionWindow(bar_index=bars[step]),) * len(queries) if bars else None,
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
                     meters=meters,
@@ -1160,6 +1182,7 @@ def build_sparse_graph(
         stitch_policy=stitch_policy,
         meters=meters,
         time_offset=time_offset,
+        bar_indices=tuple(bars),
     )
     return SparseGraph(
         layers=tuple(layers),
@@ -1167,6 +1190,8 @@ def build_sparse_graph(
         diagnostics=GraphDiagnostics(
             layer_sizes=tuple(len(layer) for layer in layers),
             layer_diagnostics=tuple(diagnostics),
+            prior_stats=session.finalize() if session else None,
+            neighbor_cache_hits=cache.head_ids.cache_info().hits if cache else 0,
         ),
         edge_diagnostics_by_time=edge_diagnostics,
     ), current_key

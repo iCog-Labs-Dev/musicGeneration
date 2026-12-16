@@ -75,11 +75,15 @@ class MethodBTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with patch("sys.argv", ["aimusic", "generate", "--method", "b", "--beats", "4",
                                     "--loop-midpoint", "2", "--seed", "11", "--meter", "4/4",
+                                    "--phrase-periodicity", "1", "--harmonic-rhythm", "0.5",
                                     "--decoder-style", "natural", "--out", tmp]):
                 main()
             root = Path(tmp)
             manifest = json.loads(next(root.glob("*_manifest.json")).read_text())
             self.assertEqual(manifest["config"]["run_config"]["plan_config"]["method"], "method_b")
+            weights = manifest["config"]["run_config"]["prior_weights"]
+            self.assertEqual(weights["phrase_periodicity"], 1.0)
+            self.assertEqual(weights["harmonic_rhythm"], 0.5)
             self.assertEqual(len(manifest["sb_stats"]["sections"]), 2)
             self.assertTrue(manifest["sb_stats"]["converged"])
             self.assertAlmostEqual(manifest["sb_stats"]["path_score"],

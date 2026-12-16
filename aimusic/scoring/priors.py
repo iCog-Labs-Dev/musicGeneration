@@ -849,20 +849,100 @@ class NeuralPrior:
         if any(not isinstance(query, PriorQuery) for query in query_items):
             raise TypeError("queries must contain only PriorQuery instances.")
 
-        tokenized_queries = tuple(
-            query.tokenize(self.manifest.factorization_mode) for query in query_items
+        size = self.config.batch_size
+        return tuple(
+            score
+            for start in range(0, len(query_items), size)
+            for score in self._score_chunk(query_items[start:start + size])
         )
-        if (
-            self.model is not None
-            and self.config.supports_batch_scoring
-            and self.manifest.supports_batch_scoring
-            and isinstance(self.model, BatchedNeuralPriorModel)
-        ):
-            scores = tuple(float(score) for score in self.model.score_transition_batch(tokenized_queries))
-            if len(scores) != len(tokenized_queries):
+
+    def _uses_batch_model(self) -> bool:
+        assert self.manifest is not None
+        return (self.config.supports_batch_scoring and self.manifest.supports_batch_scoring
+                and isinstance(self.model, BatchedNeuralPriorModel))
+
+    def _score_chunk(self, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
+        assert self.manifest is not None
+        tokens = tuple(q.tokenize(self.manifest.factorization_mode) for q in queries)
+        if self._uses_batch_model():
+            model = cast(BatchedNeuralPriorModel, self.model)
+            scores = tuple(float(score) for score in model.score_transition_batch(tokens))
+            if len(scores) != len(tokens):
                 raise ValueError("score_transition_batch must return one score per query.")
             return scores
-        return tuple(self._score_tokenized_query(query) for query in tokenized_queries)
+        return tuple(self._score_tokenized_query(query) for query in tokens)
+
+
+@dataclass(frozen=True)
+class NeuralPriorScoringStats:
+    total_queries: int
+    model_calls: int  # queries routed to a model, including batched queries
+    placeholder_calls: int
+    batch_count: int
+    fallback_count: int
+    factorization_mode: PriorFactorization
+
+
+class NeuralPriorSession:
+    """One scoring pass. Propagate model failures unless fallback is explicitly enabled."""
+
+    def __init__(self, prior: NeuralPrior, *, allow_fallback: bool = False) -> None:
+        if not isinstance(prior, NeuralPrior):
+            raise TypeError("Expected a NeuralPrior")
+        self._prior = prior
+        self._fallback = NeuralPrior(prior.config, prior.manifest) if allow_fallback else None
+        self._total = self._batches = self._fallbacks = 0
+        self._closed = False
+
+    def _score(self, queries: Sequence[PriorQuery], batch: bool) -> Tuple[float, ...]:
+        if self._closed:
+            raise RuntimeError("Session already finalized.")
+        if any(not isinstance(q, PriorQuery) for q in queries):
+            raise TypeError("Expected PriorQuery instances")
+        use_batch = batch and self._prior._uses_batch_model()
+        size = self._prior.config.batch_size if use_batch else 1
+        out: list[float] = []
+        for i in range(0, len(queries), size):
+            chunk = queries[i:i + size]
+            self._total += len(chunk)
+            self._batches += int(use_batch)
+            try:
+                if use_batch:
+                    values = self._prior.logp_next_batch(chunk)
+                else:
+                    q = chunk[0]
+                    values = (self._prior.logp_next(q.prev_state, q.next_state, q.time_index, q.context),)
+                if not all(isfinite(v) for v in values):
+                    raise ValueError("Non-finite model score")
+            except Exception:
+                if self._fallback is None or self._prior.model is None:
+                    raise
+                values = self._fallback.logp_next_batch(chunk)
+                self._fallbacks += len(chunk)
+            out.extend(values)
+        return tuple(out)
+
+    def logp_next(self, prev_state: BeatState, next_state: BeatState, t: int,
+                  context: Optional[PriorContext] = None) -> float:
+        return self._score((PriorQuery(prev_state, next_state, t, context),), False)[0]
+
+    def logp_next_batch(self, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
+        return self._score(queries, True)
+
+    score = logp_next
+    score_batch = logp_next_batch
+
+    def finalize(self) -> NeuralPriorScoringStats:
+        self._closed = True
+        modeled = self._total if self._prior.model is not None else 0
+        return NeuralPriorScoringStats(
+            self._total, modeled, self._total - modeled + self._fallbacks,
+            self._batches, self._fallbacks, self._prior.config.factorization_mode,
+        )
+
+
+def open_neural_prior_session(prior: NeuralPrior, *, allow_fallback: bool = False) -> NeuralPriorSession:
+    return NeuralPriorSession(prior, allow_fallback=allow_fallback)
 
 
 def prior_logps(prior: Prior, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:

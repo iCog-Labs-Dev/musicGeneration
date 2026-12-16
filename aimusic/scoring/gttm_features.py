@@ -154,6 +154,7 @@ class TransitionWindow:
 
     left_state: Optional[BeatState] = None
     right_state: Optional[BeatState] = None
+    bar_index: Optional[int] = None
 
 
 class FeatureContextRequirement(str, Enum):
@@ -460,6 +461,72 @@ def grouping_downbeat_alignment_feature(
     return -0.4 * float(next_state.boundary_lvl)
 
 
+PHRASE_BARS = 4
+SECTION_BARS = 16
+W_PHRASE_ON_GRID = 0.6
+W_PHRASE_OFF_GRID_PENALTY = 2.2
+W_SECTION_OFF_GRID_PENALTY = 1.5
+W_MISSING_PHRASE_BOUNDARY = 0.4
+
+
+def phrase_periodicity_feature(
+    prev_state: BeatState,
+    next_state: BeatState,
+    t: int,
+    window: Optional[TransitionWindow] = None,
+    meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None,
+    edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer four-bar phrases and sixteen-bar sections on the local solve clock.
+
+    Explicit meter forms provide the arrival bar. Otherwise the current meter
+    estimates elapsed bars, which is exact for constant meter starting on beat zero.
+    """
+    del prev_state, vocabularies, edo
+    if next_state.beat_in_bar != 0:
+        return 0.0
+    beats = beats_per_bar(next_state.meter_id, meters)
+    bar = (t + 1) // beats if window is None or window.bar_index is None else window.bar_index
+    on_phrase_grid = bar % PHRASE_BARS == 0
+    level = next_state.boundary_lvl
+    if level < 2:
+        return -W_MISSING_PHRASE_BOUNDARY if on_phrase_grid and bar > 0 else 0.0
+    if not on_phrase_grid:
+        return -W_PHRASE_OFF_GRID_PENALTY * float(level)
+    score = W_PHRASE_ON_GRID * float(level)
+    if level >= 3 and bar % SECTION_BARS != 0:
+        score -= W_SECTION_OFF_GRID_PENALTY * float(level)
+    return score
+
+
+def harmonic_rhythm_feature(
+    prev_state: BeatState,
+    next_state: BeatState,
+    t: int,
+    window: Optional[TransitionWindow] = None,
+    meters: Optional[Mapping[int, MeterSpec]] = None,
+    vocabularies: Optional[Vocabularies] = None,
+    edo: Optional[int] = None,
+    *,
+    tonal_metric: TonalMetric | None = None,
+) -> float:
+    """Prefer chord changes on downbeats and prolongation on weak beats."""
+    del t, window, vocabularies, edo
+    downbeat = next_state.beat_in_bar == 0 or next_state.boundary_lvl >= 2
+    if prev_state.chord_id == next_state.chord_id:
+        # Prolonging inside the bar is idiomatic; holding across every barline
+        # is mildly discouraged so the bridge does not freeze on one chord.
+        return -0.4 if downbeat else 0.3
+    if downbeat:
+        return 0.8
+    if _state_is_strong(next_state, meters):
+        return -0.2
+    return -2.0
+
+
 def harmonic_key_proximity_feature(
     prev_state: BeatState,
     next_state: BeatState,
@@ -726,6 +793,13 @@ def groove_boundary_change_feature(
 
 
 FEATURE_REGISTRY: Dict[str, GTTMFeatureSpec] = {
+    "phrase_periodicity": GTTMFeatureSpec(
+        "phrase_periodicity", "grouping", phrase_periodicity_feature, 1.0,
+        FeatureContextRequirement.CURRENT,
+    ),
+    "harmonic_rhythm": GTTMFeatureSpec(
+        "harmonic_rhythm", "harmonic", harmonic_rhythm_feature, 1.5,
+    ),
     "meter_stability": GTTMFeatureSpec(
         "meter_stability", "meter", meter_stability_feature, 1.0,
         FeatureContextRequirement.PREVIOUS_CURRENT,
@@ -898,7 +972,10 @@ def weighted_feature_breakdown(
     breakdown: Dict[str, float] = {}
     for name, value in raw_features.items():
         spec = FEATURE_REGISTRY[name]
-        breakdown[name] = spec.base_weight * _family_weight(resolved_weights, spec.family) * value
+        scale = 1.0
+        if name in ("phrase_periodicity", "harmonic_rhythm"):
+            scale = getattr(resolved_weights, name)
+        breakdown[name] = scale * spec.base_weight * _family_weight(resolved_weights, spec.family) * value
     return breakdown
 
 

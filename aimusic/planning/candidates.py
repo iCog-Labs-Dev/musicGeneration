@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Iterator, Mapping, Optional, Sequence, Tuple
 if TYPE_CHECKING:
     from aimusic.planning.plans import PlanningSection
@@ -557,6 +558,16 @@ def propose_head_ids(
     return tuple(vocabularies.heads.token_for_label(label).id for label in dict.fromkeys(labels))
 
 
+class NeighborCache:
+    """Bounded, vocabulary-local cache of deterministic head choices before shuffling."""
+
+    def __init__(self, vocabularies: Vocabularies, maxsize: int = 1024) -> None:
+        self.vocabularies = vocabularies
+        self.head_ids = lru_cache(maxsize=maxsize)(
+            partial(propose_head_ids, vocabularies=vocabularies)
+        )
+
+
 def propose_groove_ids(
     prev_state: BeatState,
     next_boundary_lvl: int,
@@ -603,11 +614,15 @@ def _candidate_generator(
     t: Optional[int] = None,
     *,
     tonal_metric: TonalMetric | None = None,
+    neighbor_cache: NeighborCache | None = None,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
     form_join: bool = False,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
+    cache = neighbor_cache or NeighborCache(vocabs)
+    if cache.vocabularies is not vocabs:
+        raise ValueError("NeighborCache must be bound to the active vocabularies")
     current_key = key
 
     sec: Optional[PlanningSection] = None
@@ -692,7 +707,7 @@ def _candidate_generator(
                             role_id, groove_id, prior, context, vocabs, edo=edo, tonal_metric=tonal_metric
                         ))
                         for chord_id in _shuffled_prioritized(chord_ids):
-                            for head_id in _shuffled_prioritized(propose_head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id, vocabs)):
+                            for head_id in _shuffled_prioritized(cache.head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id)):
                                 yield BeatState(
                                     meter_id=meter_id,
                                     beat_in_bar=beat_in_bar,
@@ -729,6 +744,7 @@ def get_valid_next_states(
     section_guided_proposals: bool = False,
     *,
     tonal_metric: TonalMetric | None = None,
+    neighbor_cache: NeighborCache | None = None,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
     form_join: bool = False,
@@ -808,6 +824,7 @@ def get_valid_next_states(
         key,
         resolved_edo,
         key_state,
+        neighbor_cache=neighbor_cache,
         form_meter_id=form_meter_id,
         form_chord_id=form_chord_id,
         form_join=form_join,
@@ -974,6 +991,7 @@ class MetricBoundCandidates:
     """Bind a distance implementation while keeping the candidate call contract."""
 
     tonal_metric: TonalMetric | None = None
+    neighbor_cache: NeighborCache | None = None
 
     def __call__(
         self,
@@ -996,6 +1014,7 @@ class MetricBoundCandidates:
         return get_valid_next_states(
             prev_state, t, key, d_max, style_config, vocabularies, prior,
             context, edo, proposal_budget, prior_guided_proposals,
+            neighbor_cache=self.neighbor_cache,
             tonal_metric=self.tonal_metric, form_meter_id=form_meter_id,
             form_chord_id=form_chord_id, form_join=form_join,
         )

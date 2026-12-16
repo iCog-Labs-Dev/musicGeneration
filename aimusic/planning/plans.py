@@ -2273,3 +2273,92 @@ def render_exact_bridge_demo(
         tonal_metric=tonal_metric, candidate_generator=candidate_generator,
         decoder=decoder, renderer=renderer,
     )
+
+
+@dataclass(frozen=True)
+class ComparisonRunSpec:
+    label: str
+    run_config: MethodARunConfig
+    prior: Prior | None = None
+    vocabularies: Vocabularies | None = None
+
+    def __post_init__(self) -> None:
+        if not self.label.strip():
+            raise ValueError("A comparison arm needs a label.")
+        if not isinstance(self.run_config, MethodARunConfig):
+            raise TypeError("Expected a Method A or B run config.")
+
+
+@dataclass(frozen=True)
+class ComparisonArmResult:
+    spec: ComparisonRunSpec
+    result: MethodAPlanResult | SectionWisePlanResult | None
+    wall_seconds: float
+    error: str | None = None
+
+    @property
+    def succeeded(self) -> bool:
+        return self.result is not None
+
+    @property
+    def diagnostics(self) -> MethodAPlanDiagnostics | None:
+        return self.result.diagnostics if self.result is not None else None
+
+
+@dataclass(frozen=True)
+class ComparisonReport:
+    arms: tuple[ComparisonArmResult, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        rows = []
+        for arm in self.arms:
+            result = arm.result
+            rows.append({
+                "label": arm.spec.label,
+                "seed": arm.spec.run_config.seed,
+                "succeeded": arm.succeeded,
+                "error": arm.error,
+                "wall_seconds": arm.wall_seconds,
+                "diagnostics": None if result is None else {
+                    "method": result.run_config.plan_config.method.value,
+                    "path_mode": result.diagnostics.path_mode,
+                    "path_score": result.path_score,
+                    "beats": len(result.path) - 1,
+                    "layer_sizes": result.diagnostics.graph_layer_sizes,
+                    "solves": [
+                        {"iterations": s.trace.iterations, "converged": s.trace.converged}
+                        for s in result.solutions
+                    ],
+                },
+            })
+        return {"arms": rows}
+
+
+def run_comparison(
+    specs: Sequence[ComparisonRunSpec], *, raise_on_arm_error: bool = False,
+) -> ComparisonReport:
+    """Run global A, section-wise A or loop B independently from each config's seed."""
+    from time import perf_counter
+
+    if not specs:
+        raise ValueError("At least one comparison arm is required.")
+    if any(not isinstance(spec, ComparisonRunSpec) for spec in specs):
+        raise TypeError("Expected ComparisonRunSpec instances.")
+    arms = []
+    for spec in specs:
+        cfg = spec.run_config
+        start = perf_counter()
+        try:
+            key = RNGKey(cfg.seed)
+            result: MethodAPlanResult | SectionWisePlanResult
+            if isinstance(cfg, MethodBRunConfig):
+                result, _ = run_method_b(cfg, key=key, prior=spec.prior, vocabularies=spec.vocabularies)
+            else:
+                result, _ = run_method_a(cfg, key=key, prior=spec.prior, vocabularies=spec.vocabularies)
+        except Exception as exc:
+            if raise_on_arm_error:
+                raise
+            arms.append(ComparisonArmResult(spec, None, perf_counter() - start, f"{type(exc).__name__}: {exc}"))
+        else:
+            arms.append(ComparisonArmResult(spec, result, perf_counter() - start))
+    return ComparisonReport(tuple(arms))

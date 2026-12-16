@@ -165,3 +165,44 @@ it also checks positive multi-state bridge mass, downstream start preferences,
 weight-sensitive boundary probabilities, downstream-aware MAP selection and
 entropy without duplicated shared layers. `tests/test_cli_workflow.py` covers
 MIDI and manifest export.
+
+## Comparing plans and adjusting musical preferences
+
+The generation flags `--phrase-periodicity 1` and `--harmonic-rhythm 1` enable
+preferences for four-bar phrases and strong-beat chord changes. Both default
+to zero. Their Python equivalents are the corresponding fields on
+`PriorWeights`. Phrase scoring uses each solve's local clock. An explicit
+meter form supplies bar numbers. Without one, the current meter estimates
+elapsed bars, so unscheduled meter changes can shift the grid.
+
+The natural decoder infers repeat, step and leap from the shortest pitch-class
+distance between consecutive planned heads in the current EDO. Rests reset
+the inference. The eight head IDs remain compatible with existing priors.
+
+To compare plans, pass each configuration and seed through a separate arm.
+Use the same seed for matched runs. A failed arm records its error and later
+arms still run unless you pass `raise_on_arm_error=True`.
+
+```python
+from aimusic.core.config import PlanConfig, PlanMethod
+from aimusic.planning.plans import (
+    ComparisonRunSpec, MethodARunConfig, MethodBRunConfig, run_comparison,
+)
+
+report = run_comparison([
+    ComparisonRunSpec("single", MethodARunConfig(total_beats=8, seed=11)),
+    ComparisonRunSpec("loop", MethodBRunConfig(
+        total_beats=8, seed=11,
+        plan_config=PlanConfig(method=PlanMethod.METHOD_B, loop_midpoint=4),
+    )),
+])
+print(report.to_dict())
+```
+
+Section-wise Method A uses the same interface with a sectioned configuration.
+Each graph reports deterministic head-choice cache hits in
+`graph.diagnostics.neighbor_cache_hits`. Passing a `NeuralPrior` also records
+`graph.diagnostics.prior_stats`. Model errors propagate by default. For explicit
+fallback, pass a `NeuralPriorSession(prior, allow_fallback=True)` from
+`aimusic.scoring.priors` and call its `finalize()` after the run to retrieve
+aggregate statistics. A failed batch falls back as a unit.
