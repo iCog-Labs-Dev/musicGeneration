@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Tuple
+from typing import BinaryIO, Tuple
 
 import mido
 
@@ -88,17 +88,19 @@ def _pitchwheel_to_fraction(pitch: int) -> float:
 METER_GRID = "denominator-v1"
 
 
-def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
+def parse_midi_beats(path: str | Path | BinaryIO) -> MidiBeatGrid:
     """Parse a MIDI file into beat-aligned harmonic and drum activity windows.
 
     Preserves microtonal tuning from both per-channel MPE pitch bends (with RPN 0,0
     pitch-bend sensitivity) and MTS Bulk Tuning Dump SysEx messages.
     """
-    midi_path = Path(path)
-    if not midi_path.is_file():
-        raise FileNotFoundError(f"MIDI file not found: {midi_path}")
-
-    midi_file = mido.MidiFile(str(midi_path))
+    if isinstance(path, (Path, str)):
+        midi_path = Path(path)
+        if not midi_path.is_file():
+            raise FileNotFoundError(f"MIDI file not found: {midi_path}")
+        midi_file = mido.MidiFile(str(midi_path))
+    else:
+        midi_file = mido.MidiFile(file=path)
     messages = _merge_tracks_to_messages(midi_file)
     ticks_per_beat = midi_file.ticks_per_beat
 

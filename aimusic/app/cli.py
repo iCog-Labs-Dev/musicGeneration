@@ -256,7 +256,6 @@ def _generate_progressive_rock(
     prior = None
     if args.prior_bundle:
         try:
-            from aimusic.ml.bundle import load_vocabularies_json
             from aimusic.ml.inference import load_trained_neural_prior
             from aimusic.ml.midi_ingest import METER_GRID
         except ImportError:
@@ -267,9 +266,10 @@ def _generate_progressive_rock(
         loaded_prior = load_trained_neural_prior(str(bundle))
         if getattr(args, "prior", True):
             prior = loaded_prior
-        _, _, vocab = load_vocabularies_json(bundle / "vocabularies.json")
-        from aimusic.scoring.priors import NeuralPrior
-        assert isinstance(loaded_prior, NeuralPrior) and loaded_prior.manifest is not None
+        assert not isinstance(loaded_prior, NullPrior)
+        vocab = loaded_prior.expected_vocabularies
+        assert vocab is not None
+        assert loaded_prior.manifest is not None
         metadata = dict(loaded_prior.manifest.metadata)
         if (loaded_prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
                 or not metadata.get("7/8_transitions", "").isdigit()
@@ -713,13 +713,18 @@ def handle_generate(
             cache_size=getattr(args, "prior_cache_size", 512),
             on_unavailable=getattr(args, "prior_on_unavailable", "error"),
         )
-        if fusion_prog:
-            from aimusic.ml.bundle import load_vocabularies_json
-
-            loaded_prior = load_trained_neural_prior(prior_bundle, inference=runtime)
-            prior = loaded_prior
-            _, _, trained_vocab = load_vocabularies_json(Path(prior_bundle) / "vocabularies.json")
-            assert hasattr(loaded_prior, "manifest") and loaded_prior.manifest is not None
+        loaded_prior = load_trained_neural_prior(
+            prior_bundle, inference=runtime, edo=None if fusion_prog else args.edo, memory_order=None,
+        )
+        prior_details = describe_prior(loaded_prior)
+        prior = loaded_prior
+        if isinstance(loaded_prior, NullPrior):
+            # Unavailable-model fallback (--prior-on-unavailable neutral): keep unavailable_fallback metadata.
+            pass
+        elif fusion_prog:
+            trained_vocab = loaded_prior.expected_vocabularies
+            assert trained_vocab is not None
+            assert loaded_prior.manifest is not None
             trained_edo = len(trained_vocab.keys)
             if (loaded_prior.manifest.expected_edo not in (None, trained_edo)
                     or args.meter not in trained_vocab.meters.label_map
@@ -738,7 +743,7 @@ def handle_generate(
                       file=sys.stderr)
                 sys.exit(2)
             bundle_order = int(loaded_prior.manifest.memory_order or 1)
-            if bundle_order != sb_config.memory_order:
+            if prior_enabled and bundle_order != sb_config.memory_order:
                 sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
                 run_config = dataclasses.replace(run_config, sb_config=sb_config)
             bundle_genres = getattr(loaded_prior.manifest, "genres", ())
@@ -748,12 +753,9 @@ def handle_generate(
             prior_details = describe_prior(loaded_prior)
         else:
             run_vocab = build_default_vocabularies(style_config, edo=args.edo)
-            loaded_prior = load_trained_neural_prior(
-                prior_bundle, inference=runtime, edo=args.edo, memory_order=None,
-            )
             loaded_manifest = getattr(loaded_prior, "manifest", None)
             bundle_order = int(loaded_manifest.memory_order) if loaded_manifest is not None else 1
-            if bundle_order != sb_config.memory_order:
+            if prior_enabled and bundle_order != sb_config.memory_order:
                 sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
                 run_config = dataclasses.replace(run_config, sb_config=sb_config)
             if (
@@ -776,7 +778,7 @@ def handle_generate(
                     vocabularies=run_vocab, memory_order=bundle_order,
                 )
             prior_details = describe_prior(prior)
-        if explicit_prior_genre is not None:
+        if explicit_prior_genre is not None and not isinstance(prior, NullPrior):
             manifest_obj = getattr(prior, "manifest", None)
             supported_genres = tuple(getattr(manifest_obj, "genres", ()))
             if not supported_genres:
@@ -875,8 +877,8 @@ def handle_generate(
                 **({"fusion_flow": True} if flow else {}),
                 **({"final_chord": tonic} if finale else {}),
                 **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior and prior_enabled else {}),
-                "prior_type": "trained" if prior_bundle and prior_enabled else "null" if isinstance(prior, NullPrior) else "configured",
                 "prior": prior_details,
+                "prior_type": "trained" if prior_bundle and prior_enabled and not isinstance(prior, NullPrior) else "null" if isinstance(prior, NullPrior) else "configured",
                 **({"prior_genre": prior_genre} if prior_genre else {}),
                 "components": components.provenance,
             }
@@ -1416,7 +1418,7 @@ def main() -> None:
         "--prior-bundle",
         type=str,
         default=None,
-        help="Use builtin or the directory of a trained prior artifact bundle.",
+        help="Use prog_rock_jazz_fusion_v1_epoch24, prog_rock_jazz_fusion_v1, builtin, or a trained bundle directory.",
     )
     gen_parser.add_argument("--prior-device", choices=("cpu",), default="cpu")
     gen_parser.add_argument("--prior-dtype", choices=("float32", "float64"), default="float32")

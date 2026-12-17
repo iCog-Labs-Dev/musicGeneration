@@ -1,12 +1,116 @@
 # REQ-07 neural symbolic prior
 
-The packaged `symbolic_mlp` v1 checkpoint is a trained neural transition
+The packaged reference `symbolic_mlp` v1 checkpoint is a trained neural transition
 model. Its hidden layer uses tanh and its eight factorized output heads
 produce normalized log probabilities for meter, beat position, boundary,
 key, chord, role, head, and groove. The checkpoint was trained on 132
 transitions from original symbolic progressions transposed across 12 keys.
 It serves as a reproducible reference checkpoint. Corpus-scale quality is
 outside the evidence provided by this small training set.
+
+## Progressive rock and jazz/fusion checkpoint
+
+The packaged `prog_rock_jazz_fusion_v1_epoch24` checkpoint continues the
+12-epoch `prog_rock_jazz_fusion_v1` checkpoint. Both work with the public
+loader and generation CLI. To generate from epoch 24, run
+
+```bash
+python -m aimusic.app.cli generate --prior-bundle prog_rock_jazz_fusion_v1_epoch24 --seed 11 --beats 4 --out outputs
+```
+
+To reproduce the continuation and evaluate both checkpoints on the same
+current MIDI annotations, run
+
+```bash
+python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --resume prog_rock_jazz_fusion_v1 --epochs 12 --learning-rate 0.05 --output fusion_epoch24
+python -m aimusic.ml.evaluate_prior --bundle ./fusion_epoch24 --parent-bundle prog_rock_jazz_fusion_v1 --midi-zip prog_rock_jazz_fusion_v1.0.zip --output evaluation.json
+```
+
+The continuation uses shuffled batches of 256 and seed 29. The manifest
+records the cumulative epoch count, stage settings, parent checkpoint hash,
+archive hash, split version, and MIDI grid version. The earlier checkpoint
+used the previous MIDI grid. The [epoch-24 evaluation](prog-rock-jazz-fusion-epoch24-evaluation.json)
+rescores its parent alongside the continued model and NullPrior on the
+updated grid. The continuation used 105,013 training transitions from 237
+files. On 19,002 held-out transitions from 41 files, mean negative log
+likelihood per transition went from 8.00415 at epoch 12 to 8.00281 at epoch
+24. The uniform NullPrior reference scored
+15.63895. Across the three matched four-beat runs, mean tension error rose
+from 0.2496 to 0.2730 and chord-change rate fell from 0.167 to 0.083.
+All nine reported graph solves converged.
+
+### Second-order history
+
+The 12-EDO bundle `prog_rock_jazz_fusion_order2_epoch24` uses two
+consecutive annotated beats to predict the next beat. Training inserts a
+beginning-of-sequence token at a song start or after a gap. Both orders
+therefore see the same targets. The model uses 8,826 parameters with two
+input positions and 5,914 with one. Both models have 32 hidden units. The
+generic generation CLI reads the history order from the verified bundle.
+
+To reproduce the two-stage schedule in fresh directories, run the commands
+below. Repeat with `--memory-order 1` and distinct output and resume paths
+for the matched control. The first stage uses seed 17 and the second uses
+seed 29. The extra input position starts at zero, so both orders start with
+the same transition probabilities.
+
+```bash
+python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --memory-order 2 --epochs 12 --output order2_epoch12
+python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --memory-order 2 --epochs 12 --learning-rate 0.05 --resume order2_epoch12 --output order2_epoch24
+python -m aimusic.ml.evaluate_prior --midi-zip prog_rock_jazz_fusion_v1.0.zip --bundle order2_epoch24 --compare-bundle order1_epoch24 --compare-bundle prog_rock_jazz_fusion_v1_epoch24 --output memory-order-evaluation.json
+```
+
+On the current MIDI grid, all models were scored on the same 19,002 held-out
+transitions from 41 files (24 progressive rock and 17 jazz/fusion). The matched
+order-1 control used the same parser, examples, seeds and optimizer schedule as
+order 2 throughout training. The original order-1 model used an earlier parser
+for epochs 1 through 12.
+
+| Checkpoint at epoch 24 | Overall NLL | Progressive rock NLL | Jazz/fusion NLL | Mean graph tension MAE |
+| --- | ---: | ---: | ---: | ---: |
+| Original order 1 | 8.0028 | 7.8310 | 8.2896 | 0.2730 |
+| Matched order 1 | 8.0050 | 7.8327 | 8.2925 | 0.2421 |
+| Order 2 | 7.5723 | 7.4678 | 7.7469 | 0.3134 |
+
+Lower values indicate better predictions or closer adherence to the requested
+tension curve. Order 2 reduced mean NLL by 0.433 nats per transition against
+the matched order-1 control and improved all 41 individual files. Resampling
+the 40 normalized titles as paired groups 10,000 times gave a 95% percentile
+interval of 0.328 to 0.542 for this reduction. The graph comparison used
+four-beat MAP paths at seeds 7, 11 and 23, with the same graph budgets and
+each checkpoint's required history. Mean chord-change rates were 0.083 for
+original order 1, 0.333 for matched order 1, and 0.167 for order 2. All solves
+converged. The graph metrics describe these short runs. The [full evaluation](prog-rock-jazz-fusion-memory-order-evaluation.json)
+includes the neutral baseline, per-file likelihoods, artifact hashes, actual
+graph sizes and endpoint adjustments.
+
+### Original 12-epoch run
+
+The trainer assigns whole MIDI files to partitions before building examples.
+It hashes normalized song titles into five buckets and reserves one for
+evaluation. Covers with the same normalized title and numbered versions stay
+together. Identical MIDI content in both partitions raises an error. Training
+uses seed 17 and shuffled batches of 256. Each example consists of two
+consecutive annotated beats in one file. The targets come from the project's
+12-EDO MIDI annotation heuristics. Empty harmonic beats and meters outside
+the tokenizer are skipped. The human ratings in the archive are unused.
+
+The [corpus evaluation](prog-rock-jazz-fusion-evaluation.json) records each
+file's partition, digest, usable transition count and any exclusion. It gives
+held-out log likelihood, per-stream perplexity, chord paths, retained graph
+sizes, and tension error under matched seeds.
+The neutral baseline uses a uniform likelihood for evaluation and its
+constant score for graph construction.
+
+Of the 300 archive members containing MIDI, 237 contributed 104,924 training
+transitions and 41 contributed 18,989 held-out transitions. Two files had
+invalid MIDI events and 20 yielded no consecutive annotated beats. Graph
+values below are averages across seeds 7, 11, and 23 at four beats.
+
+| Prior | Held-out NLL per transition | Chord change rate | Tension MAE | Retained edges |
+| --- | ---: | ---: | ---: | ---: |
+| NullPrior | 15.639 | 0.083 | 0.335 | 916.3 |
+| Corpus-trained neural prior | 8.074 | 0.167 | 0.316 | 1026.0 |
 
 ## Generate and inspect
 
@@ -58,8 +162,7 @@ identical MIDI files across the two directories and reports transition counts
 for both splits. The neural checkpoint must have been trained without the
 held-out corpus. The reference evaluation uses distinct progression templates
 for training and held-out data. Their transpositions can share individual
-chord transitions. The graph ablation compares the trained prior with
-NullPrior using the same generation settings.
+chord transitions. The evaluator runs the trained prior and NullPrior with the same generation settings.
 
 Reference results use 96 held-out transitions and four-beat runs with the
 same seeds (7, 11, 23) and graph budgets per prior. Tension MAE measures

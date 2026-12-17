@@ -758,7 +758,8 @@ def _candidate_generator(
                     ):
                         chord_ids = ((form_chord_id,) if form_chord_id is not None else propose_chord_ids(
                             prev_state, key_id, meter_id, beat_in_bar, bound_lvl,
-                            role_id, groove_id, prior, context, vocabs, edo=edo, time_index=time_index, t=t, tonal_metric=tonal_metric
+                            role_id, groove_id, prior, context, vocabs, edo=edo,
+                            time_index=time_index, t=t, tonal_metric=tonal_metric,
                         ))
                         for chord_id in _shuffled_prioritized(chord_ids):
                             for head_id in _shuffled_prioritized(cache.head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id)):
@@ -952,7 +953,8 @@ def get_valid_next_states(
                         ):
                             for c_id in propose_chord_ids(
                                 prev_state, k_id, m_id, b_in_bar, target_bnd,
-                                r_id, g_id, resolved_prior, context, resolved_vocabs, edo=resolved_edo
+                                r_id, g_id, resolved_prior, context, resolved_vocabs,
+                                edo=resolved_edo, t=t, tonal_metric=tonal_metric,
                             ):
                                 for h_id in propose_head_ids(
                                     c_id, m_id, b_in_bar, target_bnd, r_id, resolved_vocabs

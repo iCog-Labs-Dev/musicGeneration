@@ -9,6 +9,8 @@ from aimusic.scoring.tension import TENSION_MODEL_VERSION
 
 DIAGNOSTICS_SCHEMA_VERSION = "0.2.0"
 
+
+
 @dataclass(frozen=True)
 class TimelineEvent:
     start_time: float

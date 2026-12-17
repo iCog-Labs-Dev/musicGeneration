@@ -120,7 +120,7 @@ class TestPriorContextIntegration(unittest.TestCase):
 
         scalar = HistoryPrior()
         batched = BatchedHistoryPrior()
-        with patch("aimusic.planning.graph.get_valid_next_states", side_effect=propose):
+        with patch("aimusic.planning.candidates.MetricBoundCandidates.__call__", side_effect=propose):
             order_two = self._build(scalar)
             self.assertEqual(order_two, self._build(batched))
             order_one = self._build(HistoryPrior(), config=replace(self.config, memory_order=1))
@@ -146,7 +146,7 @@ class TestPriorContextIntegration(unittest.TestCase):
             with self.subTest(message=message):
                 model = RecordingModel()
                 prior = NeuralPrior(manifest=manifest, model=model, expected_vocabularies=expected)
-                with patch("aimusic.planning.graph.get_valid_next_states") as propose:
+                with patch("aimusic.planning.candidates.MetricBoundCandidates.__call__") as propose:
                     with self.assertRaisesRegex(ValueError, message):
                         self._build(prior, edo=edo, vocabularies=vocabularies)
                     propose.assert_not_called()

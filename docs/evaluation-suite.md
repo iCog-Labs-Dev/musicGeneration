@@ -285,8 +285,7 @@ python -m aimusic.evaluation report --out outputs/benchmarks/m2_section_wise_sb
   Section-wise Method A (MUS-16) is evaluated only by `m2_section_wise_sb` (16/32 beats, 3 seeds, 12-EDO, 4/4,
   distribution endpoints, sampled paths): no 19-EDO, longer horizons, singleton endpoints, the default mixed-meter
   style (which fails), per-section peak memory, or paired confidence intervals (needs at least 5 matched seeds).
-* NGramPrior (MUS-26) and trained neural prior (MUS-27): the `trained_prior` condition reports an
-  explicit failure rather than substituting another prior.
+* The `trained_prior` condition (MUS-27) reports an explicit failure when no trained bundle is configured.
 * Proposal recall (needs an exhaustive-search reference; see `scripts/benchmark_proposal_budget.py`),
   decoder-density ablation, Markov/Viterbi baselines, musical-structure metrics (cadence, motif
   recurrence, voice leading, groove continuity), and `K_max`/`D_max`/budget sweeps (the config supports a

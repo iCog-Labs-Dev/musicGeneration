@@ -19,12 +19,12 @@ from aimusic.core.config import (
     SectioningStrategy,
     StyleConfig,
 )
-from aimusic.core.core_types import BeatState, EndpointDistribution, Layer, Score, musical_state
+from aimusic.core.core_types import BeatState, EndpointDistribution, Layer, Score
 from aimusic.core.rng import RNGKey, allocate_named_keys, random_unit
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderResult
 from aimusic.planning.protocols import CandidateGenerator
-from aimusic.planning.performance import Performance, PlayingState, expand_performance
+from aimusic.planning.performance import Performance, PlayingState, expand_performance, without_history
 from aimusic.core.vocab import TonalContext, Vocabularies, build_tonal_context
 from aimusic.planning.graph import EdgeScoreDiagnostics, SparseGraph, build_sparse_graph
 from aimusic.planning.endpoint_feasibility import (  # noqa: F401  (re-exported)
@@ -1736,19 +1736,19 @@ def run_method_a(
 
     path_edge_diagnostics = graph.diagnostics_for_path(path)
     if resolved_sb.memory_order > 1:
-        path = tuple(musical_state(state) for state in path)
+        path = tuple(without_history(state) for state in path)
         path_edge_diagnostics = tuple(
-            replace(item, source=musical_state(item.source), target=musical_state(item.target))
+            replace(item, source=without_history(item.source), target=without_history(item.target))
             for item in path_edge_diagnostics
         )
         if sampled_path is not None:
             sampled_path = replace(
                 sampled_path,
                 path=path,
-                edges=tuple(replace(edge, source=musical_state(edge.source),
-                                    target=musical_state(edge.target)) for edge in sampled_path.edges),
-                debug=tuple({**item, "source": musical_state(cast(BeatState, item["source"])),
-                             "target": musical_state(cast(BeatState, item["target"]))} for item in sampled_path.debug),
+                edges=tuple(replace(edge, source=without_history(edge.source),
+                                    target=without_history(edge.target)) for edge in sampled_path.edges),
+                debug=tuple({**item, "source": without_history(cast(BeatState, item["source"])),
+                             "target": without_history(cast(BeatState, item["target"]))} for item in sampled_path.debug),
             )
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in endpoints.sections),
@@ -2251,9 +2251,9 @@ def run_section_wise(
         for result in results for item in result.graph.diagnostics_for_path(result.path)
     )
     if sb_config.memory_order > 1:
-        combined = tuple(musical_state(state) for state in combined)
+        combined = tuple(without_history(state) for state in combined)
         edge_diagnostics = tuple(
-            replace(item, source=musical_state(item.source), target=musical_state(item.target))
+            replace(item, source=without_history(item.source), target=without_history(item.target))
             for item in edge_diagnostics
         )
     effective_endpoints = MethodAEndpoints(

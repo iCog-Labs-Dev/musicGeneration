@@ -514,6 +514,8 @@ class PriorContext:
         future_hint_tokens: Optional[StructuralTokenSequence] = None,
         section_guided_proposals: bool = False,
         *,
+        memory_order: Optional[int] = None,
+        bos_padding: int = 0,
         section: Optional[object] = None,
         target_tension: Optional[float] = None,
     ) -> None:
@@ -1191,13 +1193,13 @@ class NeuralPrior:
 
 def supports_prior_target(prior: Prior, stream: str) -> bool:
     """Check whether a prior can score one proposed target stream."""
+    if isinstance(prior, NeuralPriorSession):
+        return prior.supports_target(stream)
     if not getattr(prior, "supports_partial_targets", False):
         return False
     if isinstance(prior, NeuralPrior):
         assert prior.manifest is not None
         return stream in prior.manifest.token_streams
-    if isinstance(prior, NeuralPriorSession):
-        return supports_prior_target(prior._prior, stream)
     return True
 
 
@@ -1208,7 +1210,6 @@ def _checked_scores(scores: Sequence[float], expected: int) -> Tuple[float, ...]
     if any(not isfinite(score) for score in values):
         raise ValueError("prior scoring must return finite scores.")
     return values
-
 
 @dataclass(frozen=True)
 class NeuralPriorScoringStats:
@@ -1237,6 +1238,8 @@ class NeuralPriorSession:
     def supports_partial_targets(self) -> bool:
         return self._prior.supports_partial_targets
 
+    def supports_target(self, stream: str) -> bool:
+        return supports_prior_target(self._prior, stream)
     def _score(self, queries: Sequence[PriorQuery], batch: bool) -> Tuple[float, ...]:
         if self._closed:
             raise RuntimeError("Session already finalized.")
