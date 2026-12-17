@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple
+from typing import Iterator, Optional, Sequence, Tuple
 
 from aimusic.core.core_types import BeatState
 from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, ChordToken, Vocabularies
@@ -116,25 +116,34 @@ def annotate_beat_grid(
     edo: int = 12,
 ) -> Tuple[BeatState, ...]:
     """Convert a beat grid into BeatState annotations using vocabulary-aware heuristics."""
-    return tuple(state for _, state in annotate_beat_grid_indexed(grid, vocabularies, edo=edo))
+    return tuple(state for _, state in annotated_beats(grid, vocabularies, edo=edo))
 
 
 def annotate_beat_grid_indexed(
     grid: MidiBeatGrid, vocabularies: Vocabularies, *, edo: int = 12,
 ) -> tuple[tuple[int, BeatState], ...]:
     """Keep pulse indexes so training can distinguish skipped windows from adjacency."""
-    states: list[tuple[int, BeatState]] = []
+    return tuple(annotated_beats(grid, vocabularies, edo=edo))
+
+
+def annotated_beats(
+    grid: MidiBeatGrid, vocabularies: Vocabularies, *, edo: int = 12,
+) -> Iterator[tuple[int, BeatState]]:
+    """Retain beat indices so corpus training can exclude gaps in the annotations."""
     prev_chord: Optional[ChordToken] = None
 
     meter_labels = {token.label: token.id for token in vocabularies.meters}
 
+    chord_by_pitches: dict[frozenset[int], Optional[ChordToken]] = {}
     for beat in grid.beats:
         meter_id = meter_labels.get(beat.meter_signature)
         if meter_id is None:
             continue
 
         pitch_classes = _pitch_classes_from_midi_notes(beat.harmonic_pitches, edo=edo)
-        chord = _best_chord_token(pitch_classes, vocabularies, edo=edo)
+        if pitch_classes not in chord_by_pitches:
+            chord_by_pitches[pitch_classes] = _best_chord_token(pitch_classes, vocabularies, edo=edo)
+        chord = chord_by_pitches[pitch_classes]
         if chord is None:
             continue
 
@@ -152,7 +161,5 @@ def annotate_beat_grid_indexed(
             head_id=_head_id_for_melody(pitch_classes, chord, vocabularies, edo=edo),
             groove_id=_groove_id(beat, vocabularies),
         )
-        states.append((beat.beat_index, state))
+        yield beat.beat_index, state
         prev_chord = chord
-
-    return tuple(states)

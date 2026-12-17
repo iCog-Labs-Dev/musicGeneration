@@ -26,6 +26,12 @@ from aimusic.scoring.priors import (
 )
 
 BUILTIN_BUNDLE = Path(__file__).parent / "resources" / "symbolic_mlp_v1"
+PACKAGED_BUNDLES = {
+    "builtin": BUILTIN_BUNDLE,
+    "prog_rock_jazz_fusion_order2_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_order2_epoch24"),
+    "prog_rock_jazz_fusion_v1": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1"),
+    "prog_rock_jazz_fusion_v1_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1_epoch24"),
+}
 _ARRAYS = ("input_weights", "input_bias", "output_weights", "output_bias")
 _MAX_METADATA = 1_000_000
 _MAX_CHECKPOINT = 16_000_000
@@ -35,6 +41,13 @@ _MAX_CHECKPOINT = 16_000_000
 class UnavailablePrior(NullPrior):
     reason: str = ""
     requested_bundle: str = ""
+
+
+def checkpoint_digest(prior: NeuralPrior) -> str:
+    hashes = prior.artifact_provenance.get("artifact_hashes")
+    if not isinstance(hashes, dict) or not isinstance(hashes.get("checkpoint"), str):
+        raise ValueError("Expected a verified neural checkpoint digest.")
+    return hashes["checkpoint"]
 
 
 def describe_prior(prior: object) -> dict[str, object]:
@@ -49,6 +62,7 @@ def describe_prior(prior: object) -> dict[str, object]:
             "model_family": prior.manifest.model_family,
             "model_version": prior.manifest.model_version,
             "manifest_version": prior.manifest.manifest_version,
+            "training_metadata": dict(prior.manifest.metadata),
             **dict(prior.artifact_provenance),
         }
     return {"mode": "custom", "model_family": type(prior).__name__}
@@ -196,7 +210,8 @@ def load_trained_neural_prior(
     neutral fallback. Invalid hashes, schemas, values and compatibility fail closed.
     """
     config = inference if inference is not None else InferenceConfig()
-    root = (BUILTIN_BUNDLE if bundle_dir == "builtin" else Path(bundle_dir)).resolve()
+    location = PACKAGED_BUNDLES.get(bundle_dir, Path(bundle_dir)) if isinstance(bundle_dir, str) else bundle_dir
+    root = location.resolve()
     try:
         prior = _load_bundle(root, config)
     except (FileNotFoundError, ImportError) as exc:

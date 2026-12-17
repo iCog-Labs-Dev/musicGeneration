@@ -6,12 +6,13 @@ from unittest.mock import patch
 
 from aimusic.core.config import SBConfig
 from aimusic.core.core_types import (
-    AugmentedBeatState, BeatState, EndpointDistribution, Layer, augment_state, musical_state,
+    AugmentedBeatState, BeatState, EndpointDistribution, Layer, ScoreSection, augment_state, musical_state,
 )
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_VOCABULARIES
 from aimusic.planning.candidates import CandidateGenerationResult
 from aimusic.planning.graph import build_sparse_graph
+from aimusic.planning.performance import AugmentedPlayingState, PlayingState, performance_form, without_history
 from aimusic.planning.plans import MethodARunConfig, run_method_a
 from aimusic.planning.sb import build_sb_problem, solve_sb
 from aimusic.scoring.priors import NullPrior, build_prior_context
@@ -26,6 +27,20 @@ class FixedOrderMemoryTests(unittest.TestCase):
                          augment_state((a, b)).advance(c, 2))
         self.assertNotEqual(augment_state((a, b)), augment_state((d, b)))
         self.assertEqual(musical_state(augment_state((a, b))), b)
+
+    def test_performance_preserves_history_in_graph_and_selected_motif_in_path(self):
+        form = performance_form("progressive-rock", (ScoreSection("Riff", 4, 4, 1),), .8)
+        cfg = MethodARunConfig(total_beats=4, seed=7, use_sampling=True,
+                               sb_config=SBConfig(horizon_t=4, k_max=16, d_max=8, memory_order=2))
+        result, _ = run_method_a(cfg, key=RNGKey(7), performance=form)
+        for t in range(1, 4):
+            selected = result.path[t]
+            self.assertIsInstance(selected, PlayingState)
+            candidates = result.graph.layers[t].states
+            self.assertTrue(all(isinstance(s, AugmentedPlayingState) for s in candidates))
+            self.assertTrue(any(without_history(s) == selected and s.history[-2] == musical_state(result.path[t-1])
+                                for s in candidates))
+            self.assertEqual(result.sampled_path.path[t], selected)
 
     def test_context_contains_history(self):
         a, b = (BeatState(0, 0, 0, 0, i, 0, 0, 0) for i in range(2))

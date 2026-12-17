@@ -256,7 +256,6 @@ def _generate_progressive_rock(
     prior = None
     if args.prior_bundle:
         try:
-            from aimusic.ml.bundle import load_vocabularies_json
             from aimusic.ml.inference import load_trained_neural_prior
             from aimusic.ml.midi_ingest import METER_GRID
         except ImportError:
@@ -267,7 +266,9 @@ def _generate_progressive_rock(
         loaded_prior = load_trained_neural_prior(str(bundle))
         if getattr(args, "prior", True):
             prior = loaded_prior
-        _, _, vocab = load_vocabularies_json(bundle / "vocabularies.json")
+        assert not isinstance(loaded_prior, NullPrior)
+        vocab = loaded_prior.expected_vocabularies
+        assert vocab is not None
         assert loaded_prior.manifest is not None
         metadata = dict(loaded_prior.manifest.metadata)
         if (loaded_prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
@@ -712,8 +713,11 @@ def handle_generate(
         loaded_prior = load_trained_neural_prior(
             prior_bundle, inference=runtime, edo=None if fusion_prog else args.edo,
             vocabularies=None if fusion_prog else build_default_vocabularies(style_config, edo=args.edo),
-            memory_order=sb_config.memory_order,
         )
+        if prior_enabled and not isinstance(loaded_prior, NullPrior):
+            assert loaded_prior.manifest is not None
+            sb_config = dataclasses.replace(sb_config, memory_order=loaded_prior.manifest.memory_order or 1)
+            run_config = dataclasses.replace(run_config, sb_config=sb_config)
         prior_details = describe_prior(loaded_prior)
         prior = loaded_prior
         if fusion_prog and not isinstance(loaded_prior, NullPrior):
@@ -1359,7 +1363,7 @@ def main() -> None:
         "--prior-bundle",
         type=str,
         default=None,
-        help="Use builtin or the directory of a trained prior artifact bundle.",
+        help="Use prog_rock_jazz_fusion_v1_epoch24, prog_rock_jazz_fusion_v1, builtin, or a trained bundle directory.",
     )
     gen_parser.add_argument("--prior-device", choices=("cpu",), default="cpu")
     gen_parser.add_argument("--prior-dtype", choices=("float32", "float64"), default="float32")

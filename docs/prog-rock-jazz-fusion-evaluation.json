@@ -1,0 +1,2060 @@
+{
+  "corpus": "prog_rock_jazz_fusion_v1.0.zip",
+  "archive_sha256": "d2c8e7ab78501d4ea8947e15a5fc23c18d03d3175a7ecbaf7cb17531dfe2f050",
+  "split": "song_title_sha256_mod5_v1",
+  "files": [
+    {
+      "file": "jazz_Antone S Walloch - Bobsled.mid",
+      "sha256": "d2d56eef7a37f0d067dc5a62312d561a82072f6e1db71bebfd0d8c7d34b8742a",
+      "split": "train",
+      "transitions": 429
+    },
+    {
+      "file": "jazz_Antone S Walloch - Car Chase.mid",
+      "sha256": "1b1729a7ef3e99fa64b45a68586e992feac9b59fbeb8900def2a6eda3951c421",
+      "split": "heldout",
+      "transitions": 259
+    },
+    {
+      "file": "jazz_Antone S Walloch - Connie.mid",
+      "sha256": "248aa550fd9bd51b1fd5a2fadc7234c1d504bdb994ee24edc13b015695259a74",
+      "split": "train",
+      "transitions": 282
+    },
+    {
+      "file": "jazz_Antone S Walloch - Fast Lane.mid",
+      "sha256": "7fe76dff103e741cd8ff505a5ad32659ea0204006f934b53d8fccd24ca78779f",
+      "split": "train",
+      "transitions": 276
+    },
+    {
+      "file": "jazz_Antone S Walloch - Just Jazz.mid",
+      "sha256": "f04c08e20f31d631cc59a4fc1c8d328cd0c776d209f2a03556810efb8e0ee7ed",
+      "split": "train",
+      "transitions": 255
+    },
+    {
+      "file": "jazz_Antone S Walloch - No Denaro.mid",
+      "sha256": "f200a66e74b028b418124464d7e626d2e970a06685b9355438200b49076810b5",
+      "split": "heldout",
+      "transitions": 346
+    },
+    {
+      "file": "jazz_Antone S Walloch - Palm Tree.mid",
+      "sha256": "8be0adc621ee2171941a8068f1c657e57d1ff04df7c0aa970672d7d4682bbe89",
+      "split": "heldout",
+      "transitions": 262
+    },
+    {
+      "file": "jazz_Average White Band - Pick Up The Pieces.1.mid",
+      "sha256": "a617374815b0d77d2c0d9ec4e091c1c8bffa675081741b9bdd5b895c912605a7",
+      "split": "heldout",
+      "transitions": 325
+    },
+    {
+      "file": "jazz_Beach Boys - Palisades Park.mid",
+      "sha256": "35ae583c21357b7c5cdd134183ae8e6de4df8cf5abcc8095bed8b710e965a18e",
+      "split": "train",
+      "transitions": 280
+    },
+    {
+      "file": "jazz_Beach Boys - Pasadena.mid",
+      "sha256": "ed74faf07735082f9d2c52b8d10e34e183a8238091aea9ec99ee23d063ab49ca",
+      "split": "train",
+      "transitions": 355
+    },
+    {
+      "file": "jazz_Bob James - Orpheus.mid",
+      "sha256": "d6bd2382c4a8093510389fee82338cf08b5633f8186795674bd13e0ba183729e",
+      "split": "train",
+      "transitions": 272
+    },
+    {
+      "file": "jazz_Chick Corea - 500 Miles High.mid",
+      "sha256": "e271cbc40a8cc80a59150cfc2cb913a72a7c91afb4d1a2297aa27bdf91f8aec4",
+      "split": "train",
+      "transitions": 350
+    },
+    {
+      "file": "jazz_Chick Corea - Mirror, Mirror.mid",
+      "sha256": "a10ae246314ebc755a7d3af33891f360c0ab1641657a7400bb3afc2b721a84a0",
+      "split": "train",
+      "transitions": 247
+    },
+    {
+      "file": "jazz_Chick Corea - No Mystery.mid",
+      "sha256": "16d1f01ec4a1253169b62b1dda21057884dd6fc8d5739df541851657a1b3d0c3",
+      "split": "train",
+      "transitions": 689
+    },
+    {
+      "file": "jazz_Chick Corea - Spain.2.mid",
+      "sha256": "8d08dcd74e09704294fd9733c43b8ddf35552f63a0942276d494ecd6cd415b6a",
+      "split": "train",
+      "transitions": 643
+    },
+    {
+      "file": "jazz_Chick Corea - Spain.mid",
+      "sha256": "91512799d4b824b3d8d9a806cb3f36f7499ac8cbee839497a0a759b3e18b8438",
+      "split": "train",
+      "transitions": 338
+    },
+    {
+      "file": "jazz_Chick Corea - Sundance (Chick Corea).1.mid",
+      "sha256": "a257511df09e3d289029dc1e30cfe730daddafb04b9412ef624fa7df4edddb37",
+      "split": "train",
+      "transitions": 322
+    },
+    {
+      "file": "jazz_Chick Corea - Sundance (Chick Corea).mid",
+      "sha256": "389d003eb29b9f17ee5d160635da399e76d765d5aa0d0d722c011dd24e2561bf",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_Chick Corea - The One Step.mid",
+      "sha256": "b33fb81decd1447332f761053d40cb8912f7767315110d43848740d1bf2fada1",
+      "split": "heldout",
+      "transitions": 108
+    },
+    {
+      "file": "jazz_Crusaders - Streetlife.1.mid",
+      "sha256": "1ec139239ba6114b7e138de53766d6ced7f2ba259dbb4f252603a7b2e80a6217",
+      "split": "train",
+      "transitions": 877
+    },
+    {
+      "file": "jazz_Crusaders - Streetlife.mid",
+      "sha256": "3fcc781b70e8decdb010fa2ebecc47582e5db72e20bdff643736b37624adf4bb",
+      "split": "train",
+      "transitions": 552
+    },
+    {
+      "file": "jazz_Dave Brubeck - Take Five.2.mid",
+      "sha256": "2af0225ca50206087922b71ca81382f37f349e79259859c4b2b7911b673473d1",
+      "split": "heldout",
+      "transitions": 890
+    },
+    {
+      "file": "jazz_Davis Miles - All Blues.mid",
+      "sha256": "299f68165b7c58a7068a7ff2e52c6afb017b1a70802b008c57eb01fe0fbfc90e",
+      "split": "heldout",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_Dionne Warwick - Do You Know the Way to San Jose.mid",
+      "sha256": "ec1bbeecb255b3043ba609b0e7a75654d2092f024520a9a069cc1fa5c9d3868a",
+      "split": "train",
+      "transitions": 254
+    },
+    {
+      "file": "jazz_Dionne Warwick - Heartbreaker.mid",
+      "sha256": "d573118e945880e9214ba6ffdaf2a256d461c4c2507153cc2d506cf0d3df92fb",
+      "split": "heldout",
+      "transitions": 403
+    },
+    {
+      "file": "jazz_Dionne Warwick - Ill Never Love This Way Again.mid",
+      "sha256": "566a9da52388e6c150ccac1a478befcc0960c7fd8fb9de774f648100069b7877",
+      "split": "heldout",
+      "transitions": 244
+    },
+    {
+      "file": "jazz_Dionne Warwick - Walk On By.mid",
+      "sha256": "202d143ce426e3453accab01655ae7e8f1ffd9c7d621bbd7f44b1ef48a049f86",
+      "split": "train",
+      "transitions": 272
+    },
+    {
+      "file": "jazz_Freddy Cannon - Palisades Park.mid",
+      "sha256": "0c1fefcd00e8e21a645e54dd1cc8617f5561cdf1e2895a4ec98620322de26a8c",
+      "split": "train",
+      "transitions": 320
+    },
+    {
+      "file": "jazz_George Benson - Breezin.mid",
+      "sha256": "75b4a2d66ba6a2b0d469d2056fe181f7af3eca6c133c9016d52f296b96d0a412",
+      "split": "train",
+      "transitions": 384
+    },
+    {
+      "file": "jazz_George Benson - Feel Like Making Love.mid",
+      "sha256": "3f10dfd15b80a6b5afb048b450dba2fcd51e1135e8092191681922cdbb3a6711",
+      "split": "train",
+      "transitions": 460
+    },
+    {
+      "file": "jazz_George Benson - Give Me the Night.1.mid",
+      "sha256": "630519be1c4fa5d68c67357f76bbb78129b36e5ea1e4e5d0dcdc0cd84af3b221",
+      "split": "train",
+      "transitions": 305
+    },
+    {
+      "file": "jazz_George Benson - Give Me the Night.mid",
+      "sha256": "4d20a9d16572921ddc98c3e1ff382e36410a60c76d2485f870e07244ae4af463",
+      "split": "train",
+      "transitions": 513
+    },
+    {
+      "file": "jazz_George Benson - In Your Eyes.1.mid",
+      "sha256": "15cda43aabe748dfe383babbb3e7a980037dabf1455cc37eefe631b25629267a",
+      "split": "train",
+      "transitions": 200
+    },
+    {
+      "file": "jazz_George Benson - In Your Eyes.mid",
+      "sha256": "b5c7170f5b5e579bd7aec4e086236fbf830df0a4d8f8176f776b5f0ec3e849d7",
+      "split": "train",
+      "transitions": 194
+    },
+    {
+      "file": "jazz_George Benson - This Masquerade.1.mid",
+      "sha256": "f4ffea08759da4da994969b1db04a5b2cc78ea9940b3b9c0b002c8ad777f6b32",
+      "split": "train",
+      "transitions": 900
+    },
+    {
+      "file": "jazz_George Benson - This Masquerade.mid",
+      "sha256": "d42d0a4bb908c728929cab5e45a11f983f7e25df03b5d5f9f8e17b2305acb501",
+      "split": "train",
+      "transitions": 440
+    },
+    {
+      "file": "jazz_George Benson - This Masquerade_1.mid",
+      "sha256": "0008d3b7fb3f2845026eedfff495f8487c1e7042bdc12d3b1b753ceadee7d19c",
+      "split": "train",
+      "transitions": 418
+    },
+    {
+      "file": "jazz_George Michael - Dont Let The Sun Go Down On Me.mid",
+      "sha256": "0795b48e7eae8fa31e5a2f9a89c2bafc3951a6a95d85aea4abd7ea7908c625dc",
+      "split": "train",
+      "transitions": 373
+    },
+    {
+      "file": "jazz_George Michael - Faith.1.mid",
+      "sha256": "c576b14dffe7823e885f0d844e16c6c43dd1cd5e0df84094984093395e47f7e8",
+      "split": "train",
+      "transitions": 260
+    },
+    {
+      "file": "jazz_George Michael - Faith.mid",
+      "sha256": "f752c895c47a9af9eaf2d9d63c3ed82c42a8b53cf17ee656ad8c6f9dd13a97e0",
+      "split": "train",
+      "transitions": 514
+    },
+    {
+      "file": "jazz_George Michael - Faith_1.mid",
+      "sha256": "084b09550126205823e60cb2a5b1656b09994d9fe3e2f21f295766ea377e6ad9",
+      "split": "train",
+      "transitions": 260
+    },
+    {
+      "file": "jazz_George Michael - Fast Love.mid",
+      "sha256": "d96524d40ad2292c06cea5cd0faf6b199b0a416f8c509e6f101c9349ed90705d",
+      "split": "train",
+      "transitions": 535
+    },
+    {
+      "file": "jazz_George Michael - Father Figure.mid",
+      "sha256": "ad9bf9ceb7415dd1c9023fa540c61666932252b89ea05fe63a0b1e7010c4d880",
+      "split": "train",
+      "transitions": 460
+    },
+    {
+      "file": "jazz_George Michael - Jesus To A Child.mid",
+      "sha256": "8fc4da7646d367d1141228eb5a9bf4c0a8ee22489d50c3b3caa629167bcfa692",
+      "split": "train",
+      "transitions": 359
+    },
+    {
+      "file": "jazz_George Michael - One More Try.mid",
+      "sha256": "feeebad362b60f4f172043710a9449e727a891d4ab0aa59a2131c010c23805c4",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_George Michael - Outside.mid",
+      "sha256": "69b2689d7a2d14b33375d2b8e239838d03247c685409162e4c22b9f4e7f55dd8",
+      "split": "heldout",
+      "transitions": 575
+    },
+    {
+      "file": "jazz_Herbie Hancock - Chameleon.mid",
+      "sha256": "531f1afa270ad914458228c3e1ec73ee6579eb449587247531b599c337d9d36e",
+      "split": "train",
+      "transitions": 149
+    },
+    {
+      "file": "jazz_Herbie Hancock - My Funny Valentine.mid",
+      "sha256": "a3e889b800233557f528a03d85db278a65ce1e7fd5d55c5b39b39893dce5426b",
+      "split": "heldout",
+      "transitions": 294
+    },
+    {
+      "file": "jazz_Herbie Hancock - Rock It.mid",
+      "sha256": "7d9499719ba6e2b7e6a1f41dad22b87d46e6db79d3e387d783cf0d5c6c4ffb68",
+      "split": "train",
+      "transitions": 580
+    },
+    {
+      "file": "jazz_Jamiroquai - Alright.mid",
+      "sha256": "afd87531055904b42891a5338cffb50bc7e08232547e46cf190c06737aaff44d",
+      "split": "train",
+      "transitions": 418
+    },
+    {
+      "file": "jazz_Jamiroquai - Blow Your Mind.1.mid",
+      "sha256": "01304b4c0669530016ef41a0281d2a5d6002534b76a223239d51883dbb42c5b4",
+      "split": "train",
+      "transitions": 417
+    },
+    {
+      "file": "jazz_Jamiroquai - Blow Your Mind.mid",
+      "sha256": "5779f2869b28a31f1e2d8ee4969c7a59591d8f899f18670e6042e836234c7f01",
+      "split": "train",
+      "transitions": 417
+    },
+    {
+      "file": "jazz_Jamiroquai - Canned Heat.mid",
+      "sha256": "857c5963c34b48f1444c5f4a09e6daf69b8cfae0e485577cce706a222072fbab",
+      "split": "train",
+      "transitions": 421
+    },
+    {
+      "file": "jazz_Jamiroquai - Deeper Underground.1.mid",
+      "sha256": "f7f00eceeb095d0fb332e6018e2e4e3e88f30debbc1c451ae726aba701e497d5",
+      "split": "train",
+      "transitions": 337
+    },
+    {
+      "file": "jazz_Jamiroquai - Deeper Underground.2.mid",
+      "sha256": "c135d04167c097f9b6846e41d9e0120c78bb1f01fc21aa60df4cad121bd6e1cd",
+      "split": "train",
+      "transitions": 337
+    },
+    {
+      "file": "jazz_Jamiroquai - Deeper Underground.mid",
+      "sha256": "565464d353f2a847e8695bd9846a2227ca577118d4a39bf8349e4838ebb385ac",
+      "split": "train",
+      "transitions": 337
+    },
+    {
+      "file": "jazz_Jamiroquai - Love Foolosophy.mid",
+      "sha256": "dcdd86f94dd7b903cd665c27c959328b6dca5fa1b8bf3c347fd631c7916ed085",
+      "split": "heldout",
+      "transitions": 477
+    },
+    {
+      "file": "jazz_Jamiroquai - Mr Moon.mid",
+      "sha256": "f120ef29440a55bbf8569bad74d628f3027ee7d18a2d6d8b29b3e58236f7bfba",
+      "split": "train",
+      "transitions": 505
+    },
+    {
+      "file": "jazz_Jamiroquai - Too Young to Die.1.mid",
+      "sha256": "6ddc55fd711d16cd1584edef945ca67a9c636add1d078bd6d367a1c2df177b9a",
+      "split": "train",
+      "transitions": 572
+    },
+    {
+      "file": "jazz_Jamiroquai - Too Young to Die.2.mid",
+      "sha256": "6875d562960fe069c03759ab3b8c311450827a63caa556a8c01528464c8862d2",
+      "split": "train",
+      "transitions": 572
+    },
+    {
+      "file": "jazz_Jamiroquai - Too Young to Die.mid",
+      "sha256": "f5994cb7f1b6bbb4810e99e292a694597ae62cd142a5f4e1c7925aa1201a63d8",
+      "split": "train",
+      "transitions": 572
+    },
+    {
+      "file": "jazz_Jamiroquai - Virtual Insanity.mid",
+      "sha256": "c8ccee9a73b511cb7feb2f8176166e45bb92c3c91e05fddb51c6f65d37cdce62",
+      "split": "heldout",
+      "transitions": 230
+    },
+    {
+      "file": "jazz_Jamiroquai - When You Gonna Learn (Digeridoo).mid",
+      "sha256": "8b9e1b116fe3a08e6477598003a352af27c7bf3c35bef657b1aa69a012bad319",
+      "split": "train",
+      "transitions": 336
+    },
+    {
+      "file": "jazz_Jan & Dean - The Little Old Lady (From Pasadena).mid",
+      "sha256": "9b6f4bd9d4105f5992ee2ae89ba2a2ff0a60f3717e02f19b42d7ed5434bb1535",
+      "split": "train",
+      "transitions": 342
+    },
+    {
+      "file": "jazz_Kenny G - Songbird.1.mid",
+      "sha256": "b46698ea1cc01860739581a4cc1518ff6efdcbff69607c35f8076f7d9e941b07",
+      "split": "train",
+      "transitions": 237
+    },
+    {
+      "file": "jazz_Kenny G - Songbird.mid",
+      "sha256": "93713c7a39b90a81053790f16a732539450dfabb561390fd4d0c3763db67f45f",
+      "split": "train",
+      "transitions": 237
+    },
+    {
+      "file": "jazz_Lionel Richie - Dancing on the Ceiling.mid",
+      "sha256": "694fee3e3b1159676f849d19fecf8579d89d07d7c8b995bebb64133f397eb390",
+      "split": "train",
+      "transitions": 581
+    },
+    {
+      "file": "jazz_Lionel Richie - Hello.mid",
+      "sha256": "b79a2927c99bb6e0a660a6569acb57b97d345db179d6e5cf53ddf664aba00992",
+      "split": "train",
+      "transitions": 63
+    },
+    {
+      "file": "jazz_Lionel Richie - Three Times A Lady.mid",
+      "sha256": "53364fd961581d0dfaf4156cda9937fcfa032c36067f55a264d32e0e379b8081",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_Louis Armstrong - (What a) Wonderful World.1.mid",
+      "sha256": "f4e38023a54970379f926cbed3ac5e66a27c7d7d5e20562b3684fd63a83da501",
+      "split": "train",
+      "transitions": 150
+    },
+    {
+      "file": "jazz_Louis Armstrong - (What a) Wonderful World.mid",
+      "sha256": "6367410bbaefcbed8fcfba278c1ebfc4e54e64a81e6b962cdfad00ee1f12a5f8",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_Louis Armstrong - Hello, Dolly!.mid",
+      "sha256": "885cb54e15fa0bd1deffa5b18a268385af12121dfc47adc13c7e6ef1c06d7a9d",
+      "split": "train",
+      "transitions": 298
+    },
+    {
+      "file": "jazz_Louis Armstrong - What A Wonderful World.mid",
+      "sha256": "afe7bf515a80568c39135cf9a15ee1b0d087b1cef30ca69beb4af7e23dfeb485",
+      "split": "train",
+      "transitions": 150
+    },
+    {
+      "file": "jazz_Michael Jackson - Black or White.mid",
+      "sha256": "43469c0ca7876a0265c2ea015e3b9950557eeb037def919d170ccf38717add3b",
+      "split": "train",
+      "transitions": 341
+    },
+    {
+      "file": "jazz_Michael Jackson - Remember the Time.mid",
+      "sha256": "449528c8711227a8cfd323593bb7fda3886ff7789da541bbaf59da00e0aa25e8",
+      "split": "train",
+      "transitions": 250
+    },
+    {
+      "file": "jazz_Michael Jackson - The Girl Is Mine.mid",
+      "sha256": "a3a3f05d1ee41af16e5770d09d19a644a558fae28f644a91ee62d6c2de969fd8",
+      "split": "train",
+      "transitions": 389
+    },
+    {
+      "file": "jazz_Michael Jackson - The Lady in My Life.mid",
+      "sha256": "d0fbeafb58f288f5290f1f054def93544b294f965f2f6045da65c6f160da17cb",
+      "split": "train",
+      "transitions": 294
+    },
+    {
+      "file": "jazz_Michael Jackson - The Way You Make Me Feel.mid",
+      "sha256": "40fb5da4790255166fafeb60ac52b4b59f485ba8cb4362591f1a3d09d110ddc3",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "jazz_Michael Jackson - Thriller.mid",
+      "sha256": "f2009a24cfe9937c20a875c710da9584be618229477aa472228f3c7a3a8c5e3f",
+      "split": "train",
+      "transitions": 639
+    },
+    {
+      "file": "jazz_Nina Simone - My Baby Just Cares for Me.1.mid",
+      "sha256": "c8e6f960ae14c0a2b6b157540f4112f5c2e00e9e733c285c3e6daf63fe794832",
+      "split": "train",
+      "transitions": 406
+    },
+    {
+      "file": "jazz_Nina Simone - Since I Fell for You.mid",
+      "sha256": "d059cbb0968e6701c0f831f87a42c66986ae372f6095e074ad599d8de9ef965a",
+      "split": "train",
+      "transitions": 453
+    },
+    {
+      "file": "jazz_Oscar Peterson - East of the Sun.mid",
+      "sha256": "1781594f58a77d7bc8a3a60a9a0bf32d998f7cc542cb4e5a5cc706b9343c0dc3",
+      "split": "train",
+      "transitions": 380
+    },
+    {
+      "file": "jazz_Oscar Peterson - I Want to Be Happy.mid",
+      "sha256": "82c84b9b3cb6b40a25a0a63f10b0f696a27a937f6ae169be8055ff87a31720b1",
+      "split": "train",
+      "transitions": 493
+    },
+    {
+      "file": "jazz_Oscar Peterson - Ive Got a Crush on You.mid",
+      "sha256": "67a1166dec6cfba2f8dbf7bed845cb4f3c26224ec0b80f8b32b5c3b27f597fef",
+      "split": "train",
+      "transitions": 226
+    },
+    {
+      "file": "jazz_Oscar Peterson - John Browns Body.mid",
+      "sha256": "e331168cf3f5a33c059d9f0c2c5d140dd27cb577d5fdd833559cc175ce3bf3b2",
+      "split": "train",
+      "transitions": 509
+    },
+    {
+      "file": "jazz_Oscar Peterson - This Cant Be Love.mid",
+      "sha256": "bb1eceba1cb5b634dd54bccbbe64c4ce0c5f3e1811c7e188d814e3c29868aedb",
+      "split": "heldout",
+      "transitions": 544
+    },
+    {
+      "file": "jazz_Oscar Peterson - When Your Lover Has Gone.mid",
+      "sha256": "80123f15436acd7193e157e12da6a41719e3aede8da03d08a17901cfc7ffbf9a",
+      "split": "train",
+      "transitions": 407
+    },
+    {
+      "file": "jazz_Oscar Peterson - Witchcraft.mid",
+      "sha256": "7e703461e64780909487131abbb0d8b05d00327a80a371d161faaad269253744",
+      "split": "train",
+      "transitions": 329
+    },
+    {
+      "file": "jazz_Oscar Peterson - Young and Foolish.mid",
+      "sha256": "a0f5e461f5dc30f088383170e5b27d7d9a29317054ad7188a37ca2c4d69513d2",
+      "split": "train",
+      "transitions": 239
+    },
+    {
+      "file": "jazz_Pat Metheny - American Garage.mid",
+      "sha256": "420790730b0fad5e564c9c170bb014602f510c7fb06dcfce711b74244a216bb1",
+      "split": "train",
+      "transitions": 449
+    },
+    {
+      "file": "jazz_Robert Miles - Children.5.mid",
+      "sha256": "d28842812aff85b5bbb09646285ae603849abf2ec45bc48b47e9ef662cddea00",
+      "split": "train",
+      "transitions": 530
+    },
+    {
+      "file": "jazz_Robert Miles - Children.9.mid",
+      "sha256": "1111576178940015bb5226b1ce0a39ffd4984ee7fd107d99a79423645903d336",
+      "split": "train",
+      "transitions": 544
+    },
+    {
+      "file": "jazz_Robert Miles - Children.mid",
+      "sha256": "76c74b54864574a04d7c40e7726395c183d1e4e8e1c5c64a6f8381b5cf69101c",
+      "split": "train",
+      "transitions": 915
+    },
+    {
+      "file": "jazz_Robert Miles - Fable (Dream version).mid",
+      "sha256": "3206fb4fdb4b750e2d28dc116642a830cfcb825dd0e65c2de3a9e030d1be1c45",
+      "split": "train",
+      "transitions": 875
+    },
+    {
+      "file": "jazz_Sade - Cherry Pie.mid",
+      "sha256": "e37aa8794b84e42c6ad3060dcff9b2f84dab323bbbb01d8f51fb121fc83d5c03",
+      "split": "train",
+      "transitions": 486
+    },
+    {
+      "file": "jazz_Sade - Smooth Operator.1.mid",
+      "sha256": "d06c614c0875ed0b639bf1ea421a84001998f1b00e1bafc3d139592f815931fe",
+      "split": "train",
+      "transitions": 567
+    },
+    {
+      "file": "jazz_Sade - Smooth Operator.mid",
+      "sha256": "8ec29e71cfeee91e8fd1c65e3304180221f08cafe365707f4c2ce0bb86029611",
+      "split": "train",
+      "transitions": 567
+    },
+    {
+      "file": "jazz_Sade - Why Cant We Live Together.mid",
+      "sha256": "68c26d4e383b2863790f5ba0504f6ca39f413e289636eefc753c51f3aa33c6f5",
+      "split": "train",
+      "transitions": 509
+    },
+    {
+      "file": "jazz_Santana - Black Magic Woman   Gypsy Queen.1.mid",
+      "sha256": "75e5acd31d4a40826ed2a82fac7263db6cc94c4e01200027d9cac6e6dcc6453b",
+      "split": "train",
+      "transitions": 385
+    },
+    {
+      "file": "jazz_Santana - Europa (Earths Cry Heavens Smile).mid",
+      "sha256": "24510c9ff9860f8e43906995068174b3fa1e2d407f4ca54b7d885e43d289f7be",
+      "split": "train",
+      "transitions": 400
+    },
+    {
+      "file": "jazz_Santana - Everybodys Everything.mid",
+      "sha256": "69d1ebbe7abb4e275ff3527c40b3ad467929eccddff4ec6cc4d1d77a461c4a1c",
+      "split": "train",
+      "transitions": 454
+    },
+    {
+      "file": "jazz_Santana - Evil Ways.mid",
+      "sha256": "70b5a03fcf3e3adbdff5c5ae53f85ec9e27eb3c0d6235748607fb8cfc0dcd6e6",
+      "split": "train",
+      "transitions": 478
+    },
+    {
+      "file": "jazz_Santana - Hope Youre Feeling Better.mid",
+      "sha256": "639f4a397cbaf6e6c97897e07d79e8ff46c5b282b508de5bf5f24b94521310b9",
+      "split": "train",
+      "transitions": 332
+    },
+    {
+      "file": "jazz_Santana - Jingo.mid",
+      "sha256": "148833759e5fe9c4b4e2a00b735f28362fe1bb66d52673b8c011f33bebd61340",
+      "split": "train",
+      "transitions": 482
+    },
+    {
+      "file": "jazz_Santana - Maria Maria.1.mid",
+      "sha256": "3e022a1ca656f02b1155a2109f92002b84ac12c08d8d59e9342926c09c90a0aa",
+      "split": "train",
+      "transitions": 391
+    },
+    {
+      "file": "jazz_Santana - Maria Maria.2.mid",
+      "sha256": "baad1cc5d4a56ab3d69b8f03f436b89f7880f7120a0226bd506e55bf9a3d299c",
+      "split": "train",
+      "transitions": 391
+    },
+    {
+      "file": "jazz_Santana - Oye Como Va.1.mid",
+      "sha256": "ddad6bd4df64b04bb64c57014963dd8f4db61e5c63dab00ba1d309a2b6e94a80",
+      "split": "train",
+      "transitions": 499
+    },
+    {
+      "file": "jazz_Santana - Samba Pa Ti.mid",
+      "sha256": "83bf3b15665bb0ad5b0deaacb363c187276e8accdbdcd2f46b2ae1c9b0f9781c",
+      "split": "train",
+      "transitions": 312
+    },
+    {
+      "file": "jazz_Santana - Shes Not There.2.mid",
+      "sha256": "209397371945f41ac2513068756850ebb2d71736e6ebd333cbf6d93f4fd54d28",
+      "split": "train",
+      "transitions": 307
+    },
+    {
+      "file": "jazz_Santana - Shes Not There.mid",
+      "sha256": "0e78e506bf2723dac08359db27e5db1d0af4b65930a1bdb0c915d98c02186837",
+      "split": "train",
+      "transitions": 307
+    },
+    {
+      "file": "jazz_Santana - Smooth.2.mid",
+      "sha256": "0d7b156d48826babf969d58b6d4b6a7172048bbf90efd9e461c41bc9086775d7",
+      "split": "train",
+      "transitions": 554
+    },
+    {
+      "file": "jazz_Santana - Smooth.mid",
+      "sha256": "e0f9c71d2bf01d24405f15663e639ed097326a71d121c09e2e24388fad9a6ce2",
+      "split": "train",
+      "transitions": 556
+    },
+    {
+      "file": "jazz_Santana - Songs of Freedom.mid",
+      "sha256": "0e1ebef1739b2448332c739be4d498c32378f23f46d223411a24d76b049c9de4",
+      "split": "train",
+      "transitions": 539
+    },
+    {
+      "file": "jazz_Santana - The Game of Love.mid",
+      "sha256": "58b3b0dc451310b4c6941743fb4e3dc17893f8c47f7dcacf5c0d149e9ace7d55",
+      "split": "heldout",
+      "transitions": 496
+    },
+    {
+      "file": "jazz_Spyro Gyra - Morning Dance.mid",
+      "sha256": "1ac728b6c11200d715561d656e7ee503482256569c8fcdab279ba41b21973197",
+      "split": "train",
+      "transitions": 403
+    },
+    {
+      "file": "jazz_Spyro Gyra - Swamp Thing.mid",
+      "sha256": "6a8e0ce97048b5221f62961889333ef9194841f771b79abdb65355df0e48a0bc",
+      "split": "train",
+      "transitions": 276
+    },
+    {
+      "file": "jazz_Steely Dan - Aja.3.mid",
+      "sha256": "bb888927e9e0677838efeb8f7f1103c5ba638a846ef788412d1f164ae4e6aa50",
+      "split": "train",
+      "transitions": 615
+    },
+    {
+      "file": "jazz_Steely Dan - Aja.4.mid",
+      "sha256": "b39bd3574b87b0113543f401473b046341613a1ef937c0a2adf9de60aba5f507",
+      "split": "train",
+      "transitions": 615
+    },
+    {
+      "file": "jazz_Steely Dan - Aja.mid",
+      "sha256": "7e1e5292422d5c98911b21da2c2b2f4cbafde8ff220607e6a50f62ac47522efb",
+      "split": "train",
+      "transitions": 615
+    },
+    {
+      "file": "jazz_Steely Dan - Black Friday.1.mid",
+      "sha256": "6fcd6f4e09da7b1ee54a93edb29822169907be921ba066f5e9d678ed1bc08e3d",
+      "split": "train",
+      "transitions": 585
+    },
+    {
+      "file": "jazz_Steely Dan - Bodhisattva.mid",
+      "sha256": "4a6e5af1ee12e46b45f96321afcaac2c7c15c257d2239303a5f38ead6603af8f",
+      "split": "train",
+      "transitions": 525
+    },
+    {
+      "file": "jazz_Steely Dan - Deacon Blues.1.mid",
+      "sha256": "f4b333e28e7571982d87002f9a22a5773e25a43babebd2decf96cf82b8a16aed",
+      "split": "heldout",
+      "transitions": 485
+    },
+    {
+      "file": "jazz_Steely Dan - Deacon Blues.mid",
+      "sha256": "91e7e24f3a3ef3ddbbf6b823c0839d3488dfa97c3aa0a74603c5589a377cc6c9",
+      "split": "heldout",
+      "transitions": 791
+    },
+    {
+      "file": "jazz_Steely Dan - Do It Again.1.mid",
+      "sha256": "b315e9f924fd319fe26c900fddd3e4433b4592bf82df3c831405c4eab8a0423e",
+      "split": "train",
+      "transitions": 686
+    },
+    {
+      "file": "jazz_Steely Dan - Do It Again.3.mid",
+      "sha256": "3afbd669426ecc71c849f066e389d25db322e0657f9fc66fbf14a7d51a7ee2b9",
+      "split": "train",
+      "transitions": 686
+    },
+    {
+      "file": "jazz_Steely Dan - Do It Again.mid",
+      "sha256": "5adb6a6ff4e0ba64028aaf6eb33c416242483b4821fbbc4c5b7ea1cc0274193f",
+      "split": "train",
+      "transitions": 686
+    },
+    {
+      "file": "jazz_Steely Dan - FM.1.mid",
+      "sha256": "ce88a563e371c523adb134ac9181bc2cc14c6772f71332b79b3adda5914fbdee",
+      "split": "train",
+      "transitions": 483
+    },
+    {
+      "file": "jazz_Steely Dan - FM.2.mid",
+      "sha256": "c22fb3fed2d82e8690ed6b286c604a83cd3f65505584361c5561512fdda5e299",
+      "split": "train",
+      "transitions": 483
+    },
+    {
+      "file": "jazz_Steely Dan - FM.3.mid",
+      "sha256": "4431d8aa51f7fe98b9b208040f89fc66b2dc058c38a482aca1dacbc437a859c9",
+      "split": "train",
+      "transitions": 483
+    },
+    {
+      "file": "jazz_Steely Dan - FM.4.mid",
+      "sha256": "88c33557a629ba57d711024081040d3e5299c1ef5c2ba7abe4c31d8837e9fa02",
+      "split": "train",
+      "transitions": 483
+    },
+    {
+      "file": "jazz_Steely Dan - Hey Nineteen.2.mid",
+      "sha256": "b0e9f6b595b7462cb798676f8ac1ae7a252da2f768c6efff87af350a21eea077",
+      "split": "train",
+      "transitions": 505
+    },
+    {
+      "file": "jazz_Steely Dan - Josie.1.mid",
+      "sha256": "ccb5474c8ddf65e164a47ee082565580eebe9881b4f8495288ebb08ffe6068eb",
+      "split": "train",
+      "transitions": 479
+    },
+    {
+      "file": "jazz_Steely Dan - Josie.mid",
+      "sha256": "c4d01a5ed33411a313b9548946ad924c67ed2bf093d0ceaf0dece27c0a52404d",
+      "split": "train",
+      "transitions": 475
+    },
+    {
+      "file": "jazz_Steely Dan - Kid Charlemagne.2.mid",
+      "sha256": "59fcb161e7d2334026d109acbf8df7d960cec6cf31c78143d54f7658801e057f",
+      "split": "train",
+      "transitions": 426
+    },
+    {
+      "file": "jazz_Steely Dan - Kid Charlemagne.4.mid",
+      "sha256": "83bf52710a183828826e5cf5c3f21dffa1ef36d0bd822d46c46deca04a97f94e",
+      "split": "train",
+      "transitions": 426
+    },
+    {
+      "file": "jazz_Steely Dan - My Old School.1.mid",
+      "sha256": "41eede67e42191ce29d06982872b10eb54e1c23f4c31753a24c1e4167d798e4c",
+      "split": "train",
+      "transitions": 715
+    },
+    {
+      "file": "jazz_Steely Dan - My Old School.mid",
+      "sha256": "5781b7dcf688056673227915bfbb27e546fd8de61f514348a2f51334ec5eeaaa",
+      "split": "train",
+      "transitions": 715
+    },
+    {
+      "file": "jazz_Steely Dan - Peg.1.mid",
+      "sha256": "c24c7b9771f24ee99408161e60de788faaa0cc59ec677e204da15d8f3a5af0c9",
+      "split": "train",
+      "transitions": 415
+    },
+    {
+      "file": "jazz_Steely Dan - Peg.2.mid",
+      "sha256": "4f53da924d960e67d0a07a5f59c5d927be3896ddee8143f12075cb1dc828d7b2",
+      "split": "train",
+      "transitions": 415
+    },
+    {
+      "file": "jazz_Steely Dan - Peg.3.mid",
+      "sha256": "ed09432b119aea4c0f38c1f5844b8470c93db48be0e0764adf93cfa6af39cab9",
+      "split": "train",
+      "transitions": 415
+    },
+    {
+      "file": "jazz_Steely Dan - Pretzel Logic.1.mid",
+      "sha256": "8853b118636c082861f3b2945ba534a13429612e507d9d3a7552d2de8c1d07b5",
+      "split": "train",
+      "transitions": 393
+    },
+    {
+      "file": "jazz_Steely Dan - Reeling in the Years.1.mid",
+      "sha256": "05f36b5442dafcf832a1fb23f9eca435037a9e573d2c4080b9eeea45681aef05",
+      "split": "train",
+      "transitions": 552
+    },
+    {
+      "file": "jazz_Steely Dan - Reeling in the Years.2.mid",
+      "sha256": "36a2a34897c0b3dd57bd023117cc84df5f7e65f5bb1c3d027fbf946925783809",
+      "split": "train",
+      "transitions": 567
+    },
+    {
+      "file": "jazz_Steely Dan - Reeling in the Years.mid",
+      "sha256": "5386dfb6936d3bbe31cdf67c08c142f4f6734c8a5e31f3aa527c6d57efb04fff",
+      "split": "train",
+      "transitions": 567
+    },
+    {
+      "file": "jazz_Steely Dan - Rikki Dont Lose That Number.2.mid",
+      "sha256": "28b5a0516653ee48bffdd535e98c8f3d50aceccf6d2abf43bf6cdc9facbcea26",
+      "split": "train",
+      "transitions": 466
+    },
+    {
+      "file": "jazz_Steely Dan - Rikki Dont Lose That Number.4.mid",
+      "sha256": "0b0e4e14f270d02c2e4e0828fab7227e4e31b44bfd77f87cec2d92f58c21b255",
+      "split": "train",
+      "transitions": 464
+    },
+    {
+      "file": "jazz_Steely Dan - Rikki Dont Lose That Number.mid",
+      "sha256": "7de33f9d3db9dd99229a63024c77638a4c1a542ed33c0ee7ec0210040650b669",
+      "split": "train",
+      "transitions": 476
+    },
+    {
+      "file": "jazz_Swing Out Sister - Am I the Same Girl.mid",
+      "sha256": "ef904464976bfbbf41308d960200b0424d39e45d4431c8e96ffaa9e1c93a58c3",
+      "split": "heldout",
+      "transitions": 389
+    },
+    {
+      "file": "jazz_The Brecker Brothers - Lovely Lady.mid",
+      "sha256": "7ac081a9bb60d82362520889e2f6cb728c3be7a53b5758bf8c1471e3c347b458",
+      "split": "train",
+      "transitions": 245
+    },
+    {
+      "file": "jazz_UZEB - Noisy Nights.mid",
+      "sha256": "4c29cadf0be404c9745004be0fdb4d7a356ae415fe3af724ef318a91325f45c5",
+      "split": "train",
+      "transitions": 508
+    },
+    {
+      "file": "prog_Alan Parsons Project - Eye In The Sky.mid",
+      "sha256": "c9f09dbaff2c3d361f21064792ab20053714c209a61dc8a867fcb3e222bedf91",
+      "split": "heldout",
+      "transitions": 488
+    },
+    {
+      "file": "prog_Beatles - Yes It Is.mid",
+      "sha256": "5d6209f5dddd136e431f71d1237543c57100b01608c374bf21617d27baefe8fe",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Bone - Look Into My Eyes.mid",
+      "sha256": "0c10f93660eaa88a53a27bd7f615be3ab9f6855cfb0f07879e8be25398915376",
+      "split": "train",
+      "transitions": 507
+    },
+    {
+      "file": "prog_Bruce Springsteen - Streets of Philadelphia.2.mid",
+      "sha256": "48b4e354b27706a73a4501637175d4c58bf5e6d8ee922e3bd7beee2caea45743",
+      "split": "train",
+      "transitions": 179
+    },
+    {
+      "file": "prog_Carmen Eric - Hungry Eyes.mid",
+      "sha256": "722992797c6f650d5af9fb25141e03a6a3d2c10e446eec4f891eac70b7880ca9",
+      "split": "train",
+      "transitions": 433
+    },
+    {
+      "file": "prog_Carnes Kim - Bette Davis Eyes.mid",
+      "sha256": "dcd71261116353f326f8049b0b59be500b9cf643332c8526729af96f212e1c9c",
+      "split": "train",
+      "transitions": 404
+    },
+    {
+      "file": "prog_Carpenters - Yesterday Once More (Reprise).1.mid",
+      "sha256": "6b76c47160c9e29a980fc524addaca94c3e9cb2422ac643e95de786f1d076536",
+      "split": "train",
+      "transitions": 369
+    },
+    {
+      "file": "prog_Genesis - Abacab.mid",
+      "sha256": "23891c2c41561ff58d5e71fd3c6be0d87d2bb846d1e5a44505c0d3a20ee5d79d",
+      "split": "train",
+      "transitions": 523
+    },
+    {
+      "file": "prog_Genesis - Afterglow.1.mid",
+      "sha256": "7935ee4a0f2c15b4eca2b5f082f72b19671ecda3e1ac7622acad92da3723f3ca",
+      "split": "train",
+      "transitions": 364
+    },
+    {
+      "file": "prog_Genesis - Another Record.mid",
+      "sha256": "5383a6f3e8c6d6fc39ea2a5d11bbc6d990a7a80f33c89b1161366f8ad42799a2",
+      "split": "train",
+      "transitions": 362
+    },
+    {
+      "file": "prog_Genesis - Calling All Stations.mid",
+      "sha256": "5646c11088077f078cbd6f290fde244583336114a03281c1a4b532a64d986c88",
+      "split": "train",
+      "transitions": 496
+    },
+    {
+      "file": "prog_Genesis - Carpet Crawl.mid",
+      "sha256": "b7d4b383c18b632cce595bd3ff989c98f227bbd199c47e9121c6e2eae760926f",
+      "split": "heldout",
+      "transitions": 443
+    },
+    {
+      "file": "prog_Genesis - Domino.1.mid",
+      "sha256": "d5ef87294d895873de70099ede359838b78cd5ee6e2addd80c7d5fa8116f82a3",
+      "split": "train",
+      "transitions": 1257
+    },
+    {
+      "file": "prog_Genesis - Entangled.mid",
+      "sha256": "4bf20b76aa9c1192454c2dcc223ea00cc781c931c9af60e23924e5b0d48e376e",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Genesis - Firth of Fifth.1.mid",
+      "sha256": "bb9a2c11f8a872ceb21a3e618240e6ae8b01a794a868c32f2a230473fbf059cd",
+      "split": "train",
+      "transitions": 576
+    },
+    {
+      "file": "prog_Genesis - Heathaze.mid",
+      "sha256": "f0bb97023af9d9f79399fcd1b6b82736e8065444d6ffd522c3835bfe797c7e8a",
+      "split": "train",
+      "transitions": 505
+    },
+    {
+      "file": "prog_Genesis - Hold On My Heart.1.mid",
+      "sha256": "52e3a7df5b8b91b054b12c915bedb2ac5be22a0e62aa9de32aaace5c41d72579",
+      "split": "train",
+      "transitions": 366
+    },
+    {
+      "file": "prog_Genesis - Horizons.mid",
+      "sha256": "ec2b74953fb38a3ec5a619bc81ff9a22c2390f0ead3fee5d7748a93508822bc2",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Genesis - In Too Deep.4.mid",
+      "sha256": "49cc116759107afd238968982182544f35bf782fae74fab9dced16f60c53df93",
+      "split": "train",
+      "transitions": 499
+    },
+    {
+      "file": "prog_Genesis - In the Cage (medley)- The Cinema Show   Slipperman.mid",
+      "sha256": "4332a02acffa1c6dafa035340d77eda6a0e9e13ef6383fcc8663d48d44452bae",
+      "split": "train",
+      "transitions": 1021
+    },
+    {
+      "file": "prog_Genesis - In the Cage.mid",
+      "sha256": "44a447af2488f88da8111eaebb3bcf7ef8fc3f510702e818a2defc6318175d4c",
+      "split": "train",
+      "transitions": 1021
+    },
+    {
+      "file": "prog_Genesis - Jesus He Knows Me.5.mid",
+      "sha256": "9d3b97021f37c4c4896639c988737371ff732a20880e61a72d114ebecd9e2c7c",
+      "split": "train",
+      "transitions": 382
+    },
+    {
+      "file": "prog_Genesis - Man Of Our Times.mid",
+      "sha256": "b9a7c2bd308c13130582e2686a048826cca2df5956335949a9db3f81e2926ad5",
+      "split": "train",
+      "transitions": 534
+    },
+    {
+      "file": "prog_Genesis - Many Too Many.1.mid",
+      "sha256": "ba14788813847591d38bf9a5c46494dfaf73befdec1ac050a0b65bddab39136b",
+      "split": "train",
+      "transitions": 194
+    },
+    {
+      "file": "prog_Genesis - Never A Time.mid",
+      "sha256": "9dbad4a6d0a5a864d77085de6eeae85bc022b59fd721b391d35620e66e91d79e",
+      "split": "train",
+      "transitions": 261
+    },
+    {
+      "file": "prog_Genesis - No Son of Mine.2.mid",
+      "sha256": "7e76f0df708fc7f503ffbea1b6c4b3753d97fe0d4fc6716c14135dc174c552db",
+      "split": "train",
+      "transitions": 632
+    },
+    {
+      "file": "prog_Genesis - One Mans Fool.mid",
+      "sha256": "ec8265305121e4f009e8b7a2b65fd47afa8417ce06bbf6e4ee1df4549f84ae9d",
+      "split": "heldout",
+      "transitions": 692
+    },
+    {
+      "file": "prog_Genesis - Paperlate.2.mid",
+      "sha256": "21281b2a8dc09ee29ed66a25924fe58b8632e288a30e1e1cac0989f0f60deaca",
+      "split": "train",
+      "transitions": 363
+    },
+    {
+      "file": "prog_Genesis - Ravine.mid",
+      "sha256": "856ad7e40d5114bfa56ead3ca307c837d357c4bddba103020ab4b80f0358d09d",
+      "split": "train",
+      "transitions": 180
+    },
+    {
+      "file": "prog_Genesis - Riding The Scree.mid",
+      "sha256": "0f18d1f30ba849e4ed72302cd14dc3cd9872bd89bb3f308a6553c77702f3e114",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Genesis - Ripples.1.mid",
+      "sha256": "aac5dabcaa2da5affb6c8a11c11422b58d609ce88fb3dd5b96811e6eda38be61",
+      "split": "train",
+      "transitions": 459
+    },
+    {
+      "file": "prog_Genesis - Shipwrecked.mid",
+      "sha256": "1b150221976b02206fdbdc2d15b1e180a6b07be8bac555a644651da8e031f56f",
+      "split": "train",
+      "transitions": 360
+    },
+    {
+      "file": "prog_Genesis - Thats All.2.mid",
+      "sha256": "62290cc7cbccb1576efecbc6e965c99612b0826ac831ad7f0f1fc95b4bf536d6",
+      "split": "heldout",
+      "transitions": 366
+    },
+    {
+      "file": "prog_Genesis - The Light Dies Down On Broadway.mid",
+      "sha256": "bd3f3b62c973f16ec3565f97f2741238a565d47d0fbfe00637686e852bf5c17b",
+      "split": "train",
+      "transitions": 267
+    },
+    {
+      "file": "prog_Genesis - The Return of the Giant Hogweed.mid",
+      "sha256": "a66c067efaf4ac9bfec4c302c7e38a40192125ac75f007d72c4556b16931360b",
+      "split": "train",
+      "transitions": 862
+    },
+    {
+      "file": "prog_Genesis - There Must Be Some Other Way.mid",
+      "sha256": "e9dfbb029d0d750dace56dcaa22b50a8a4e22fdc6e798815f5f45a9089c0b452",
+      "split": "train",
+      "transitions": 783
+    },
+    {
+      "file": "prog_Genesis - Throwing It All Away.mid",
+      "sha256": "feabe925350562faf6286a349912714006ff893016289b250fb9d9ef2df13d0f",
+      "split": "train",
+      "transitions": 324
+    },
+    {
+      "file": "prog_Genesis - Turn It On Again.2.mid",
+      "sha256": "88983a5adc09a5611c62da6e27b12f29729151135f39ceee66037106e8c305f5",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Genesis - Turn It On Again.4.mid",
+      "sha256": "918e47cef78496320d0bcf39df439684f4f075cf6d95c54b3e3f87f30bb8b55f",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Genesis - Uncertain Weather.mid",
+      "sha256": "3bb5951588193acd7ac80aee68f684055f57921d0c7a46842b01c87142e0aaca",
+      "split": "heldout",
+      "transitions": 454
+    },
+    {
+      "file": "prog_Genesis - Unquiet Slumbers For The Sleepers...In That Quiet Earth - Afterglow.mid",
+      "sha256": "6de8e46cd44ec88ccce44d67a9e4a32dc0e51055889993cefec29402e3e053a1",
+      "split": "train",
+      "transitions": 871
+    },
+    {
+      "file": "prog_Guns N Roses - Yesterdays.mid",
+      "sha256": "a7f13a7a604f1e674802440076720b0298884f8eec48ac9e865ae54ab788d78a",
+      "split": "train",
+      "transitions": 359
+    },
+    {
+      "file": "prog_Heart - All Eyes.mid",
+      "sha256": "a6b8b5dac4cbb3f6dd5e1a9e25ffca19f7b894063299f0f3bb7af86db0d9c4b2",
+      "split": "train",
+      "transitions": 335
+    },
+    {
+      "file": "prog_Jethro Tull - Living in the Past.1.mid",
+      "sha256": "5245be9d682e8ed921874d7b9a49f2b72500d472a1c9b9b2dbfa980a7e969aa4",
+      "split": "train",
+      "transitions": 474
+    },
+    {
+      "file": "prog_Jethro Tull - Rainbow Blues.mid",
+      "sha256": "da0688b756f1329a7c67ce8a272e95410c9efbcdbc0041839828aa4d4e3bf4c9",
+      "split": "heldout",
+      "transitions": 0,
+      "excluded": "KeySignatureError: Could not decode key with 2 flats and mode 255"
+    },
+    {
+      "file": "prog_John Elton - Philadelphia Freedom.mid",
+      "sha256": "cb5f01c10e752e22a79f8acd8ed8d508c5ef42d2aec878d10afc19e21d999a5c",
+      "split": "train",
+      "transitions": 397
+    },
+    {
+      "file": "prog_King Crimson - 21st Century Schizoid Man.mid",
+      "sha256": "06fc65bca237e57452a0c63833847f307daf572e16c58fba39a1d8dff26e771f",
+      "split": "train",
+      "transitions": 325
+    },
+    {
+      "file": "prog_MFSB - TSOP (The Sound of Philadelphia).mid",
+      "sha256": "66a8108c5175d92493ccf0e6ab83bbbefd91c7c2e161172fe9a5a8a5186d6861",
+      "split": "train",
+      "transitions": 376
+    },
+    {
+      "file": "prog_Marillion - Going Under.mid",
+      "sha256": "1d59f9fc4f9191cdd5ec50a8a75210e0ca01ddc4fc4122d9b3640c8d9bdb4ee0",
+      "split": "train",
+      "transitions": 179
+    },
+    {
+      "file": "prog_Marillion - Just for the Record.mid",
+      "sha256": "4ba66c2fcfc5849706a0a59ed1319dbbd96512ff6304ed11b094ff594b49ecb8",
+      "split": "heldout",
+      "transitions": 96
+    },
+    {
+      "file": "prog_Mike Oldfield - Ommadawn.mid",
+      "sha256": "11028c17176dbe7b4f56d5e121a849a94d77b9bd33149ec33b2b67a974bc661b",
+      "split": "heldout",
+      "transitions": 546
+    },
+    {
+      "file": "prog_Naked Eyes - (Theres) Always Something There to Remind Me.mid",
+      "sha256": "6867607f7484fd4322ed950e5fdffb844336acdec67e5e9a0f44d8d8e3a731ef",
+      "split": "heldout",
+      "transitions": 468
+    },
+    {
+      "file": "prog_Pain of Salvation - Circles.mid",
+      "sha256": "9796ba457f3ecdd67c0c38216e4046017baf28445d12764919ead09b9a67e1dc",
+      "split": "train",
+      "transitions": 119
+    },
+    {
+      "file": "prog_Pain of Salvation - Inside Out.mid",
+      "sha256": "c38bdce5384ea913dfa413ab5feb7032ea9ab9e37a1133cf8ce2d9d52186fccd",
+      "split": "heldout",
+      "transitions": 364
+    },
+    {
+      "file": "prog_Pain of Salvation - Morning On Earth.mid",
+      "sha256": "c02a6f2890f2ebcbc7d5262ebcc47eb2223441fcec43c356ee0870854fb7bae7",
+      "split": "heldout",
+      "transitions": 160
+    },
+    {
+      "file": "prog_Pain of Salvation - No Way.mid",
+      "sha256": "d5d37344cd628a07ba3342dfb61d18178e9b4dda5f56f8878555a37d8d4c9dcd",
+      "split": "train",
+      "transitions": 513
+    },
+    {
+      "file": "prog_Pain of Salvation - Plains Of Dawn.mid",
+      "sha256": "7b4a51d8d22b606268c6183837467d529c5898f887b7958b9c290ccde2922cf9",
+      "split": "train",
+      "transitions": 537
+    },
+    {
+      "file": "prog_Pain of Salvation - She Likes To Hide.mid",
+      "sha256": "28a3146143ac7447fbd49a1d93a012471999e01729936eb63cb741f1c966349b",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Pain of Salvation - Tell Me You Dont Know.mid",
+      "sha256": "b8dc832c50f309d2193640d5e6d490c2a0ba9b6fe91c1eabc18dd5b1bf6ccc6c",
+      "split": "train",
+      "transitions": 297
+    },
+    {
+      "file": "prog_Pain of Salvation - Waking Every God.mid",
+      "sha256": "580150c497c25f0e8966f4f3cf62eb805730c99f21932cf785de6bde3ddf94b5",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Peter Gabriel - Sledgehammer.2.mid",
+      "sha256": "6d72ed14e2e9c022847e8d60cec206877c8685d67b42722009a9ad363be0d199",
+      "split": "train",
+      "transitions": 452
+    },
+    {
+      "file": "prog_Peter Gabriel - Solsbury Hill.mid",
+      "sha256": "ac97ac219a997e00c2e5bbd5930d91206582228e95bbfee166175137be07bfae",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "ValueError: data byte must be in range 0..127"
+    },
+    {
+      "file": "prog_Peter Gabriel - Steam.mid",
+      "sha256": "8f30cf03ae8cf2adcb16019f35faa4455e122b590dc378f7f6adc32f9c1cdc5b",
+      "split": "train",
+      "transitions": 636
+    },
+    {
+      "file": "prog_Peter Gabriel - Walk Through the Fire.1.mid",
+      "sha256": "11e7ac0121355b7c66a0ee6ba74b522a5a4a29bd0319465f667633b27ba99ec2",
+      "split": "train",
+      "transitions": 317
+    },
+    {
+      "file": "prog_Peter Gabriel - Walk Through the Fire.mid",
+      "sha256": "3b972c0a6ae40c48788c1b8395856c2a7910819a808962b7b3dda73e58991908",
+      "split": "train",
+      "transitions": 317
+    },
+    {
+      "file": "prog_Pink Floyd - Another Brick in the Wall, Part 2.2.mid",
+      "sha256": "7608f21b7f63d75d990091ab7e55cf3ccb8109ee1e69d4476b975ea2f1a3fc17",
+      "split": "train",
+      "transitions": 345
+    },
+    {
+      "file": "prog_Pink Floyd - Another Brick in the Wall, Part I.mid",
+      "sha256": "9796623e730a67c455e7ddb4f9a6bd7dd83d8b84b86257cb60fccd53e828af46",
+      "split": "heldout",
+      "transitions": 345
+    },
+    {
+      "file": "prog_Pink Floyd - Brain Damage.1.mid",
+      "sha256": "2a4ca93d6b4e9859f3fab0f24186b5bfee29216e4998dbb29a4398683ee2522a",
+      "split": "train",
+      "transitions": 372
+    },
+    {
+      "file": "prog_Pink Floyd - Brain Damage.2.mid",
+      "sha256": "dd10f9d3bea0107dfbad983925135c9960ac79ad4b27661d057e66cbeffc1aa8",
+      "split": "train",
+      "transitions": 372
+    },
+    {
+      "file": "prog_Pink Floyd - Brain Damage.4.mid",
+      "sha256": "0735576642145ed5ccf3c0cd058a34b040158204d46fdb4a4875941a026faeac",
+      "split": "train",
+      "transitions": 370
+    },
+    {
+      "file": "prog_Pink Floyd - Have a Cigar.1.mid",
+      "sha256": "6555d2cc859cbda2f18de3c292508700f686e8ab83b5d42a6dfaae931bf3854a",
+      "split": "train",
+      "transitions": 335
+    },
+    {
+      "file": "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.2.mid",
+      "sha256": "c9ff154ccc252981e0f96a4c020634f8a182d1b90091b5b195bbc21d5121d77d",
+      "split": "train",
+      "transitions": 861
+    },
+    {
+      "file": "prog_Pink Floyd - Shine On You Crazy Diamond, Part Two.4.mid",
+      "sha256": "4753985c7d511a81459e2e2eaf2986ed3595cd565e25534da1120268745535c9",
+      "split": "train",
+      "transitions": 220
+    },
+    {
+      "file": "prog_Pink Floyd - The Trial.4.mid",
+      "sha256": "f547d45a53d8038e70de85f5e3b3ca5931eab8f559ffd9dba2e5e1ce8bd5b68a",
+      "split": "heldout",
+      "transitions": 465
+    },
+    {
+      "file": "prog_Pink Floyd - Us and Them.mid",
+      "sha256": "9f599b93b8af1ce80d08a36fe11eb2fa58691907cba1c7d0458f6bc137aa954a",
+      "split": "heldout",
+      "transitions": 476
+    },
+    {
+      "file": "prog_Pink Floyd - Wish You Were Here.6.mid",
+      "sha256": "ccceed45ca6b94c42b70b7cf01e953d01cf25e131bb49338c67508f62996f205",
+      "split": "train",
+      "transitions": 406
+    },
+    {
+      "file": "prog_Procol Harum - A Salty Dog.mid",
+      "sha256": "28d21c8bdbade402c7bad27130cf46aeffa6baca9d4d9c5fe5aa85f8e124ab1c",
+      "split": "heldout",
+      "transitions": 232
+    },
+    {
+      "file": "prog_Procol Harum - A Whiter Shade Of Pale.2.mid",
+      "sha256": "17d808a3dbe5990999c9bc500e097f6329b37d8f7629333a9541cc76b19ea1c0",
+      "split": "train",
+      "transitions": 332
+    },
+    {
+      "file": "prog_Rush - Cinderella Man.mid",
+      "sha256": "6ed1dea02bc9619ee884e90cf53a03d8cb7a5c062b6c93b272d0247bd554627f",
+      "split": "train",
+      "transitions": 326
+    },
+    {
+      "file": "prog_Rush - Cygnus X-1 Book II Hemispheres- PreludeApollo-DionysusArmageddonCygnusThe Sphere.1.mid",
+      "sha256": "bd460c7684e48e1f17a2e5052b8c898bf90e4f004d949f2308e4fd7880f438e4",
+      "split": "train",
+      "transitions": 358
+    },
+    {
+      "file": "prog_Rush - In the Mood.1.mid",
+      "sha256": "c6171655a9ba68213ed36546a6ad595243b98d3890cfffe05c088a1c27490296",
+      "split": "train",
+      "transitions": 451
+    },
+    {
+      "file": "prog_Rush - La Villa Strangiato.mid",
+      "sha256": "624d99e242af0769702ffd0c6887d1872aca2a3d910883b5ea7cf1a27adb4d8d",
+      "split": "train",
+      "transitions": 701
+    },
+    {
+      "file": "prog_Rush - Limelight.1.mid",
+      "sha256": "1a5000cad754b05bcfcb5de33a7c1fae712a0fdaf8d4bcb096e4b3aa51264146",
+      "split": "train",
+      "transitions": 268
+    },
+    {
+      "file": "prog_Rush - Manhattan Project.1.mid",
+      "sha256": "d7b0b62081b69885377e0a4737bb7a3b27b84cb0af670fb230ec0bc4f6407999",
+      "split": "train",
+      "transitions": 473
+    },
+    {
+      "file": "prog_Rush - Mission.2.mid",
+      "sha256": "c8f526d0bea637ca2dcc2bd942f953001f65516b1820881828a8c428c7116565",
+      "split": "train",
+      "transitions": 532
+    },
+    {
+      "file": "prog_Rush - Pieces of Eight.mid",
+      "sha256": "bbbb37f51b55e95170d9011bec2756c84b9660433211f530613b3c46284bafef",
+      "split": "train",
+      "transitions": 208
+    },
+    {
+      "file": "prog_Rush - Red Lenses.mid",
+      "sha256": "cf29ca0b394465ef6f3fad57a8348e7e7b37b161b44d915bed114bf1d2e4ddfa",
+      "split": "train",
+      "transitions": 415
+    },
+    {
+      "file": "prog_Rush - Roll The Bones.mid",
+      "sha256": "1ec9045c885e4d22ac6876d742d3f76f6ee03ec4f0af030886e5c199793878a9",
+      "split": "train",
+      "transitions": 539
+    },
+    {
+      "file": "prog_Rush - Something for Nothing.mid",
+      "sha256": "e4ec641a9f69ee270c405bbef7e0a0ada64750cf7eee6c571c3a9ddce47927e9",
+      "split": "train",
+      "transitions": 336
+    },
+    {
+      "file": "prog_Rush - Subdivisions.4.mid",
+      "sha256": "f43ea96b86017cf093c8ed27551df099e77bed67bc53af960f923c9047533299",
+      "split": "train",
+      "transitions": 246
+    },
+    {
+      "file": "prog_Rush - The Camera Eye.1.mid",
+      "sha256": "637f777d302fa006d82a42bf7f10f9ec3d584e9e3e7a92c328eaeae496d36f38",
+      "split": "train",
+      "transitions": 661
+    },
+    {
+      "file": "prog_Rush - The Enemy Within.mid",
+      "sha256": "660fada62607471e10b4127fc57557ba3ccb36be17c7863a9b1537e0fa10b895",
+      "split": "train",
+      "transitions": 671
+    },
+    {
+      "file": "prog_Rush - The Necromancer.mid",
+      "sha256": "a69767e35505e482ace66dac5a9b75e30938c969d7fe9a576e0cd07677de371a",
+      "split": "train",
+      "transitions": 424
+    },
+    {
+      "file": "prog_Rush - Time Stand Still.mid",
+      "sha256": "df90ef8cc5cb219226f5b2605f34c5edf3a6155b7db8e179ed25c9b1cf261d9d",
+      "split": "train",
+      "transitions": 681
+    },
+    {
+      "file": "prog_Rush - Witch Hunt.mid",
+      "sha256": "dd68d6636a387d25ad5ca4ba5e262b336076de3642f5404bc35d9ab3bdb8dc30",
+      "split": "train",
+      "transitions": 295
+    },
+    {
+      "file": "prog_Stratovarius - 4000 Rainy Nights.mid",
+      "sha256": "868dde777568c7923872b757c7386bb07b1914d2ca6cd8d5a6050935e99da827",
+      "split": "heldout",
+      "transitions": 382
+    },
+    {
+      "file": "prog_Stratovarius - A Million Light Years Away.mid",
+      "sha256": "27ae9f461b8fa27deba260a89a56e4f897c4d297b1a82ea41174a72f4280e363",
+      "split": "train",
+      "transitions": 709
+    },
+    {
+      "file": "prog_Stratovarius - Anthem Of The World.mid",
+      "sha256": "8daf20c7593cf661251a7e47feb3e1eaa905244b139dec11c5171b51be907954",
+      "split": "heldout",
+      "transitions": 1228
+    },
+    {
+      "file": "prog_Stratovarius - Call Of The Wilderness.mid",
+      "sha256": "d5468df4c185ee3d2604c38551a4f8c393dc08732cc8ed53ef82210e7cb2bfc4",
+      "split": "train",
+      "transitions": 116
+    },
+    {
+      "file": "prog_Stratovarius - Cold Winter Nights.mid",
+      "sha256": "c149304e4adeb495d3bfaf922a683564540fc191f51032e1441ca378ba995675",
+      "split": "heldout",
+      "transitions": 794
+    },
+    {
+      "file": "prog_Stratovarius - Episode.mid",
+      "sha256": "43e1b3421542c51790e503ba4c10576015c22b35bc5b5f77db02b5614610d7be",
+      "split": "heldout",
+      "transitions": 127
+    },
+    {
+      "file": "prog_Stratovarius - Father Time.mid",
+      "sha256": "e8a5ecfa32eb637b912e2b31eca53a15d1197110e8c981fd0bde42d3e7db5ab8",
+      "split": "train",
+      "transitions": 757
+    },
+    {
+      "file": "prog_Stratovarius - Goodbye.mid",
+      "sha256": "ee69ad2e3f42a9fd26130ae92b9c7ba4a5dd4a8ef714500ec6455565c5469900",
+      "split": "train",
+      "transitions": 172
+    },
+    {
+      "file": "prog_Stratovarius - Hold On To Your Dream (Acoustic).mid",
+      "sha256": "a406232695e06b2179a4dc3b2eb572be48d9be2506059b42cdf0a194ff256456",
+      "split": "heldout",
+      "transitions": 497
+    },
+    {
+      "file": "prog_Stratovarius - Karjalan Kunnailla.mid",
+      "sha256": "511343f1170930eb180eaa34c2855d6b07459614f972f1cccd7730ece3777d60",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Stratovarius - Phoenix.mid",
+      "sha256": "96706f418f6740fcc1bbd3be54e31cd6069ec6036a8f85dcfd65054ad8d567e6",
+      "split": "train",
+      "transitions": 815
+    },
+    {
+      "file": "prog_Stratovarius - Speed Of Light.mid",
+      "sha256": "c96e7d18dc364858ef349297e0b4122763bd93c5a724d57fecb31709777bd20e",
+      "split": "heldout",
+      "transitions": 443
+    },
+    {
+      "file": "prog_Stratovarius - Stratofortress.mid",
+      "sha256": "6205275e991f22131ef5c1d1c96898920b28ae83053e1f714f129452cd170f51",
+      "split": "train",
+      "transitions": 465
+    },
+    {
+      "file": "prog_Stratovarius - Tears Of Ice.mid",
+      "sha256": "6eede5e5b579d70ce0e0c5072aac2a48aa86dac4c7030568f6dcb43feb7d7c4e",
+      "split": "train",
+      "transitions": 218
+    },
+    {
+      "file": "prog_Stratovarius - Tommorow.mid",
+      "sha256": "8a1ceab906e8a0e2a64f367388672db35f9a37b3fff56e5cb5eb5e6ed145cdca",
+      "split": "train",
+      "transitions": 151
+    },
+    {
+      "file": "prog_Stratovarius - Twilight Time.mid",
+      "sha256": "003a0395c8dea93bd46466731e975aac705c0787ee2965a9eaa3273ae1653fef",
+      "split": "train",
+      "transitions": 382
+    },
+    {
+      "file": "prog_Stratovarius - We Are The Future.mid",
+      "sha256": "5776be1824fa4c30b6aecb6bacd1154929ccbba9faace0d79030bf0ec321938d",
+      "split": "train",
+      "transitions": 635
+    },
+    {
+      "file": "prog_Symphony X - Evolution (The Grand Design).mid",
+      "sha256": "4446454d4d4bb8810a7a00102c9ecf07087ada73b2e181d653c68e03a41ce919",
+      "split": "train",
+      "transitions": 643
+    },
+    {
+      "file": "prog_Symphony X - Iconoclast.mid",
+      "sha256": "22d9c1673803f8734a0498762f80bd5be48f8cf878078753feeb8d275e621461",
+      "split": "train",
+      "transitions": 807
+    },
+    {
+      "file": "prog_Symphony X - Incantations Of The Apprentice.mid",
+      "sha256": "6fe51fd8d6c268638f25da39ce522297a8ff2a173feabf50faaa393068dc3a05",
+      "split": "train",
+      "transitions": 218
+    },
+    {
+      "file": "prog_Symphony X - Orion - The Hunter.mid",
+      "sha256": "b546fafb501c8ba58b31aa2496475f36163216be5c65e2747c19e1e592553e22",
+      "split": "train",
+      "transitions": 411
+    },
+    {
+      "file": "prog_Symphony X - Out Of The Ashes.mid",
+      "sha256": "22155ee84cba01f62ec744314eef5e155d05febe5554491d76eba1b961723134",
+      "split": "train",
+      "transitions": 432
+    },
+    {
+      "file": "prog_Symphony X - Paradise Lost.mid",
+      "sha256": "5f7c8f1921fc0a609cdd0494f040cda769680a11164cd384263ef1159262372a",
+      "split": "heldout",
+      "transitions": 170
+    },
+    {
+      "file": "prog_Symphony X - Revelation (Divus Pennae Ex Tragoedia).mid",
+      "sha256": "258e610282c76f76cdae147bb39379c6075a919defb8da6dbc9bdbf76448a1b4",
+      "split": "train",
+      "transitions": 481
+    },
+    {
+      "file": "prog_Symphony X - The Odyssey.mid",
+      "sha256": "f866096102b09bb9efa63aaa42db762c2f9dc1e513130cdcc8b9ceae5df47574",
+      "split": "heldout",
+      "transitions": 2065
+    },
+    {
+      "file": "prog_Symphony X - The Relic.mid",
+      "sha256": "64d59085abedce0cdddf43fcef7c57264edb81f6eaf8192dee8ece87b828c729",
+      "split": "train",
+      "transitions": 318
+    },
+    {
+      "file": "prog_Symphony X - Through The Looking Glass.mid",
+      "sha256": "89d62790a93099c2f56e1b4f6edd043ec4e79198318d538e89a0e062cb82b2e0",
+      "split": "train",
+      "transitions": 587
+    },
+    {
+      "file": "prog_The Beach Boys - Help Me, Ronda.mid",
+      "sha256": "82c40958d5ff7967adc9aa4c71a7d4a75268e556477ec784102f81679c7d7b4d",
+      "split": "train",
+      "transitions": 389
+    },
+    {
+      "file": "prog_The Beatles - With a Little Help From My Friends.1.mid",
+      "sha256": "f7d99e8b7301b4d2cb9e9d005d7419486e03ccb8fb4f7de833acc345ea8224ea",
+      "split": "train",
+      "transitions": 280
+    },
+    {
+      "file": "prog_The Beatles - With a Little Help From My Friends.mid",
+      "sha256": "fcd16c0b7e615bb28f70f3dbcd9ef3411141b9a62a1757296aa799889976fb4c",
+      "split": "train",
+      "transitions": 280
+    },
+    {
+      "file": "prog_The Beatles - Yesterday.8.mid",
+      "sha256": "b669ba7cdc3258da321e9bbcd0f639e40c0a1c61a5c4b026cad5e25e12b1c28a",
+      "split": "train",
+      "transitions": 191
+    },
+    {
+      "file": "prog_The Beatles - Yesterday.mid",
+      "sha256": "8e469be9d06ceb41cf550a99bfee9cdda523abb19e11750450bbe9713f7749af",
+      "split": "train",
+      "transitions": 187
+    },
+    {
+      "file": "prog_The Moody Blues - The Night- Nights in White Satin.mid",
+      "sha256": "da961acc0b2cbd05cf49a05c6e08b4ed42a526db5d57aeee9c4ea2ec31fc2c2b",
+      "split": "heldout",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_The Moody Blues - The Other Side of Life.mid",
+      "sha256": "54dd23fcba6de5588b942e362c093e15aae3b2f2da84c435077b26536264bd6e",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_The Platters - Smoke Gets in Your Eyes.mid",
+      "sha256": "6126b092a64922cf578428a4a337e66109c854684dec022d38f5cfed351ea3ed",
+      "split": "heldout",
+      "transitions": 125
+    },
+    {
+      "file": "prog_The Pointer Sisters - Yes We Can Can.mid",
+      "sha256": "585b17b82445b55caf17a68d73392de775b855373852b923fb4ed99667430798",
+      "split": "train",
+      "transitions": 330
+    },
+    {
+      "file": "prog_The Who - These Eyes.mid",
+      "sha256": "1c67d3076c629c6134cecb913f1c8abafb5110ce8490ef7dbc042e0fd378c0cb",
+      "split": "train",
+      "transitions": 352
+    },
+    {
+      "file": "prog_Tom Jones - Help Yourself.1.mid",
+      "sha256": "3674654d54fe945f023f18d425d288e67c43dd75f76b0d4417dcca36fc6124c9",
+      "split": "train",
+      "transitions": 519
+    },
+    {
+      "file": "prog_Tom Jones - Help Yourself.mid",
+      "sha256": "40cd517c20aa3acbcbc647d2dee65ae49d48132df368e409583bae9865c7b313",
+      "split": "train",
+      "transitions": 362
+    },
+    {
+      "file": "prog_UB40 - (I Cant Help) Falling In Love With You.2.mid",
+      "sha256": "4a99ecdcfe344857c2ae52b44e8560e855dfb839ec0b9a79d21b9bf8809f7823",
+      "split": "train",
+      "transitions": 247
+    },
+    {
+      "file": "prog_Uriah Heep - The Wizard.mid",
+      "sha256": "c2d79707bd4d91c5395f40ae19fdd733ef2392ed2a51ec7404229c2c2bd7902d",
+      "split": "train",
+      "transitions": 396
+    },
+    {
+      "file": "prog_Yes - Awaken.mid",
+      "sha256": "e1828d9f4db17fafc3a3bb4bc1d0985e55db0b8bdb2c3ee3739e5f5924ec07be",
+      "split": "train",
+      "transitions": 109
+    },
+    {
+      "file": "prog_Yes - Cinema.mid",
+      "sha256": "14f10c5f581b5689e6de1c81b00769a77e66d4fd38e10f0df16874094d7eff66",
+      "split": "train",
+      "transitions": 128
+    },
+    {
+      "file": "prog_Yes - Does It Really Happen.mid",
+      "sha256": "46d176d5271e61bf3bf508ade574f1547272b29c388a440ec57379c8c2534621",
+      "split": "train",
+      "transitions": 335
+    },
+    {
+      "file": "prog_Yes - Evensong.mid",
+      "sha256": "9784bf4a23140e860e366f013851838daa8493f24e366c02cc489e264d1eb48f",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Yes - Excerpts From The Six Wives of Henry VIII.mid",
+      "sha256": "063373553e96280fb0b5bbab6cd7d49d6aa237e0198961a5ccb44709e3022b87",
+      "split": "train",
+      "transitions": 527
+    },
+    {
+      "file": "prog_Yes - Five Percent For Nothing.mid",
+      "sha256": "bd0c5473079eae6bcf9809538a82b48437223c4bdf46d7dd94c0a93aa3243918",
+      "split": "train",
+      "transitions": 63
+    },
+    {
+      "file": "prog_Yes - If Only You Knew.mid",
+      "sha256": "973041ba57ddceaea82474eff270b163a573c7244104dfb2cb6cc84af4adf99c",
+      "split": "heldout",
+      "transitions": 445
+    },
+    {
+      "file": "prog_Yes - Machine Messiah.mid",
+      "sha256": "c3dce043adb5fa8b150262118e4e84f8fd8e7b48ae22e4d7daefb7c2c8732309",
+      "split": "train",
+      "transitions": 900
+    },
+    {
+      "file": "prog_Yes - Mood For A Day.mid",
+      "sha256": "29e11cc91e97649dac58302d93b6e8f8f13f89e1e9fc76fed6b5599e3e2b1af5",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Yes - Sound Chaser.mid",
+      "sha256": "766ce9cb73516de97283ee75057b94cc518ee332fec2a772837cf11c415b5570",
+      "split": "train",
+      "transitions": 0,
+      "excluded": "No adjacent annotated beats in supported meters."
+    },
+    {
+      "file": "prog_Yes - Starship Trooper.1.mid",
+      "sha256": "fe2855af549d7af40271bafc80057949fc2e3211d423dcfb6eb04ab401d0f6fd",
+      "split": "train",
+      "transitions": 1436
+    },
+    {
+      "file": "prog_Yes - Tempus Fugit.mid",
+      "sha256": "e5368db132ae8b0d16885161a01b4abc16476a5b80ea34860cd2797b7ea1cd59",
+      "split": "train",
+      "transitions": 729
+    },
+    {
+      "file": "prog_Yes - To Be Over.mid",
+      "sha256": "e8a476808453241c6abf58440f9454793cdca732ffaf4a94b037e7209fcfe47a",
+      "split": "train",
+      "transitions": 563
+    },
+    {
+      "file": "prog_Yes - Your Move.mid",
+      "sha256": "5f86d852cda895391fccbbc3e8342e41bc539d618ff98c9c922c3024f155baf5",
+      "split": "train",
+      "transitions": 451
+    }
+  ],
+  "ngram_likelihood": "factorized order-1 transition counts with add-one smoothing on the training split",
+  "training_transitions": 104924,
+  "held_out_transitions": 18989,
+  "seeds": [
+    7,
+    11,
+    23
+  ],
+  "beats": 4,
+  "neural_prior": {
+    "mode": "trained",
+    "model_family": "symbolic_mlp",
+    "model_version": "1",
+    "manifest_version": 2,
+    "training_metadata": {
+      "training_source": "prog_rock_jazz_fusion_v1.0.zip",
+      "training_transitions": "104924",
+      "seed": "17",
+      "epochs": "12",
+      "archive_sha256": "d2c8e7ab78501d4ea8947e15a5fc23c18d03d3175a7ecbaf7cb17531dfe2f050",
+      "split": "song_title_sha256_mod5_v1",
+      "training_batch_size": "256"
+    },
+    "artifact_hashes": {
+      "manifest": "8e5e6ebafb0461fe2c339c1bc9db50333d151c4df976d8b6c2469dce5d5e83d1",
+      "checkpoint": "28b0a1fe4100322228dffc5ca7e5d152ec565a6e9bfae8b38a6d8bb90bf4c44c",
+      "tokenizer": "f046451c5d4d95c55667eff0453d15a7d3eac62f83a612ef7158669de2527edd"
+    },
+    "inference": {
+      "device": "cpu",
+      "dtype": "float32",
+      "batch_size": 32,
+      "cache_size": 512,
+      "on_unavailable": "error",
+      "backend": "numpy"
+    }
+  },
+  "null_likelihood": "uniform reference; graph prior uses a constant neutral score",
+  "models": {
+    "null": {
+      "held_out": {
+        "log_likelihood": -296968.1112438022,
+        "mean_nll_per_transition": 15.638954723461065,
+        "perplexity_per_stream": 7.062996115392372
+      },
+      "graph_runs": [
+        {
+          "seed": 7,
+          "chord_path": [
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.31525000000000003,
+          "retained_nodes": 137,
+          "retained_edges": 833,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 11,
+          "chord_path": [
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.44825000000000004,
+          "retained_nodes": 152,
+          "retained_edges": 969,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 23,
+          "chord_path": [
+            "Cmaj",
+            "Cmin",
+            "Cmin",
+            "Cmin",
+            "Cmin"
+          ],
+          "unique_chords": 2,
+          "chord_change_rate": 0.25,
+          "key_change_rate": 0,
+          "tension_mae": 0.24058333333333332,
+          "retained_nodes": 147,
+          "retained_edges": 947,
+          "bridge_converged": true,
+          "endpoint_modifications": [
+            "individual_removal"
+          ]
+        }
+      ]
+    },
+    "ngram": {
+      "held_out": {
+        "log_likelihood": -164893.33484888548,
+        "mean_nll_per_transition": 8.683623932217888,
+        "perplexity_per_stream": 2.9607807235890835
+      },
+      "graph_runs": [
+        {
+          "seed": 7,
+          "chord_path": [
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.44825000000000004,
+          "retained_nodes": 183,
+          "retained_edges": 1104,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 11,
+          "chord_path": [
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.39475000000000005,
+          "retained_nodes": 174,
+          "retained_edges": 1090,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 23,
+          "chord_path": [
+            "Cmin",
+            "Cmin",
+            "Cmin",
+            "Cmin",
+            "Cmin"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.44825000000000004,
+          "retained_nodes": 169,
+          "retained_edges": 1087,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        }
+      ]
+    },
+    "neural": {
+      "held_out": {
+        "log_likelihood": -153314.0417677858,
+        "mean_nll_per_transition": 8.07383441823086,
+        "perplexity_per_stream": 2.743485801771189
+      },
+      "graph_runs": [
+        {
+          "seed": 7,
+          "chord_path": [
+            "Cmaj",
+            "C7",
+            "C7",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 2,
+          "chord_change_rate": 0.5,
+          "key_change_rate": 0.5,
+          "tension_mae": 0.18325,
+          "retained_nodes": 157,
+          "retained_edges": 978,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 11,
+          "chord_path": [
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj",
+            "Cmaj"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0,
+          "tension_mae": 0.39475000000000005,
+          "retained_nodes": 166,
+          "retained_edges": 1054,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        },
+        {
+          "seed": 23,
+          "chord_path": [
+            "Cmin",
+            "Cmin",
+            "Cmin",
+            "Cmin",
+            "Cmin"
+          ],
+          "unique_chords": 1,
+          "chord_change_rate": 0,
+          "key_change_rate": 0.5,
+          "tension_mae": 0.36975,
+          "retained_nodes": 164,
+          "retained_edges": 1046,
+          "bridge_converged": true,
+          "endpoint_modifications": []
+        }
+      ]
+    }
+  }
+}

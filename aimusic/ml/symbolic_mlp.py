@@ -92,6 +92,10 @@ class SymbolicMLP:
         self.cache_size = min(config.cache_size, 16_000_000 // distribution_bytes)
         self._distribution = lru_cache(maxsize=self.cache_size)(self._compute_distribution)
 
+    def training_parameters(self) -> dict[str, np.ndarray]:
+        """Copy verified parameters so the trainer can update them independently."""
+        return {name: values.astype(np.float64, copy=True) for name, values in self._weights.items()}
+
     def _validate_event(self, event: StructuralEventTokens) -> tuple[int, ...]:
         ids = event.as_tuple()
         for stream, index, size in zip(STRUCTURAL_STREAM_NAMES, ids, self.sizes):
