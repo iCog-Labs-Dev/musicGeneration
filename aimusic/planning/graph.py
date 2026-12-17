@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Hashable, Mapping, Optional, Sequence, Tuple, TypeVar, Union
+from typing import TYPE_CHECKING, Dict, FrozenSet, Hashable, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 if TYPE_CHECKING:
     from aimusic.planning.sections import EdgeSectionView, SectionTimeline
@@ -10,12 +10,15 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 from aimusic.planning.candidates import (
-    CandidateGenerationResult,
-    CandidateRejection,
+    LEGAL_ROLE_SUCCESSORS,
     MetricBoundCandidates,
+    NeighborCache,
     get_valid_next_states,
     is_legal_transition,
 )
+from aimusic.core.component_types import CandidateGenerationResult, CandidateRejection
+from aimusic.core.protocols import TonalMetric
+from aimusic.planning.protocols import CandidateGenerator
 _DEFAULT_GET_VALID_NEXT_STATES = get_valid_next_states
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import (
@@ -26,6 +29,9 @@ from aimusic.planning.sections import interpolate_arc
 from aimusic.planning.stitching import StitchPolicy
 from aimusic.scoring.priors import (
     APPROVED_CONTEXT_METADATA_KEYS,
+    NeuralPrior,
+    NeuralPriorSession,
+    NeuralPriorScoringStats,
     NullPrior,
     Prior,
     PriorContext,
@@ -40,6 +46,7 @@ from aimusic.scoring.priors import (
     with_section_terms,
 )
 from aimusic.scoring.gttm_features import FEATURE_REGISTRY, MeterSpec, TransitionWindow
+from aimusic.scoring.gttm_features import PHRASE_BARS, SECTION_BARS
 from aimusic.theory.tonal import basic_space_distance, chord_distance, root_distance, tonal_distance
 from aimusic.core.vocab import (
     DEFAULT_VOCABULARIES,
@@ -47,9 +54,105 @@ from aimusic.core.vocab import (
     validate_vocabulary_compatibility,
 )
 
-if TYPE_CHECKING:
-    from aimusic.core.protocols import TonalMetric
-    from aimusic.planning.protocols import CandidateGenerator
+MetricalPosition = Tuple[int, int, str, int]  # (meter_id, beat_in_bar, role label, bar % PHRASE_BARS)
+
+
+def next_bar_index(state: BeatState, bar: int, vocabularies: Vocabularies) -> int:
+    """Bar count of the beat after ``state``, which lies in bar ``bar``."""
+    bar_length = max(1, vocabularies.meters.token_for_id(state.meter_id).beats_per_bar)
+    return bar + 1 if state.beat_in_bar == bar_length - 1 else bar
+
+
+def max_boundary_level(bar: int) -> int:
+    """Largest boundary level allowed on the downbeat of bar ``bar`` (phrase / section grid)."""
+    if bar % SECTION_BARS == 0:
+        return 3
+    return 2 if bar % PHRASE_BARS == 0 else 1
+
+
+def metrical_feasibility(
+    start_layer: Layer,
+    end_layer: Layer,
+    meter_ids: Tuple[int, ...],
+    vocabularies: Vocabularies,
+) -> Dict[int, FrozenSet[MetricalPosition]]:
+    """Per time index, the positions that can still land on ``end_layer`` exactly.
+
+    Mirrors the gating: the meter changes only between bars and only where a
+    phrase may start (the ``PHRASE_BARS`` grid, or the endpoint itself), roles
+    follow ``LEGAL_ROLE_SUCCESSORS``, and a cadence needs a strong beat.  It is
+    optimistic about harmony and about which boundary a legal beat carries.
+
+    The distance-to-go heuristic ignores time, so without this check K_max
+    pruning can keep only states that cannot reach the endpoint at exactly T.
+    """
+    meters = tuple(
+        dict.fromkeys(
+            tuple(meter_ids)
+            + tuple(state.meter_id for state in start_layer.states)
+            + tuple(state.meter_id for state in end_layer.states)
+        )
+    )
+    bars = {meter: max(1, vocabularies.meters.token_for_id(meter).beats_per_bar) for meter in meters}
+    positions = tuple(
+        (meter, beat, role, phase)
+        for meter in meters
+        for beat in range(bars[meter])
+        for role in LEGAL_ROLE_SUCCESSORS
+        for phase in range(PHRASE_BARS)
+    )
+
+    def successors(position: MetricalPosition, final: bool) -> Tuple[MetricalPosition, ...]:
+        meter, beat, role, phase = position
+        bar_end = beat == bars[meter] - 1
+        next_phase = (phase + 1) % PHRASE_BARS if bar_end else phase
+        targets = [(meter, (beat + 1) % bars[meter])]
+        if bar_end and (final or next_phase == 0):
+            targets += [(other, 0) for other in meters if other != meter]
+        return tuple(
+            (next_meter, next_beat, next_role, next_phase)
+            for next_meter, next_beat in targets
+            for next_role in sorted(LEGAL_ROLE_SUCCESSORS[role])
+            if next_role != "cad" or next_beat in vocabularies.meters.token_for_id(next_meter).strong_beats
+        )
+
+    end_time = end_layer.time_index
+    feasible: Dict[int, FrozenSet[MetricalPosition]] = {
+        end_time: frozenset(
+            _position(state, phase, vocabularies) for state in end_layer.states for phase in range(PHRASE_BARS)
+        )
+    }
+    inner = {position: successors(position, False) for position in positions}
+    last = {position: successors(position, True) for position in positions}
+    for time in range(end_time - 1, start_layer.time_index - 1, -1):
+        ahead = feasible[time + 1]
+        following = last if time == end_time - 1 else inner
+        feasible[time] = frozenset(
+            position for position in positions if any(nxt in ahead for nxt in following[position])
+        )
+    return feasible
+
+
+def _position(state: BeatState, bar: int, vocabularies: Vocabularies) -> MetricalPosition:
+    role = vocabularies.roles.token_for_id(state.role_id).label
+    return (state.meter_id, state.beat_in_bar, role, bar % PHRASE_BARS)
+
+
+# Fraction (1 / divisor) of K_max reserved for the states nearest the endpoint.
+ENDPOINT_RESERVE_DIVISOR = 4
+
+
+def _state_sort_key(state: BeatState) -> tuple[int, int, int, int, int, int, int, int]:
+    return (
+        state.meter_id,
+        state.beat_in_bar,
+        state.boundary_lvl,
+        state.key_id,
+        state.chord_id,
+        state.role_id,
+        state.head_id,
+        state.groove_id,
+    )
 
 
 def _edge_sort_key(edge: Edge) -> tuple[float, StateSortKey]:
@@ -227,6 +330,9 @@ class GraphDiagnostics:
 
     layer_sizes: Tuple[int, ...]
     layer_diagnostics: Tuple[LayerBuildDiagnostics, ...]
+    prior_stats: NeuralPriorScoringStats | None = None
+    neighbor_cache_hits: int = 0
+    neighbor_cache_misses: int = 0
 
     @property
     def total_rejections(self) -> int:
@@ -517,6 +623,8 @@ def _rescore_retained_edges_with_windows(
     meters: Mapping[int, MeterSpec] | None = None,
     time_offset: int = 0,
     genre: Optional[str] = None,
+    bar_indices: tuple[int, ...] = (),
+    state_bars: Sequence[Mapping[BeatState, int]] = (),
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -544,6 +652,7 @@ def _rescore_retained_edges_with_windows(
     diagnostic_layers: list[Tuple[EdgeScoreDiagnostics, ...]] = []
 
     for time_index, edges in enumerate(provisional_layers):
+        bar = bar_indices[time_index] if bar_indices else None
         successor_targets: dict[BeatState, Tuple[BeatState, ...]] = {}
         if time_index + 1 < len(provisional_layers):
             grouped: dict[BeatState, set[BeatState]] = {}
@@ -562,6 +671,8 @@ def _rescore_retained_edges_with_windows(
         prior_contexts: dict[BeatState, PriorContext] = {}
         edge_views: list[Optional[EdgeSectionView]] = []
         for edge in edges:
+            if state_bars:
+                bar = state_bars[time_index][edge.target]
             right_contexts = successor_targets.get(edge.target, ())
             contexts_by_edge.append(right_contexts)
             sec_view = (
@@ -581,11 +692,11 @@ def _rescore_retained_edges_with_windows(
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
                 windows = tuple(
-                    TransitionWindow(right_state=right_state)
+                    TransitionWindow(right_state=right_state, bar_index=bar)
                     for right_state in right_contexts
                 )
             else:
-                windows = (None,)
+                windows = (None if bar is None else TransitionWindow(bar_index=bar),)
             group_sizes.append(len(windows))
 
             query = PriorQuery(
@@ -906,6 +1017,10 @@ def build_sparse_graph(
     validate_prior_compatibility(
         resolved_prior, resolved_sb.memory_order, resolved_edo, resolved_vocabs,
     )
+    session = NeuralPriorSession(resolved_prior) if isinstance(resolved_prior, NeuralPrior) else None
+    if session is not None:
+        resolved_prior = session
+    cache = NeighborCache(resolved_vocabs) if candidate_generator is None else None
     resolved_proposal_budget = (
         resolved_sb.proposal_budget if proposal_budget is None else proposal_budget
     )
@@ -942,6 +1057,16 @@ def build_sparse_graph(
     if chord_schedule and len(chord_schedule) != total_beats:
         raise ValueError("Chord schedule must specify a chord for every sounding pulse.")
     meters = resolved_vocabs.meters.id_map if meter_schedule else None
+    # Arrival bar numbers on an explicit form, including a truncated bar at a join.
+    bars: list[int] = []
+    bar_start = 0
+    bar_index = 0
+    for arrival, meter_id in enumerate(meter_schedule[:-1], 1):
+        length = resolved_vocabs.meters.token_for_id(meter_id).beats_per_bar
+        if arrival in section_starts or arrival - bar_start == length:
+            bar_start = arrival
+            bar_index += 1
+        bars.append(bar_index)
     expected_end_time = start_layer.time_index + total_beats
     if end_layer.time_index != expected_end_time:
         raise ValueError("end_layer.time_index must equal start_layer.time_index + total_beats.")
@@ -962,7 +1087,7 @@ def build_sparse_graph(
     elif get_valid_next_states is not _DEFAULT_GET_VALID_NEXT_STATES:
         resolved_candidates = get_valid_next_states
     else:
-        resolved_candidates = MetricBoundCandidates(tonal_metric)
+        resolved_candidates = MetricBoundCandidates(tonal_metric, cache)
     stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
         {} if stitch_policy is not None else None
     )
@@ -975,7 +1100,17 @@ def build_sparse_graph(
     diagnostics: list[LayerBuildDiagnostics] = []
     current_key = key
 
+    strict = resolved_style.strict_phrase_grid and not meter_schedule
+    current_bars = {state: 0 for state in start_layer.states}
+    state_bars: list[dict[BeatState, int]] = []
+    feasible = metrical_feasibility(
+        start_layer, end_layer,
+        tuple(resolved_vocabs.meters.token_for_label(m).id for m in resolved_style.allowed_meters),
+        resolved_vocabs,
+    ) if strict else {}
+
     for step in range(total_beats):
+        arrivals: dict[BeatState, int] = {}
         current_layer = layers[-1]
         current_time = current_layer.time_index
         next_time = current_time + 1
@@ -1013,6 +1148,7 @@ def build_sparse_graph(
         scored_candidate_count = 0
 
         for source_state in current_layer.states:
+            bar = next_bar_index(source_state, current_bars[source_state], resolved_vocabs) if strict else None
             source_context = _build_prior_context(
                 source_state, end_layer, current_time, sections=resolved_sections,
                 memory_order=resolved_sb.memory_order, section_metadata=section_metadata,
@@ -1043,11 +1179,13 @@ def build_sparse_graph(
                     proposal_budget=resolved_proposal_budget,
                     prior_guided_proposals=resolved_prior_guided_proposals,
                     **({
-                        "form_meter_id": meter_schedule[step + 1] if meter_schedule else None,
+                        "boundary_cap": max_boundary_level(bar) if bar is not None else 3,
+                        "form_meter_id": (meter_schedule[step + 1] if meter_schedule else
+                                          source_state.meter_id if bar is not None and bar % PHRASE_BARS else None),
                         "form_join": step + 1 in section_starts,
                         "form_chord_id": chord_schedule[step + 1] if chord_schedule else None,
                     } if isinstance(resolved_candidates, MetricBoundCandidates) and
-                         (meter_schedule or chord_schedule) else {}),
+                         (strict or meter_schedule or chord_schedule) else {}),
                 )
 
                 if candidate_generator is not None:
@@ -1059,6 +1197,15 @@ def build_sparse_graph(
             legal_candidate_count += candidate_result.legal_count
             scored_candidate_count += candidate_result.scored_count
             rejected.extend(candidate_result.rejections)
+            candidates = candidate_result.states
+            if bar is not None:
+                # Keep one unambiguous phase per retained state. Endpoint boundaries
+                # are prescribed, so only interior states are gated.
+                candidates = tuple(
+                    c for c in candidates
+                    if (final_step or c.boundary_lvl <= max_boundary_level(bar))
+                    and arrivals.get(c, bar) == bar
+                )
             queries = tuple(
                 PriorQuery(
                     prev_state=source_state,
@@ -1066,7 +1213,7 @@ def build_sparse_graph(
                     time_index=current_time,
                     context=source_context,
                 )
-                for candidate_state in candidate_result.states
+                for candidate_state in candidates
             )
             raw_edge_count += len(queries)
             # Skip the batch call entirely when there is nothing to score --
@@ -1079,6 +1226,8 @@ def build_sparse_graph(
                     queries,
                     prior=resolved_prior,
                     weights=pass1_weights,
+                    windows=((TransitionWindow(bar_index=bars[step] if bars else bar),) * len(queries)
+                             if bars or bar is not None else None),
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
                     meters=meters,
@@ -1111,6 +1260,7 @@ def build_sparse_graph(
 
             source_edges.sort(
                 key=lambda edge: (
+                    strict and _position(edge.target, bar or 0, resolved_vocabs) not in feasible[next_time],
                     -(edge.log_weight - remaining_cost(edge.target)),
                     edge.target.sort_key(),
                 )
@@ -1133,6 +1283,8 @@ def build_sparse_graph(
             for edge in trimmed_edges:
                 if stitch_costs is not None:
                     stitch_costs[(current_time, source_state, edge.target)] = costs_by_target[edge.target]
+                if bar is not None:
+                    arrivals[edge.target] = bar
                 if edge.target not in best_incoming or edge.log_weight > best_incoming[edge.target]:
                     best_incoming[edge.target] = edge.log_weight
 
@@ -1186,6 +1338,14 @@ def build_sparse_graph(
                 ordered_candidates = matching_cands + non_matching_cands
             else:
                 ordered_candidates = ranked_candidates
+            if strict:
+                def unreachable(state: BeatState) -> bool:
+                    return _position(state, arrivals[state], resolved_vocabs) not in feasible[next_time]
+
+                quota = resolved_sb.k_max // ENDPOINT_RESERVE_DIVISOR
+                nearest = sorted(ordered_candidates, key=lambda c: (unreachable(c), remaining_cost(c)))
+                reserve = set(nearest[:quota])
+                ordered_candidates.sort(key=lambda c: (unreachable(c), c not in reserve))
             if preserve_start_support:
                 if history_quota is None:
                     kept_states = _keep_every_start_lineage(
@@ -1267,6 +1427,9 @@ def build_sparse_graph(
             kept_states = unique_candidates
 
         next_layer = Layer(time_index=next_time, states=tuple(sorted(kept_states, key=BeatState.sort_key)))
+        if strict:
+            current_bars = {state: arrivals[state] for state in next_layer.states}
+            state_bars.append(current_bars)
         layers.append(next_layer)
         if preserve_start_support:
             lineage = {state: next_lineage[state] for state in next_layer.states}
@@ -1306,6 +1469,8 @@ def build_sparse_graph(
         meters=meters,
         time_offset=time_offset,
         genre=genre,
+        bar_indices=tuple(bars),
+        state_bars=state_bars,
     )
     return SparseGraph(
         layers=tuple(layers),
@@ -1313,6 +1478,9 @@ def build_sparse_graph(
         diagnostics=GraphDiagnostics(
             layer_sizes=tuple(len(layer) for layer in layers),
             layer_diagnostics=tuple(diagnostics),
+            prior_stats=session.finalize() if session else None,
+            neighbor_cache_hits=cache.head_ids.cache_info().hits if cache else 0,
+            neighbor_cache_misses=cache.head_ids.cache_info().misses if cache else 0,
         ),
         edge_diagnostics_by_time=edge_diagnostics,
     ), current_key
