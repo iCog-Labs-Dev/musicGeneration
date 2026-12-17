@@ -238,7 +238,7 @@ class TestSymbolicNeuralPrior(unittest.TestCase):
     def test_offline_report_compares_neural_and_neutral_priors(self):
         report = evaluate(seeds=(7,))
         self.assertGreater(report["held_out_transitions"], 0)
-        self.assertEqual(set(report["models"]), {"null", "ngram", "neural"})
+        self.assertEqual(set(report["models"]), {"null", "neural"})
         for name, details in report["models"].items():
             with self.subTest(prior=name):
                 self.assertLess(details["held_out"]["log_likelihood"], 0)

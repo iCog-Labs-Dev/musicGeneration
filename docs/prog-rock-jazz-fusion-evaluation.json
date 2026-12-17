@@ -1826,7 +1826,6 @@
       "transitions": 451
     }
   ],
-  "ngram_likelihood": "factorized order-1 transition counts with add-one smoothing on the training split",
   "training_transitions": 104924,
   "held_out_transitions": 18989,
   "seeds": [
@@ -1927,69 +1926,6 @@
           "endpoint_modifications": [
             "individual_removal"
           ]
-        }
-      ]
-    },
-    "ngram": {
-      "held_out": {
-        "log_likelihood": -164893.33484888548,
-        "mean_nll_per_transition": 8.683623932217888,
-        "perplexity_per_stream": 2.9607807235890835
-      },
-      "graph_runs": [
-        {
-          "seed": 7,
-          "chord_path": [
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj"
-          ],
-          "unique_chords": 1,
-          "chord_change_rate": 0,
-          "key_change_rate": 0,
-          "tension_mae": 0.44825000000000004,
-          "retained_nodes": 183,
-          "retained_edges": 1104,
-          "bridge_converged": true,
-          "endpoint_modifications": []
-        },
-        {
-          "seed": 11,
-          "chord_path": [
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj"
-          ],
-          "unique_chords": 1,
-          "chord_change_rate": 0,
-          "key_change_rate": 0,
-          "tension_mae": 0.39475000000000005,
-          "retained_nodes": 174,
-          "retained_edges": 1090,
-          "bridge_converged": true,
-          "endpoint_modifications": []
-        },
-        {
-          "seed": 23,
-          "chord_path": [
-            "Cmin",
-            "Cmin",
-            "Cmin",
-            "Cmin",
-            "Cmin"
-          ],
-          "unique_chords": 1,
-          "chord_change_rate": 0,
-          "key_change_rate": 0,
-          "tension_mae": 0.44825000000000004,
-          "retained_nodes": 169,
-          "retained_edges": 1087,
-          "bridge_converged": true,
-          "endpoint_modifications": []
         }
       ]
     },

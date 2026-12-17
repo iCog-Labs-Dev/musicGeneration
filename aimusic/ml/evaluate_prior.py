@@ -17,9 +17,8 @@ from aimusic.core.vocab import build_default_vocabularies
 from aimusic.ml.dataset import load_corpus_transitions, vocab_sizes_from_vocabularies
 from aimusic.ml.inference import checkpoint_digest, describe_prior, load_trained_neural_prior
 from aimusic.ml.midi_archive import SPLIT_VERSION, load_archive
-from aimusic.ml.ngram import NGramPrior
 from aimusic.ml.symbolic_mlp import MODEL_FAMILY
-from aimusic.ml.symbolic_training import reference_examples, token_pairs
+from aimusic.ml.symbolic_training import reference_examples
 from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, run_method_a
 from aimusic.scoring.priors import NeuralPrior, NullPrior, Prior, PriorContext, PriorQuery, prior_logps
 from aimusic.scoring.tension import compare_tension_curves, realized_tension_curve, target_tension_curve
@@ -145,7 +144,7 @@ def evaluate(
         if (training_metadata.get("archive_sha256") != corpus.archive_sha256
                 or training_metadata.get("split") != SPLIT_VERSION):
             raise ValueError("Evaluation archive or split differs from the checkpoint training manifest.")
-        train_pairs = corpus.training[:, -2:]
+        training_count = len(corpus.training)
         held_out = archive_queries(corpus.heldout, corpus.heldout_times, memory_order)
         queries_by_order[memory_order] = held_out
         files = tuple(f for f in corpus.files if f["split"] == "heldout" and f["transitions"])
@@ -165,15 +164,13 @@ def evaluate(
             training = load_corpus_transitions(train_dir, style, edo=edo, progress=False)
             held_out = load_corpus_transitions(heldout_dir, style, edo=edo, progress=False)
             corpus_name = "user_midi"
-        train_pairs = token_pairs(training)
+        training_count = len(training)
     if not held_out:
         raise ValueError("Held-out corpus contains no transitions.")
     if midi_zip is None and memory_order != 1:
         raise ValueError("The bundled evaluation corpus adapter supplies order-1 histories.")
-    neutral = NullPrior()
     uniform_score = -sum(log(size) for size in vocab_sizes_from_vocabularies(vocabularies).values())
-    bigram = NGramPrior.fit(train_pairs, vocab_sizes_from_vocabularies(vocabularies))
-    models: tuple[tuple[str, Prior], ...] = (("null", neutral), ("ngram", bigram), ("neural", model))
+    models: tuple[tuple[str, Prior], ...] = (("null", NullPrior()), ("neural", model))
     if parent_bundle is not None:
         parent = load_trained_neural_prior(parent_bundle, vocabularies=vocabularies, edo=edo, memory_order=memory_order)
         if not isinstance(parent, NeuralPrior) or checkpoint_digest(parent) != training_metadata.get("parent_checkpoint_sha256"):
@@ -199,8 +196,7 @@ def evaluate(
     return {
         "corpus": corpus_name,
         **corpus_details,
-        "ngram_likelihood": "factorized order-1 transition counts with add-one smoothing on the training split",
-        "training_transitions": len(train_pairs),
+        "training_transitions": training_count,
         "held_out_transitions": len(held_out),
         "seeds": seeds,
         "beats": beats,

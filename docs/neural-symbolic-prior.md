@@ -30,14 +30,14 @@ The continuation uses shuffled batches of 256 and seed 29. The manifest
 records the cumulative epoch count, stage settings, parent checkpoint hash,
 archive hash, split version, and MIDI grid version. The earlier checkpoint
 used the previous MIDI grid. The [epoch-24 evaluation](prog-rock-jazz-fusion-epoch24-evaluation.json)
-rescores its parent alongside the continued model and both baselines on the
+rescores its parent alongside the continued model and NullPrior on the
 updated grid. The continuation used 105,013 training transitions from 237
 files. On 19,002 held-out transitions from 41 files, mean negative log
 likelihood per transition went from 8.00415 at epoch 12 to 8.00281 at epoch
-24. NGramPrior scored 8.66443 and the uniform NullPrior reference scored
+24. The uniform NullPrior reference scored
 15.63895. Across the three matched four-beat runs, mean tension error rose
 from 0.2496 to 0.2730 and chord-change rate fell from 0.167 to 0.083.
-All twelve graph solves converged.
+All nine reported graph solves converged.
 
 ### Second-order history
 
@@ -81,7 +81,7 @@ four-beat MAP paths at seeds 7, 11 and 23, with the same graph budgets and
 each checkpoint's required history. Mean chord-change rates were 0.083 for
 original order 1, 0.333 for matched order 1, and 0.167 for order 2. All solves
 converged. The graph metrics describe these short runs. The [full evaluation](prog-rock-jazz-fusion-memory-order-evaluation.json)
-includes the two baselines, per-file likelihoods, artifact hashes, actual
+includes the neutral baseline, per-file likelihoods, artifact hashes, actual
 graph sizes and endpoint adjustments.
 
 ### Original 12-epoch run
@@ -98,8 +98,7 @@ the tokenizer are skipped. The human ratings in the archive are unused.
 The [corpus evaluation](prog-rock-jazz-fusion-evaluation.json) records each
 file's partition, digest, usable transition count and any exclusion. It gives
 held-out log likelihood, per-stream perplexity, chord paths, retained graph
-sizes, and tension error under matched seeds. The bigram baseline fits an
-add-one-smoothed transition table per stream on the same training partition.
+sizes, and tension error under matched seeds.
 The neutral baseline uses a uniform likelihood for evaluation and its
 constant score for graph construction.
 
@@ -111,7 +110,6 @@ values below are averages across seeds 7, 11, and 23 at four beats.
 | Prior | Held-out NLL per transition | Chord change rate | Tension MAE | Retained edges |
 | --- | ---: | ---: | ---: | ---: |
 | NullPrior | 15.639 | 0.083 | 0.335 | 916.3 |
-| NGramPrior | 8.684 | 0.000 | 0.430 | 1093.7 |
 | Corpus-trained neural prior | 8.074 | 0.167 | 0.316 | 1026.0 |
 
 ## Generate and inspect
@@ -164,7 +162,7 @@ identical MIDI files across the two directories and reports transition counts
 for both splits. The neural checkpoint must have been trained without the
 held-out corpus. The reference evaluation uses distinct progression templates
 for training and held-out data. Their transpositions can share individual
-chord transitions. The evaluator runs the trained prior, NullPrior, and NGramPrior with the same generation settings.
+chord transitions. The evaluator runs the trained prior and NullPrior with the same generation settings.
 
 Reference results use 96 held-out transitions and four-beat runs with the
 same seeds (7, 11, 23) and graph budgets per prior. Tension MAE measures

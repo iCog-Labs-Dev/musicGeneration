@@ -1826,7 +1826,6 @@
       "transitions": 451
     }
   ],
-  "ngram_likelihood": "factorized order-1 transition counts with add-one smoothing on the training split",
   "training_transitions": 105013,
   "held_out_transitions": 19002,
   "seeds": [
@@ -1976,117 +1975,6 @@
           "tension_mae": 0.15746666666666667,
           "retained_nodes": 117,
           "retained_edges": 677,
-          "bridge_converged": true,
-          "endpoint_modifications": [
-            "individual_removal"
-          ]
-        }
-      ]
-    },
-    "ngram": {
-      "graph_memory_order": 2,
-      "held_out": {
-        "nll_by_file": {
-          "jazz_Antone S Walloch - Car Chase.mid": 9.850322046681551,
-          "jazz_Antone S Walloch - No Denaro.mid": 8.327929942311924,
-          "jazz_Antone S Walloch - Palm Tree.mid": 11.12376889120106,
-          "jazz_Average White Band - Pick Up The Pieces.1.mid": 7.988431258520666,
-          "jazz_Chick Corea - The One Step.mid": 9.901401804386584,
-          "jazz_Dave Brubeck - Take Five.2.mid": 9.912304239502543,
-          "jazz_Dionne Warwick - Heartbreaker.mid": 8.757061063388733,
-          "jazz_Dionne Warwick - Ill Never Love This Way Again.mid": 9.316069642551026,
-          "jazz_George Michael - Outside.mid": 7.507282896707849,
-          "jazz_Herbie Hancock - My Funny Valentine.mid": 8.531188414130817,
-          "jazz_Jamiroquai - Love Foolosophy.mid": 8.128640139553399,
-          "jazz_Jamiroquai - Virtual Insanity.mid": 9.8030000573765,
-          "jazz_Oscar Peterson - This Cant Be Love.mid": 9.4829805725828,
-          "jazz_Santana - The Game of Love.mid": 9.297930179404352,
-          "jazz_Steely Dan - Deacon Blues.1.mid": 9.244002189269315,
-          "jazz_Steely Dan - Deacon Blues.mid": 8.596888016013226,
-          "jazz_Swing Out Sister - Am I the Same Girl.mid": 7.738067298503462,
-          "prog_Alan Parsons Project - Eye In The Sky.mid": 7.777002666646153,
-          "prog_Genesis - Carpet Crawl.mid": 6.495531893954729,
-          "prog_Genesis - One Mans Fool.mid": 9.770420833776475,
-          "prog_Genesis - Thats All.2.mid": 8.149388076203302,
-          "prog_Genesis - Uncertain Weather.mid": 8.148533860525335,
-          "prog_Marillion - Just for the Record.mid": 7.185632553970109,
-          "prog_Mike Oldfield - Ommadawn.mid": 8.152541706330652,
-          "prog_Naked Eyes - (Theres) Always Something There to Remind Me.mid": 8.230894445913124,
-          "prog_Pain of Salvation - Inside Out.mid": 8.231020819011416,
-          "prog_Pain of Salvation - Morning On Earth.mid": 7.334861054532363,
-          "prog_Pink Floyd - Another Brick in the Wall, Part I.mid": 6.7437034408256125,
-          "prog_Pink Floyd - The Trial.4.mid": 9.590046052433163,
-          "prog_Pink Floyd - Us and Them.mid": 9.018139864310989,
-          "prog_Procol Harum - A Salty Dog.mid": 8.57028421218757,
-          "prog_Stratovarius - 4000 Rainy Nights.mid": 9.159853504802495,
-          "prog_Stratovarius - Anthem Of The World.mid": 8.522510545009407,
-          "prog_Stratovarius - Cold Winter Nights.mid": 9.376048770180425,
-          "prog_Stratovarius - Episode.mid": 8.464108993112884,
-          "prog_Stratovarius - Hold On To Your Dream (Acoustic).mid": 5.167456792514115,
-          "prog_Stratovarius - Speed Of Light.mid": 8.344107131141898,
-          "prog_Symphony X - Paradise Lost.mid": 8.94786846223062,
-          "prog_Symphony X - The Odyssey.mid": 8.955903047092495,
-          "prog_The Platters - Smoke Gets in Your Eyes.mid": 10.175596361940816,
-          "prog_Yes - If Only You Knew.mid": 10.086742293029832
-        },
-        "log_likelihood": -164641.53311032735,
-        "mean_nll_per_transition": 8.664431802459076,
-        "perplexity_per_stream": 2.9536862758598996
-      },
-      "graph_runs": [
-        {
-          "seed": 7,
-          "chord_path": [
-            "Cmin",
-            "C7",
-            "Cmaj",
-            "Cmin",
-            "Cmin"
-          ],
-          "unique_chords": 3,
-          "chord_change_rate": 0.75,
-          "key_change_rate": 0,
-          "tension_mae": 0.1747,
-          "retained_nodes": 122,
-          "retained_edges": 636,
-          "bridge_converged": true,
-          "endpoint_modifications": [
-            "individual_removal"
-          ]
-        },
-        {
-          "seed": 11,
-          "chord_path": [
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj",
-            "Cmaj"
-          ],
-          "unique_chords": 1,
-          "chord_change_rate": 0,
-          "key_change_rate": 0,
-          "tension_mae": 0.34026666666666666,
-          "retained_nodes": 128,
-          "retained_edges": 631,
-          "bridge_converged": true,
-          "endpoint_modifications": []
-        },
-        {
-          "seed": 23,
-          "chord_path": [
-            "Cmin",
-            "Cmin",
-            "Cmin",
-            "Cmin",
-            "Cmin"
-          ],
-          "unique_chords": 1,
-          "chord_change_rate": 0,
-          "key_change_rate": 0,
-          "tension_mae": 0.3302666666666666,
-          "retained_nodes": 129,
-          "retained_edges": 652,
           "bridge_converged": true,
           "endpoint_modifications": [
             "individual_removal"
