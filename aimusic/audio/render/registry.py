@@ -69,6 +69,7 @@ class RendererBackend:
     native_versions: tuple[tuple[str, str], ...]
     render: Callable[[RenderRequest], Path]
     settings: tuple[tuple[str, Any], ...] = ()
+    verify_assets: Callable[[], None] | None = None
 
     def identity(self) -> dict[str, Any]:
         return {'name': self.name, 'version': self.version, 'capabilities': asdict(self.capabilities),
@@ -110,6 +111,8 @@ class ResolvedRenderer:
     def verify_asset(self) -> None:
         if self.soundfont is not None and file_digest(self.soundfont) != self.soundfont_sha256:
             raise ValueError('SoundFont bytes changed after renderer resolution; retry')
+        if self.backend.verify_assets is not None:
+            self.backend.verify_assets()
 
     def identity(self) -> dict[str, Any]:
         return {'requested_backend': self.requested_backend, 'effective_backend': self.backend.name,
@@ -170,6 +173,14 @@ def _simple_backend(asset: Path | None) -> RendererBackend:
                             ('soundfile', sf.__version__), ('libsndfile', sf.__libsndfile_version__)), _simple)
 
 
+def _portable_backend(role: str) -> RendererBackend:
+    from aimusic.audio.render import portable
+
+    capabilities = RendererCapabilities(('direct_12', 'channel_pitch'), 'live-rpn0-2-semitones-v1')
+    return RendererBackend('portable', '1', capabilities, file_digest(Path(portable.__file__)),
+                           (('numpy', np.__version__),), partial(portable.render, role=role), (('role', role),))
+
+
 def _fluidsynth_backend(asset: Path | None) -> RendererBackend:
     if asset is None or not asset.is_file():
         raise MissingRendererResource('FluidSynth requires a local license-approved SoundFont; '
@@ -199,7 +210,27 @@ def _requested(role: str, config: dict[str, Any], tuning: str) -> str:
 
 
 def resolve_renderer(role: str, *, config: dict[str, Any], tuning: str = 'direct_12',
-                     soundfont: Path | None = None) -> ResolvedRenderer:
+                     soundfont: Path | None = None, track_name: str | None = None) -> ResolvedRenderer:
+    render = config.get('render', {})
+    if render.get('backend') == 'portable':
+        backend = _portable_backend(role)
+        if tuning not in backend.capabilities.tuning_modes:
+            raise UnsupportedTuning(f'portable stereo renderer does not support tuning {tuning}')
+        return ResolvedRenderer('portable', backend, tuning)
+    if render.get('backend') == 'headless':
+        from aimusic.audio.render.headless_r import build_backend
+
+        reason = None
+        try:
+            backend = build_backend(render, track_name)
+        except MissingRendererResource as exc:
+            if not render.get('allow_simple_fallback', True):
+                raise
+            backend = _portable_backend(role)
+            reason = str(exc)
+        if tuning not in backend.capabilities.tuning_modes:
+            raise UnsupportedTuning(f'{backend.name} stereo renderer does not support tuning {tuning}')
+        return ResolvedRenderer('headless', backend, tuning, reason)
     requested = _requested(role, config, tuning)
     if requested not in _BACKENDS:
         raise KeyError(f'renderer backend not registered: {requested}')

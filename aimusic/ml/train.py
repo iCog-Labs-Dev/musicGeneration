@@ -11,6 +11,7 @@ from aimusic.core.vocab import build_default_vocabularies
 from aimusic.ml.bundle import save_prior_bundle
 from aimusic.ml.count_prior import train_counts
 from aimusic.ml.dataset import examples_to_tokenized, load_corpus_transitions
+from aimusic.ml.midi_ingest import METER_GRID
 from aimusic.ml.monitoring import (
     ClearMLConfig,
     TrainingMonitor,
@@ -82,6 +83,13 @@ def train_prior_from_corpus(
         )
 
         t2 = time.monotonic()
+        meter_labels = {token.label: token.id for token in vocabularies.meters}
+        odd_meter_id = meter_labels.get("7/8")
+        odd_transitions = sum(
+            q.prev_state.meter_id == q.next_state.meter_id == odd_meter_id for q in queries
+        ) if odd_meter_id is not None else 0
+        if odd_meter_id is not None and not odd_transitions:
+            raise ValueError("7/8 was requested but no 7/8 transitions were found in the corpus.")
         tokenized = examples_to_tokenized(queries, PriorFactorization.FACTORIZED)
         logger.info(
             "[stage 3/5] tokenized %d queries in %.2fs",
@@ -97,8 +105,6 @@ def train_prior_from_corpus(
             time.monotonic() - t3,
         )
 
-        root = Path(midi_dir)
-        midi_files = list(root.glob("**/*.mid")) + list(root.glob("**/*.midi"))
         t4 = time.monotonic()
         corpus_files = collect_corpus_stats(
             midi_dir,
@@ -118,6 +124,7 @@ def train_prior_from_corpus(
             factorization_mode=PriorFactorization.FACTORIZED,
             supports_batch_scoring=True,
             expected_edo=edo,
+            metadata=(("meter_grid", METER_GRID), ("7/8_transitions", str(odd_transitions))),
         )
         t5 = time.monotonic()
         bundle_path = save_prior_bundle(
@@ -136,7 +143,7 @@ def train_prior_from_corpus(
         result = TrainResult(
             bundle_dir=bundle_path,
             transition_count=len(queries),
-            midi_files_processed=len(midi_files),
+            midi_files_processed=len(corpus_files),
         )
         resolved_monitor.on_run_complete(
             bundle_dir=bundle_path,

@@ -152,7 +152,11 @@ class StyleConfig:
     lead_register: RegisterRange = (60, 88)
     typical_density_range: ValueRange = (0.25, 0.85)
 
+    strict_phrase_grid: bool = False
+
     def __post_init__(self) -> None:
+        if not isinstance(self.strict_phrase_grid, bool):
+            raise TypeError("strict_phrase_grid must be a bool")
         object.__setattr__(
             self, "allowed_meters", _coerce_non_empty_str_tuple("allowed_meters", self.allowed_meters)
         )
@@ -185,22 +189,62 @@ class StyleConfig:
 
 
 @dataclass(frozen=True)
+class SectionStyleWeights:
+    """Component weights for section style energies (all non-negative)."""
+
+    meter: float = 1.0
+    key_region: float = 0.5
+    groove_family: float = 0.3
+    role: float = 0.2
+    boundary: float = 1.5
+    start_alignment: float = 1.0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "meter",
+            "key_region",
+            "groove_family",
+            "role",
+            "boundary",
+            "start_alignment",
+        ):
+            _require_real(name, getattr(self, name), minimum=0.0)
+
+
+@dataclass(frozen=True)
 class PriorWeights:
     """Relative weighting for corpus priors and GTTM feature families."""
 
     lambda_data: float = 1.0
     lambda_gttm: float = 1.0
+    lambda_target_tension: float = 0.0
+    lambda_section_style: float = 0.0
+    style_weights: SectionStyleWeights = field(default_factory=SectionStyleWeights)
+    multi_meter_alignment_factor: float = 3.0
+    sigma_tension: float = 0.1
     meter: float = 1.0
     grouping: float = 1.0
     harmonic: float = 1.0
     prolongational_role: float = 1.0
     melodic_head: float = 1.0
     groove: float = 1.0
+    lambda_groove_energy: float = 0.0
+    phrase_periodicity: float = 0.0
+    harmonic_rhythm: float = 0.0
+    head_motion: float = 0.0
 
     def __post_init__(self) -> None:
         for name in (
             "lambda_data",
             "lambda_gttm",
+            "lambda_target_tension",
+            "lambda_section_style",
+            "lambda_groove_energy",
+            "phrase_periodicity",
+            "harmonic_rhythm",
+            "head_motion",
+            "multi_meter_alignment_factor",
+            "sigma_tension",
             "meter",
             "grouping",
             "harmonic",
@@ -209,6 +253,10 @@ class PriorWeights:
             "groove",
         ):
             _require_real(name, getattr(self, name), minimum=0.0)
+        if not isinstance(self.style_weights, SectionStyleWeights):
+            raise TypeError("style_weights must be a SectionStyleWeights instance.")
+        if self.sigma_tension <= 0.0:
+            raise ValueError("sigma_tension must be > 0.")
         if self.lambda_data == 0.0 and self.lambda_gttm == 0.0:
             raise ValueError("At least one of lambda_data or lambda_gttm must be > 0.")
 
@@ -271,6 +319,7 @@ class SBConfig:
     proposal_budget: int = 256
     prior_guided_proposals: bool = False
     memory_order: int = 1  # last k states, including the current state
+    section_guided_proposals: bool = False
     log_underflow_floor: float = -745.0
     raise_on_non_convergence: bool = False
     backend_selection: SBBackend = SBBackend.NUMPY
@@ -296,6 +345,8 @@ class SBConfig:
             _require_int("max_histories_per_state", self.max_histories_per_state, minimum=1)
         if not isinstance(self.prior_guided_proposals, bool):
             raise TypeError("prior_guided_proposals must be a bool.")
+        if not isinstance(self.section_guided_proposals, bool):
+            raise TypeError("section_guided_proposals must be a bool.")
         _require_real("log_underflow_floor", self.log_underflow_floor)
         if self.log_underflow_floor > 0.0:
             raise ValueError(
@@ -317,6 +368,10 @@ class DecodeConfig:
     bass_density: float = 0.60
     comping_density: float = 0.55
     lead_density: float = 0.45
+    # Target density scaling baseline: effective_density = base * target / reference.
+    reference_density: float = 0.5
+    # Blend between local tension expression and target tension expression in [0, 1].
+    target_expression_blend: float = 0.0
     bass_register: RegisterRange = (28, 52)
     comping_register: RegisterRange = (45, 72)
     lead_register: RegisterRange = (60, 88)
@@ -332,13 +387,79 @@ class DecodeConfig:
     # touching gen_bass/gen_comping/gen_lead/gen_drums.
     deterministic_activation: bool = True
 
+    # Tension-to-microtiming map (spec notes 8.4), in beats: relaxed beats are
+    # placed up to this much behind the grid, tense beats up to this much ahead.
+    tension_microtiming: float = 0.02
+    # Comping voicing cost weights (beta1 voice-leading, beta2 spacing, beta3 register),
+    # spec notes 8.3: C = b1 * sum|h_t - h_t-1| + b2 * spacing + b3 * register.
+    voicing_cost_weights: Tuple[float, float, float] = (1.0, 1.0, 0.12)
+    # "natural": optional phrase/motif-aware groove-template decoder.
+    # "basic": the original one-event-per-beat rule decoder.
+    decoder_style: str = "basic"
+    # Apply performance humanization (microtiming, velocity variation, chord roll).
+    humanize: bool = True
+    # Position of the swung off-beat eighth as a fraction of the beat (0.5 = straight).
+    swing_ratio: float = 0.64
+    # Standard deviation (ms) of the per-note timing jitter used by humanization.
+    timing_jitter_ms: float = 8.0
+    # Standard deviation of per-note velocity noise in [0, 1] velocity units.
+    velocity_jitter: float = 0.05
+    # Let comping voicings add the chord token's optional tensions Ten(c)
+    # (spec notes 8.2/8.3); False voices Core(c) only.
+    harmonic_extensions: bool = True
+    # Form reduction of the beat-level boundary tokens (GTTM grouping, notes 6.3):
+    # phrases span min..max bars; a new section needs at least ``min_section_bars``
+    # bars since the previous one.  Section starts (and the piece start / end) are
+    # where the drums play their signal sounds: crash cymbal, long fills.
+    min_phrase_bars: int = 4
+    max_phrase_bars: int = 8
+    min_section_bars: int = 16
+    # Chance of an extra crash at the middle of a long section (>= 2 * min_section_bars).
+    mid_section_crash_prob: float = 0.5
+
     def __post_init__(self) -> None:
+        if self.decoder_style not in ("natural", "basic"):
+            raise ValueError("decoder_style must be 'natural' or 'basic'.")
+        if not isinstance(self.humanize, bool):
+            raise TypeError("humanize must be a bool.")
+        if not isinstance(self.harmonic_extensions, bool):
+            raise TypeError("harmonic_extensions must be a bool.")
+        _require_real("swing_ratio", self.swing_ratio, minimum=0.5)
+        if self.swing_ratio > 0.75:
+            raise ValueError("swing_ratio must be <= 0.75.")
+        _require_real("timing_jitter_ms", self.timing_jitter_ms, minimum=0.0)
+        _require_real("velocity_jitter", self.velocity_jitter, minimum=0.0)
+        if self.velocity_jitter > 0.5:
+            raise ValueError("velocity_jitter must be <= 0.5.")
+        _require_real("tension_microtiming", self.tension_microtiming, minimum=0.0)
+        if self.tension_microtiming > 0.1:
+            raise ValueError("tension_microtiming must be <= 0.1 beats.")
+        weights = tuple(self.voicing_cost_weights)
+        if len(weights) != 3:
+            raise ValueError("voicing_cost_weights must have exactly three entries.")
+        for idx, weight in enumerate(weights):
+            _require_real(f"voicing_cost_weights[{idx}]", weight, minimum=0.0)
+        object.__setattr__(self, "voicing_cost_weights", tuple(float(w) for w in weights))
         _require_int("subbeats_per_beat", self.subbeats_per_beat, minimum=1)
+        _require_int("min_phrase_bars", self.min_phrase_bars, minimum=1)
+        _require_int("max_phrase_bars", self.max_phrase_bars, minimum=1)
+        if self.max_phrase_bars < self.min_phrase_bars:
+            raise ValueError("max_phrase_bars must be >= min_phrase_bars.")
+        _require_int("min_section_bars", self.min_section_bars, minimum=1)
+        _require_real("mid_section_crash_prob", self.mid_section_crash_prob, minimum=0.0)
+        if self.mid_section_crash_prob > 1.0:
+            raise ValueError("mid_section_crash_prob must be <= 1.")
         for name in ("drum_density", "bass_density", "comping_density", "lead_density"):
             value = getattr(self, name)
             _require_real(name, value, minimum=0.0)
             if value > 1.0:
                 raise ValueError(f"{name} must be <= 1.0.")
+        _require_real("reference_density", self.reference_density, minimum=0.0)
+        if self.reference_density <= 0.0 or self.reference_density > 1.0:
+            raise ValueError("reference_density must be in (0, 1].")
+        _require_real("target_expression_blend", self.target_expression_blend, minimum=0.0)
+        if self.target_expression_blend > 1.0:
+            raise ValueError("target_expression_blend must be in [0, 1].")
         object.__setattr__(
             self, "bass_register", _coerce_register_range("bass_register", self.bass_register)
         )
@@ -404,6 +525,7 @@ class PlanConfig:
     start_anchor_weight: float = 1.0
     end_anchor_weight: float = 1.0
     section_names: Tuple[str, ...] = ()
+    section_guided_proposals: bool = False
     stitching: StitchingConfig = field(default_factory=StitchingConfig)
 
     def __post_init__(self) -> None:
@@ -423,6 +545,8 @@ class PlanConfig:
         _require_real("end_anchor_weight", self.end_anchor_weight, minimum=0.0)
         if self.start_anchor_weight == 0.0 and self.end_anchor_weight == 0.0:
             raise ValueError("At least one endpoint anchor weight must be > 0.")
+        if not isinstance(self.section_guided_proposals, bool):
+            raise TypeError("section_guided_proposals must be a bool.")
 
         section_names = tuple(self.section_names)
         if any(not isinstance(name, str) or not name.strip() for name in section_names):

@@ -96,7 +96,7 @@ class FixedOrderPruningTests(unittest.TestCase):
         self.preferred = test_graph.state(beat=3, role="prep")
         self.other = test_graph.state(beat=3, role="prep", head="upper_approach")
         proposals = patch(
-            "aimusic.planning.graph.get_valid_next_states", side_effect=self._propose,
+            "aimusic.planning.candidates.MetricBoundCandidates.__call__", side_effect=self._propose,
         )
         proposals.start()
         self.addCleanup(proposals.stop)

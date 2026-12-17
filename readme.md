@@ -216,6 +216,263 @@ python3 -m aimusic.app.cli generate \
   --out ./outputs
 ```
 
+#### Bridge performance for both genres
+
+The fusion and progressive-rock CLI presets use joint lead performance
+planning and a conditional bass and drum bridge by default. Use
+`--no-joint-rhythm` for the previous rhythm arranger. Add `--bridge-comping`
+to let another conditional bridge select keyboard voicings and attacks. See [bridge performance](docs/bridge-performance.md) for the candidate
+vocabularies, section controls, comparison flags and audit fields. Use
+`--no-bridge-performance` to replay the earlier arrangers.
+
+#### Fusion/prog arrangement
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --seed 42 --beats 128 --tempo-bpm 100 --sample-path --out ./outputs/fusion-prog
+```
+
+The Method A bridge chooses key, chord, melodic head, and groove on each beat.
+The arranger adds fusion chord extensions, coordinates the kick and bass, and
+articulates the planned lead and places the comping. A full 32-bar
+form includes the organ and overdriven-guitar bridge at bars 17–24. Use 12-EDO or
+19-EDO, 4/4, and whole bars. Set a track's density to `0` to mute it.
+`--track-program` can override that track's program for the whole run.
+
+An optional `--prior-bundle` can guide the bridge. The bundle must support
+4/4 and both the straight and syncopated groove families. Its tuning normally
+matches the run. A 19-EDO fusion run can also query a trained 12-EDO count prior
+by projecting key and chord roots to the nearest 12-EDO classes. GTTM scoring
+and note rendering use 19-EDO. Use the default MPE rendering for 19-EDO. The manifest's chord timeline includes
+the arranger's extensions on the bridge's selected chords.
+The generated MIDI contains the full mix and program changes, which are also
+recorded in the run manifest.
+
+Add `--fusion-drums` for a drum-only pass. Kick attacks follow the bass,
+with space for chromatic pickups. The kit moves from rim clicks and straight
+eighths through a build into ride bell and linear fills, then thins for the
+return. Selected dominant-to-major arrivals get a snare/crash pickup on
+the preceding bar's & of 4.
+
+#### Named jazz progressions
+
+Use `--harmony` with either `fusion-prog` or `progressive-rock` to constrain
+the bridge to a repeating chord chart. The bridge still chooses the groove
+and melodic targets from the legal states at each pulse. The preset voices
+the full written chord, using the corresponding basic chord family for
+bridge scores and for trained-checkpoint compatibility.
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony minor-ii-v-i --seed 42 --sample-path --beats 32 \
+  --out ./outputs/minor-ii-v-i
+```
+
+`generate --help` lists the progressions and variants. A fusion run with a
+named progression defaults to one full cycle. The progressive-rock preset
+keeps its 44-bar form and maps each chart bar to the meter at that point.
+
+Add `--melodic-rules` with `major-ii-v-i`, `minor-line-cliche`, `modal-vamp`,
+or `modal-vamp-iv` in 12-EDO to sample lead fragments with a second Schrödinger Bridge.
+That pass uses the backing plan's melodic targets as a scoring preference.
+It enforces the major ii–V semitone resolution, the line cliché's descending
+downbeats, or a repeated modal cell across the vamp's chord change. The score
+and MIDI contain the new lead. BeatState exports describe the backing plan.
+
+#### Cm7 pentatonic lead
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony cm7-vamp --edo 12 --fusion-pentatonic home \
+  --seed 42 --beats 320 --tempo-bpm 100 --out ./outputs/cm7-home
+```
+
+Use `superimposed` for D- and G-minor pentatonic responses over Cm7.
+Use `side-slip` to add occasional exact semitone transpositions of the
+opening motif and a return to its opening pitch within the bar. Keep the
+seed and generation settings fixed to compare lead pitches over the same
+backing, onsets, and accents.
+
+#### Fusion scales, intervals, and articulation
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony fusion-scales --edo 12 --fusion-vocabulary expressive \
+  --seed 42 --beats 320 --tempo-bpm 100 --pitch-bend-range 12 \
+  --out ./outputs/fusion-vocabulary
+```
+
+The chart pairs Lydian dominant with C7#11, altered with G7alt,
+half-whole diminished with G7b9, Dorian #4 with Cm7, and whole tone with
+C7#5. The dominant-to-minor transitions lead from B to C. Select
+`scales` for scale runs or `intervallic` for fourths, fifths, diminished
+cells, and C/D triad pairs. The `expressive` mode adds groups of 5, 7, and
+9 notes, laid-back legato phrasing, and tight sixteenths and sextuplets.
+
+Expressive leads use MIDI pitch-wheel curves for bends, vibrato, and falls.
+Use a matching bend range in your instrument if it ignores MIDI pitch-bend
+sensitivity messages. A range of 12 semitones enables octave falls. The
+default range of 2 gives whole-step falls.
+
+#### Runtime fusion lead form
+
+Pass `--fusion-lead-form lead-form.json` to shape any fusion lead mode
+over its backing. The section lengths set the total duration. If you also
+pass `--beats`, it must match the sum of the section bars times the meter's
+quarter-note beats per bar.
+
+```json
+{
+  "sections": [
+    {"name": "Intro", "bars": 8, "lead_activity": 0},
+    {"name": "Head", "bars": 16, "lead_activity": 0.5, "max_notes_per_bar": 3},
+    {"name": "Break", "bars": 8, "lead_activity": 0},
+    {"name": "Solo", "bars": 24, "lead_activity": 0.75, "max_phrase_bars": 4},
+    {"name": "Head reprise", "bars": 16, "lead_activity": 0.5, "max_notes_per_bar": 3},
+    {"name": "Outro", "bars": 8, "lead_activity": 0.25, "max_notes_per_bar": 2}
+  ]
+}
+```
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --harmony fusion-scales --fusion-vocabulary expressive \
+  --fusion-lead-form lead-form.json --seed 42 --tempo-bpm 100 \
+  --out ./outputs/fusion-balanced
+```
+
+`lead_activity` sets the maximum share of bars with a lead entrance
+(0 to 1, rounded down). `max_phrase_bars` defaults to 2 consecutive bars.
+`min_rest_bars` defaults to 1 between phrases and carries across section
+boundaries. `max_notes_per_bar` and `max_sounding_beats_per_bar` can further
+limit the number and combined duration of lead notes in active bars.
+The run manifest records the section settings and scheduled bar numbers.
+
+Add `--fusion-comping-response` to give the lead more room. The comping
+uses shorter, quieter two-note voicings under lead phrases and places
+fuller stabs in gaps of at least an eighth note when there is room.
+The response uses the chord sounding at the answer.
+
+Set `--fusion-bass-kick locked` to put bass and kick attacks together, or
+`--fusion-bass-kick counterpoint` for a sparser kick with melodic offbeat
+bass answers. `--fusion-pocket-ms 12` moves both voices 12 ms behind the
+grid. A negative value moves them ahead. The offset stays within half a
+sixteenth note at the chosen tempo. Setting only the offset selects
+locked mode.
+
+#### Developed fusion arrangement
+
+```bash
+python -m aimusic.app.cli generate --arrangement fusion-prog \
+  --fusion-development --seed 42 --sample-path \
+  --fusion-lead-form lead-form.json --out ./outputs/fusion-developed
+```
+
+This variant defaults to 118 BPM, bass–kick counterpoint, a 12 ms laid-back
+pocket, dynamic drums, and a square-wave lead. It repeats a 16-bar form
+with twelve bars of C13#11 and four bars of Fm9, B-flat13, E-flatmaj9#11,
+and G7alt. Explicit tempo, pocket, and program settings override the
+defaults. Selecting locked bass–kick mode keeps the shared attacks intact.
+
+The bass alternates quieter ghost notes with longer upper-register notes
+in lead gaps and anticipates selected downbeats by a sixteenth. The lead
+combines short bursts and sustained notes with pitch-wheel swells, and
+still follows the runtime lead form. The keyboard moves between upper
+structures and quartal shapes over C, and holds selected chords in the
+space between lead phrases.
+
+Add `--meter 5/4` to use a 3+2 grouping, with the kick marking the start
+of each group and the snare marking its end. The same lead-form file and
+chord schedule retain their original bar counts.
+
+Use `--fusion-finale --meter 5/4` for an 81-bar version. The head occupies
+bars 1–32, bass and keys have room in bars 33–56, and the closing solo
+builds from bar 57. Quiet comping keeps three-note shells. Bar 81 resolves
+the last G7alt with a rolled Cmaj9#11 and a crash. A custom lead-form file
+can replace the first 80 bars, with one tonic tag appended after its sections.
+
+Add `--fusion-groove-detail` in developed 5/4 fusion to hear the bridge's
+four groove labels as separate bass, comping, and cymbal patterns. Straight
+eighths and sixteenths subdivide from the beat, while the syncopated labels
+place the cymbal pulse on the offbeat or across the inner sixteenths.
+Counterpoint keeps the kick anchors of the 3+2 grouping.
+
+#### Odd-meter progressive rock
+
+```bash
+python -m aimusic.app.cli generate --arrangement progressive-rock \
+  --seed 42 --out ./outputs/progressive-rock
+```
+
+This 12-EDO preset generates a 44-bar form (174 quarter-note beats) at 110 BPM
+by default. A 7/8 guitar riff alternates with 4/4 choruses and a 5/4 bridge.
+The Method A bridge runs across the fixed section lengths and meters. It
+chooses key, chord, groove, and melodic head at each native pulse. The guitar,
+bass, and organ follow the selected harmony, and the lead uses the selected
+melodic heads at the planned entrances. In 7/8, each of the seven
+eighth-note pulses is represented separately, and pulses 1, 3, and 5 carry the
+2+2+3 accents. The score, MIDI, and RenderPackage preserve the section meters
+and bar positions. Use `--tempo-bpm` to change the speed.
+
+For a longer form with a recurring four-bar guitar riff and an E-minor prog-rock
+chart, use `--beats 254 --harmony prog-e-minor --prog-rhythm responsive`.
+The 64-bar form runs for 2:19 at 110 BPM. Use `--prog-rhythm locked` to keep
+bass and kick on the guitar attacks. In `responsive` mode, they retain the
+2+2+3 accents and can answer in the remaining space. The guitar, lead, and
+organ stay the same with either rhythm setting.
+
+Add `--prog-motif-lead` with `--harmony prog-e-minor` to leave space for the
+7/8 guitar riff and use a recurring, chord-tone-led chorus melody.
+
+To steer this form, pass `--sections-file` with the preset's section names and
+ranges on its native meter pulse grid. In the 254-quarter-note form the ranges
+are 0–28, 28–112, 112–160, 160–220, 220–304, and 304–352.
+`--lambda-groove-energy` lets the selected groove and energy arc steer 7/8
+riff pickups. `--lambda-target-tension` controls the structural
+tension penalty. The performance layer also uses the supplied curves for
+motif scoring and expression, even when the two structural weights are zero.
+
+With a motif and section file, `--prog-tension-phrasing` is on by default.
+Rising, flat and falling tension favor build, hold and resolve variants.
+Use `--no-prog-tension-phrasing` for neutral articulation. The joint solver
+can change other parts when these preferences change. For the older fixed-path
+phrasing comparison, use `--no-bridge-performance` on both runs.
+
+For local genre prior defaults, put `music-generation-priors.json` beside the
+checkout. Map `fusion-prog` and `progressive-rock` to trained bundle directories
+relative to that file, or use absolute paths. Run the CLI from an environment
+with the optional prior dependencies installed. An explicit `--prior-bundle`
+selects a different trained bundle for that run.
+
+Add a `rough_mix_profiles` object to the same file to enable automatic stereo
+rough mixes. Map either genre to its headless stereo audio profile, relative
+to the defaults file. Install the `audio-vst3` extra for Analog Lab palettes
+and make the profile's sampler libraries available to the renderer. For
+12-EDO generation, the mix is written to
+`audio/<run-id>/stems/rough_mix.wav` under the generation output directory.
+Missing headless instruments are replaced per track by the portable synth
+and drum kit. The render manifest records the substitutions. On a checkout
+without local audio profiles, install `.[audio]` and pass `--rough-mix`
+to use the portable stereo profile.
+Use `--no-rough-mix` for a MIDI-only generation. Non-12-EDO generations
+produce MIDI with the configured prior and skip automatic audio rendering.
+
+In a checkout without a configured prior, the preset can run with GTTM scores
+alone. To produce a prog-rock count prior, train with the denominator-aware
+grid and load that bundle:
+
+```bash
+python -m aimusic.ml.cli train --midi-dir ./corpus --output ./prog-prior \
+  --edo 12 --meter 4/4 --meter 5/4 --meter 7/8 \
+  --groove-family straight --groove-family syncopated
+python -m aimusic.app.cli generate --arrangement progressive-rock \
+  --seed 42 --prior-bundle ./prog-prior --out ./outputs/progressive-rock
+```
+
+Older bundles lack the corrected 7/8 pulse data and must be retrained for
+this preset. Its score duration is in quarter notes, but `beatstates.jsonl`
+uses denominator pulses (244 pulses plus the terminal state for this form).
+
 Example with instrument overrides:
 
 ```bash
@@ -424,7 +681,7 @@ musicGeneration/
 | `aimusic.planning.candidates` | Candidate proposal and hard-gating logic for valid beat-level states. |
 | `aimusic.planning.protocols` | Typed candidate-generator interface with the existing proposal inputs and result/key pair. |
 | `aimusic.planning.graph` | Sparse layered-graph construction, layer expansion, edge building, and pruning. |
-| `aimusic.planning.plans` | Endpoint generation, section metadata, and orchestration for Method A and future Method B workflows. |
+| `aimusic.planning.plans` | Endpoint generation, section metadata, and orchestration for Method A and Method B workflows. |
 | `aimusic.planning.sb` | Schrödinger Bridge solver, bridge extraction, trajectory sampling, and MAP path extraction. |
 | `aimusic.decode` | BeatState path to multi-track symbolic Score decoding (drums, bass, comping, lead). |
 | `aimusic.render` | Rendering package for converting symbolic scores into output formats such as MIDI. |
@@ -444,7 +701,7 @@ The current implementation progress is tracked below.
 - [x] Implement candidate generation and sparse graph building with pruning.
 - [x] Implement the Schrödinger Bridge solver on sparse edges using the NumPy backend.
 - [x] Implement the Method A planning workflow.
-- [ ] Implement the Method B workflow.
+- [x] Implement the Method B workflow.
 - [x] Implement decoder components for drums, bass, comping, and lead.
 - [x] Formalize pluggable tonal metrics, candidate generators, whole-score decoders, and renderers (REQ-10).
 - [x] Implement MIDI rendering.
@@ -467,3 +724,27 @@ When developing this project, remember to:
 - Avoid introducing circular imports.
 - Preserve deterministic behavior where possible, especially for sampling and MIDI export.
 - Keep EDO logic generic and avoid hard-coding assumptions specific to 12-EDO.
+
+
+## Method B and natural decoding
+
+```bash
+python -m aimusic.app.cli generate --method b --beats 8 --loop-midpoint 4 --meter 4/4 --seed 11 --decoder-style natural --out outputs
+```
+
+Method B uses two solves with one shared midpoint distribution. A loop needs a whole
+number of bars in a starting meter. Closing candidates are weighted by opening
+preferences so both endpoints use the same legal marginal. The midpoint defaults
+to half the CLI horizon and may fall inside a bar. Infeasible shared mass fails
+with leg context. MAP uses a joint pass. With `--sample-path`, the second leg
+continues from the sampled midpoint. The terminal state may differ from the
+opening state within the same support. For an exact return use
+`MethodBRunConfig(..., endpoint_mode=EndpointMode.SINGLETON)` with
+`run_method_b(config, key=RNGKey(11))`. The result and advanced key follow the
+section-wise API. Inspect `sb_stats.sections`, `joins` and `path_score` for
+endpoint resolutions and the joint log probability.
+
+Use the default arrangement without a chart or explicit sections. The optional
+natural decoder uses the existing head vocabulary, phrase patterns, and independent
+track keys. Use `--no-humanize` to disable its timing and velocity jitter.
+The basic decoder remains the default.

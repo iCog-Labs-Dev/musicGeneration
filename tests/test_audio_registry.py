@@ -68,6 +68,52 @@ class TestAudioRegistryCompatibility(unittest.TestCase):
 
 
 class TestVerifiedRendererContracts(unittest.TestCase):
+    def test_missing_socal_falls_back_only_on_drum_track(self):
+        import json
+        import mido
+        import numpy as np
+        import soundfile as sf
+        from dataclasses import replace
+        from unittest.mock import patch
+        from aimusic.audio.render import headless_r, registry
+        from aimusic.audio.render.stems import render_role_stems
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            palette = root / "palette.json"
+            palette.write_text(json.dumps({"drums": {
+                "socal_instrument": "missing.exs", "socal_samples": "missing"
+            }}))
+            midi = mido.MidiFile()
+            for name, channel, pitch in (("bass", 0, 40), ("drums", 9, 36)):
+                track = midi.add_track(name)
+                track.extend([
+                    mido.Message("note_on", channel=channel, note=pitch, velocity=95),
+                    mido.Message("note_off", channel=channel, note=pitch, time=480),
+                ])
+            source = root / "source.mid"
+            midi.save(source)
+            config = {"render": {"backend": "headless", "headless_palette": str(palette),
+                                 "stereo_mix": True, "allow_simple_fallback": True}}
+            available = replace(registry.resolve_renderer("bass", config={}).backend, name="headless")
+            build = headless_r.build_backend
+            with patch.object(headless_r, "build_backend", side_effect=lambda cfg, name: (
+                available if name == "bass" else build(cfg, name)
+            )):
+                mix = render_role_stems(source, output_dir=root / "out", config=config)
+            drums = json.loads((root / "out" / "track_0001_drums.wav.json").read_text())
+            bass = json.loads((root / "out" / "track_0000_bass.wav.json").read_text())
+            self.assertEqual(bass["effective_backend"], "headless")
+            self.assertIsNone(bass["fallback_reason"])
+            self.assertEqual(drums["effective_backend"], "portable")
+            self.assertIn("SoCal", drums["fallback_reason"])
+            audio, _ = sf.read(mix["rough_mix"], always_2d=True)
+            self.assertEqual(audio.shape[1], 2)
+            self.assertGreater(np.max(np.abs(audio)), 0.01)
+            config["render"]["allow_simple_fallback"] = False
+            with self.assertRaisesRegex(MissingRendererResource, "SoCal"):
+                registry.resolve_renderer("drums", config=config, track_name="drums")
+
     def test_every_stem_uses_canonical_role_route_and_records_actual_backend(self):
         import json
         from dataclasses import replace
