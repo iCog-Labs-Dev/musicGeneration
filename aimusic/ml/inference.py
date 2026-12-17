@@ -31,6 +31,8 @@ PACKAGED_BUNDLES = {
     "prog_rock_jazz_fusion_order2_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_order2_epoch24"),
     "prog_rock_jazz_fusion_v1": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1"),
     "prog_rock_jazz_fusion_v1_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1_epoch24"),
+    "corpus_12edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_12edo_o2_genre"),
+    "corpus_19edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_19edo_o2_genre"),
 }
 _ARRAYS = ("input_weights", "input_bias", "output_weights", "output_bias")
 _MAX_METADATA = 1_000_000

@@ -514,8 +514,6 @@ class PriorContext:
         future_hint_tokens: Optional[StructuralTokenSequence] = None,
         section_guided_proposals: bool = False,
         *,
-        memory_order: Optional[int] = None,
-        bos_padding: int = 0,
         section: Optional[object] = None,
         target_tension: Optional[float] = None,
     ) -> None:

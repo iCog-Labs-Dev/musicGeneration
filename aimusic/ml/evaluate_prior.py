@@ -14,7 +14,7 @@ from aimusic.core.core_types import BeatState
 from aimusic.core.config import SBConfig, StyleConfig
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies, build_default_vocabularies
-from aimusic.ml.dataset import corpus_file_examples, load_corpus_transitions, vocab_sizes_from_vocabularies
+from aimusic.ml.dataset import corpus_file_examples, vocab_sizes_from_vocabularies
 from aimusic.ml.inference import checkpoint_digest, describe_prior, load_trained_neural_prior
 from aimusic.ml.midi_archive import SPLIT_VERSION, load_archive
 from aimusic.ml.symbolic_mlp import MODEL_FAMILY

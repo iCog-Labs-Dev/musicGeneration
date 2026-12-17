@@ -541,6 +541,108 @@ class TestSlice5NineteenEdo(unittest.TestCase):
             )
             self.assertNotEqual(proc_bogus.returncode, 0)
 
+    def test_pr60_review_presets_fallback_six_bundles_and_reproducible_eval(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from aimusic.ml.inference import PACKAGED_BUNDLES
+
+        # 3. Verify all six packaged symbolic bundles load cleanly via their aliases.
+        expected_aliases = {
+            "builtin",
+            "prog_rock_jazz_fusion_v1",
+            "prog_rock_jazz_fusion_v1_epoch24",
+            "prog_rock_jazz_fusion_order2_epoch24",
+            "corpus_12edo_o2_genre",
+            "corpus_19edo_o2_genre",
+        }
+        self.assertTrue(expected_aliases.issubset(set(PACKAGED_BUNDLES)))
+        for alias in sorted(expected_aliases):
+            loaded = load_trained_neural_prior(alias)
+            self.assertIsInstance(loaded, NeuralPrior)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 1a. fusion-prog preset with shipped order-2 checkpoint generates a MIDI.
+            out_fusion = root / "fusion_o2"
+            proc_f = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--arrangement", "fusion-prog", "--beats", "8", "--seed", "7",
+                    "--prior-bundle", "corpus_12edo_o2_genre",
+                    "--out", str(out_fusion),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_f.returncode, 0, msg=proc_f.stderr)
+            self.assertTrue(any(out_fusion.glob("*.mid")), msg="Expected MIDI output for fusion-prog")
+            mf_f = json.loads(next(out_fusion.glob("*manifest*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(mf_f["config"]["prior"]["mode"], "trained")
+            self.assertEqual(mf_f["config"]["prior_genre"], "jazz_fusion")
+
+            # 1b. progressive-rock preset with shipped order-2 checkpoint generates a MIDI.
+            out_prog = root / "prog_o2"
+            proc_p = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--arrangement", "progressive-rock", "--beats", "174", "--seed", "7",
+                    "--prior-bundle", "corpus_12edo_o2_genre",
+                    "--out", str(out_prog),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_p.returncode, 0, msg=proc_p.stderr)
+            self.assertTrue(any(out_prog.glob("*.mid")), msg="Expected MIDI output for progressive-rock")
+            mf_p = json.loads(next(out_prog.glob("*manifest*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(mf_p["config"]["prior"]["mode"], "trained")
+            self.assertEqual(mf_p["config"]["prior_genre"], "progressive_rock")
+
+            # 2a. Missing bundle with --prior-on-unavailable neutral records unavailable_fallback.
+            out_fb = root / "fusion_fallback"
+            proc_fb = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--arrangement", "fusion-prog", "--beats", "8", "--seed", "7",
+                    "--prior-bundle", str(root / "does_not_exist"),
+                    "--prior-on-unavailable", "neutral",
+                    "--out", str(out_fb),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_fb.returncode, 0, msg=proc_fb.stderr)
+            self.assertTrue(any(out_fb.glob("*.mid")))
+            mf_fb = json.loads(next(out_fb.glob("*manifest*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(mf_fb["config"]["prior"]["mode"], "unavailable_fallback")
+
+            # 2b. Intentionally neutral run records algorithmic_neutral.
+            out_neu = root / "fusion_neutral"
+            proc_neu = subprocess.run(
+                [
+                    sys.executable, "-m", "aimusic.app.cli", "generate",
+                    "--arrangement", "fusion-prog", "--beats", "8", "--seed", "7",
+                    "--no-prior",
+                    "--out", str(out_neu),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_neu.returncode, 0, msg=proc_neu.stderr)
+            mf_neu = json.loads(next(out_neu.glob("*manifest*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(mf_neu["config"]["prior"]["mode"], "algorithmic_neutral")
+
+            # 4. Evaluation script fails closed before writing report when checkpoints are missing.
+            out_eval = root / "eval.json"
+            proc_eval = subprocess.run(
+                [
+                    sys.executable, str(Path(__file__).resolve().parents[1] / "scripts" / "run_req07_ablation.py"),
+                    "--artifacts-dir", str(root / "empty_artifacts"),
+                    "--output", str(out_eval),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(proc_eval.returncode, 0)
+            self.assertFalse(out_eval.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

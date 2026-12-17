@@ -1,11 +1,13 @@
 """Run the full REQ-07 offline held-out evaluation, matched-seed graph ablations, and MIDI listening comparisons."""
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 from math import exp, log
 from pathlib import Path
 from statistics import mean
-from typing import Any
+from typing import Any, Sequence
 
 from aimusic.core.config import DecodeConfig, EDOConfig, MicrotonalRendering, SBConfig, StyleConfig
 from aimusic.core.rng import RNGKey
@@ -115,21 +117,120 @@ def _run_graph_ablation(
     }
 
 
-def main() -> None:
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _verify_split_source_hashes(
+    midi_dir: Path, split_manifest: dict[str, Any], splits: Sequence[str] = ("val", "heldout"),
+) -> dict[str, str]:
+    """Verify source MIDI SHA-256 digests against the split manifest and fail on drift."""
+    files_meta = split_manifest.get("files", {})
+    verified: dict[str, str] = {}
+    for split_name in splits:
+        for filename in split_manifest["splits"][split_name]:
+            expected = files_meta.get(filename, {}).get("sha256")
+            if not expected:
+                raise ValueError(f"Split manifest missing expected sha256 for {filename!r}.")
+            path = midi_dir / filename
+            if not path.is_file():
+                raise FileNotFoundError(f"Source MIDI missing for split {split_name!r}: {path}")
+            actual = _sha256_file(path)
+            if actual != expected:
+                raise ValueError(
+                    f"Source MIDI hash mismatch for {filename!r}: expected {expected}, got {actual}."
+                )
+            verified[filename] = actual
+    return verified
+
+
+def _record_retuned_hashes(
+    midi_19_dir: Path, split_manifest: dict[str, Any], splits: Sequence[str] = ("val", "heldout"),
+) -> dict[str, str]:
+    """Record SHA-256 digests for retuned 19-EDO MIDI files separately from source hashes."""
+    recorded: dict[str, str] = {}
+    for split_name in splits:
+        for filename in split_manifest["splits"][split_name]:
+            path = midi_19_dir / filename
+            if not path.is_file():
+                raise FileNotFoundError(f"Retuned 19-EDO MIDI missing for split {split_name!r}: {path}")
+            recorded[filename] = _sha256_file(path)
+    return recorded
+
+
+def main(argv: Sequence[str] | None = None) -> None:
     repo = Path(__file__).resolve().parents[1]
     ws = repo.parent
-    midi_12 = ws / "corpus_data" / "prog_rock_jazz_fusion_v1.0" / "MIDI"
-    midi_19 = ws / "corpus_data" / "midi_19edo"
-    splits = repo / "docs" / "req07-corpus-splits.json"
-    artifacts = ws / "artifacts"
-    listening_dir = artifacts / "listening_comparisons"
+    parser = argparse.ArgumentParser(description="Run reproducible REQ-07 corpus evaluation and ablations.")
+    parser.add_argument(
+        "--midi-dir", type=Path, default=ws / "corpus_data" / "prog_rock_jazz_fusion_v1.0" / "MIDI",
+        help="Directory containing source 12-EDO MIDI files.",
+    )
+    parser.add_argument(
+        "--midi-19-dir", type=Path, default=ws / "corpus_data" / "midi_19edo",
+        help="Directory containing MTS-retuned 19-EDO MIDI files.",
+    )
+    parser.add_argument(
+        "--split-manifest", type=Path, default=repo / "docs" / "req07-corpus-splits.json",
+        help="Path to the reproducible split manifest JSON.",
+    )
+    parser.add_argument(
+        "--artifacts-dir", type=Path, default=ws / "artifacts",
+        help="Directory containing trained REQ-07 checkpoint bundles.",
+    )
+    parser.add_argument(
+        "--output", "--out-json", dest="output", type=Path, default=repo / "docs" / "req07-corpus-evaluation.json",
+        help="Output path for the evaluation JSON report.",
+    )
+    parser.add_argument(
+        "--listening-dir", type=Path, default=None,
+        help="Optional output directory for prior-on/prior-off MIDI listening comparisons.",
+    )
+    parser.add_argument("--seed", type=int, action="append", dest="seeds")
+    parser.add_argument("--beats", type=int, default=16)
+    args = parser.parse_args(argv)
 
-    seeds = (7, 11, 23)
-    beats = 16
+    midi_12: Path = args.midi_dir
+    midi_19: Path = args.midi_19_dir
+    splits: Path = args.split_manifest
+    artifacts: Path = args.artifacts_dir
+    out_path: Path = args.output
+    listening_dir: Path | None = args.listening_dir
+
+    seeds = tuple(args.seeds) if args.seeds else (7, 11, 23)
+    beats = args.beats
+
+    specs = [
+        ("corpus_12edo_o1", artifacts / "corpus_12edo_o1", midi_12, 12, 1, False),
+        ("corpus_12edo_o2", artifacts / "corpus_12edo_o2", midi_12, 12, 2, False),
+        ("corpus_12edo_o1_genre", artifacts / "corpus_12edo_o1_genre", midi_12, 12, 1, True),
+        ("corpus_12edo_o2_genre", artifacts / "corpus_12edo_o2_genre", midi_12, 12, 2, True),
+        ("corpus_19edo_o1", artifacts / "corpus_19edo_o1", midi_19, 19, 1, False),
+        ("corpus_19edo_o2_genre", artifacts / "corpus_19edo_o2_genre", midi_19, 19, 2, True),
+    ]
+
+    # Fail closed before running or writing a full-comparison report if any requested checkpoint is missing.
+    missing = [
+        f"{name} ({bundle_dir / 'manifest.json'})"
+        for name, bundle_dir, _, _, _, _ in specs
+        if not (bundle_dir / "manifest.json").is_file()
+    ]
+    if missing:
+        raise FileNotFoundError(
+            "Missing requested checkpoint bundle(s); refusing to write incomplete comparison report: "
+            + ", ".join(missing)
+        )
+
+    split_manifest = load_split_manifest(splits)
+    source_hashes = _verify_split_source_hashes(midi_12, split_manifest, splits=("val", "heldout"))
+    retuned_hashes = _record_retuned_hashes(midi_19, split_manifest, splits=("val", "heldout"))
 
     results: dict[str, Any] = {
         "splits_file": splits.name,
-        "splits_counts": load_split_manifest(splits)["counts"],
+        "splits_sha256": _sha256_file(splits),
+        "splits_counts": split_manifest["counts"],
+        "verified_source_midi_sha256": source_hashes,
+        "retuned_19edo_midi_sha256": retuned_hashes,
         "graph_ablation_config": {"seeds": list(seeds), "beats": beats},
         "models": {},
         "shared_subset_vs_builtin": {},
@@ -149,19 +250,7 @@ def main() -> None:
             results["spot_checks"].append(spot_check_file(p, v12, edo=12, max_beats=6))
 
     # Evaluate each trained checkpoint
-    specs = [
-        ("corpus_12edo_o1", artifacts / "corpus_12edo_o1", midi_12, 12, 1, False),
-        ("corpus_12edo_o2", artifacts / "corpus_12edo_o2", midi_12, 12, 2, False),
-        ("corpus_12edo_o1_genre", artifacts / "corpus_12edo_o1_genre", midi_12, 12, 1, True),
-        ("corpus_12edo_o2_genre", artifacts / "corpus_12edo_o2_genre", midi_12, 12, 2, True),
-        ("corpus_19edo_o1", artifacts / "corpus_19edo_o1", midi_19, 19, 1, False),
-        ("corpus_19edo_o2_genre", artifacts / "corpus_19edo_o2_genre", midi_19, 19, 2, True),
-    ]
-
     for name, bundle_dir, mdir, edo, order, use_genre in specs:
-        if not (bundle_dir / "manifest.json").is_file():
-            print(f"Skipping missing bundle: {name}")
-            continue
         print(f"Evaluating {name}...")
         prior = load_trained_neural_prior(bundle_dir)
         assert isinstance(prior, NeuralPrior) and prior.expected_vocabularies is not None
@@ -232,15 +321,14 @@ def main() -> None:
     u_builtin = sum(log(s) for s in vocab_sizes_from_vocabularies(v_builtin).values())
     shared_held = load_split_transitions(midi_12, splits, "heldout", v_builtin, edo=12, history_len=1)
     results["shared_subset_vs_builtin"]["builtin_symbolic_mlp_v1"] = _score_examples(builtin, shared_held, u_builtin)
-    if (artifacts / "corpus_12edo_o1" / "manifest.json").is_file():
-        c_o1 = load_trained_neural_prior(artifacts / "corpus_12edo_o1")
-        assert isinstance(c_o1, NeuralPrior) and c_o1.expected_vocabularies is not None
-        u_c12 = sum(log(s) for s in vocab_sizes_from_vocabularies(c_o1.expected_vocabularies).values())
-        results["shared_subset_vs_builtin"]["corpus_12edo_o1_on_shared_subset"] = _score_examples(
-            c_o1, shared_held, u_c12,
-        )
+    c_o1 = load_trained_neural_prior(artifacts / "corpus_12edo_o1")
+    assert isinstance(c_o1, NeuralPrior) and c_o1.expected_vocabularies is not None
+    u_c12 = sum(log(s) for s in vocab_sizes_from_vocabularies(c_o1.expected_vocabularies).values())
+    results["shared_subset_vs_builtin"]["corpus_12edo_o1_on_shared_subset"] = _score_examples(
+        c_o1, shared_held, u_c12,
+    )
 
-    out_path = repo / "docs" / "req07-corpus-evaluation.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote full ablation results to {out_path}")
 
