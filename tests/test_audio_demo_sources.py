@@ -19,6 +19,7 @@ import soundfile as sf
 
 from aimusic.audio.demo_sources import SOURCE_NAMES, build_source, write_source
 from aimusic.audio.from_midi import from_midi
+from aimusic.audio.from_score import from_score
 from aimusic.audio.midi_events import MidiEvents, NoteTiming, retime
 from aimusic.audio.render.tuning import required_tuning
 from tests.test_audio_entry import _generate_package, _run_cli
@@ -246,8 +247,11 @@ class TestFourSourceWorkflow(unittest.TestCase):
             self.assertEqual((a / 'score.mid').read_bytes(), (b / 'score.mid').read_bytes())
             self.assertEqual((a / 'score.json').read_bytes(), (b / 'score.json').read_bytes())
             generated = from_midi(a / 'score.mid').analysis_document()
-            self.assertEqual([(t['name'], t['program'], t['note_count']) for t in generated['tracks']],
-                             [('bass', 33, 4), ('comping', 4, 12), ('drums', 0, 8), ('lead', 81, 4)])
+            self.assertEqual([(t['name'], t['program']) for t in generated['tracks']],
+                             [('bass', 33), ('comping', 4), ('drums', 0), ('lead', 81)])
+            counts = {t['name']: t['note_count'] for t in generated['tracks']}
+            self.assertEqual(counts, from_score(a).track_note_counts)
+            self.assertTrue(all(count > 0 for count in counts.values()))
             self.assertEqual(generated['duration_sec'], 2)
             write_source('fixture-12', root / 'fixture')
             for name, source in [('fixture', root / 'fixture/source.mid'), ('generated', a / 'score.mid')]:

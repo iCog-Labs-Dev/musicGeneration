@@ -22,7 +22,7 @@ logic, can silently change what is being measured and makes ablations untrustwor
   result. Results are versioned JSON with the full spec, git state and a source hash.
 * `full` uses the placeholder structured prior and is labelled as such; unavailable priors are reported
   as failures, never substituted.
-* Milestone 1 does not wait for MUS-15/16/18 or the NGramPrior; results state the generation method they
+* Milestone 1 does not wait for MUS-15/16/18; results state the generation method they
   were produced with so they cannot be mistaken for those features.
 
 ## Consequences

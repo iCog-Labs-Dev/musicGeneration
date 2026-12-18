@@ -1,0 +1,3 @@
+aimusic/ml/resources/**/manifest.json text eol=lf
+aimusic/ml/resources/**/vocabularies.json text eol=lf
+aimusic/ml/resources/**/*.npz -text

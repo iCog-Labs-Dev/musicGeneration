@@ -152,7 +152,7 @@ answers or attest to listening). Do not use shell redirection to rewrite records
 
 <!-- findings-powershell-canonicalize -->
 ```powershell
-& $Python -c 'import sys; from pathlib import Path; from aimusic.audio.review_bundle import load_json, read_relative; from aimusic.audio.review_findings import ReviewFinding, MAX_DOCUMENT_BYTES; p=Path(sys.argv[1]); f=ReviewFinding.from_dict(load_json(read_relative(p.parent,p.name,limit=MAX_DOCUMENT_BYTES))); data=f.to_bytes(); out=Path(sys.argv[2]); out.open("xb").write(data); print(f.sha256)' $Draft $Finding
+& $Python -c "import sys; from pathlib import Path; from aimusic.audio.review_bundle import load_json, read_relative; from aimusic.audio.review_findings import ReviewFinding, MAX_DOCUMENT_BYTES; p=Path(sys.argv[1]); f=ReviewFinding.from_dict(load_json(read_relative(p.parent,p.name,limit=MAX_DOCUMENT_BYTES))); data=f.to_bytes(); out=Path(sys.argv[2]); out.open('xb').write(data); print(f.sha256)" $Draft $Finding
 if ($LASTEXITCODE -ne 0) { throw 'Canonical submission failed' }
 ```
 

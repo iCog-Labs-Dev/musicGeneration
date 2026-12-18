@@ -258,6 +258,7 @@ def compose_progressive_rock(
     bridge_performance: bool = True, lead_density: float = .45, joint_rhythm: bool | None = None,
     bridge_comping: bool = False, harmony_mode: str = "fixed", ensemble_groove: bool = False,
     groove_mode: str = "current", fill_mode: str = "current", fill_humanize: float = 0.,
+    memory_order: int = 1, genre: str | None = None,
 ) -> ProgressiveRockResult:
     if joint_rhythm is None:
         joint_rhythm = bridge_performance and rhythm_mode != "locked"
@@ -322,8 +323,9 @@ def compose_progressive_rock(
     plan, _ = run_method_a(
         MethodARunConfig(
             total_beats=pulses, seed=key.seed, use_sampling=sample_path, style_config=style,
-            sb_config=SBConfig(horizon_t=pulses, k_max=24, proposal_budget=96),
-            sections=section_targets or (performance.sections() if performance else None), prior_weights=prior_weights,
+            sb_config=SBConfig(horizon_t=pulses, k_max=24, proposal_budget=96, memory_order=memory_order),
+            sections=section_targets or (performance.sections() if performance else None),
+            prior_weights=prior_weights, genre=genre,
         ),
         key=key.derive("progressive-rock.bridge"), prior=prior, vocabularies=vocab,
         meter_form=form, performance=performance,

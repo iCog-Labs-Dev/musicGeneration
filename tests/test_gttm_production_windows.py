@@ -264,6 +264,7 @@ class TestTwoPassProductionScoring(unittest.TestCase):
                     MethodARunConfig(
                         total_beats=4,
                         seed=123,
+                        sb_config=SBConfig(horizon_t=4, memory_order=2),
                         use_sampling=use_sampling,
                         style_config=StyleConfig(
                             allowed_meters=("4/4",),

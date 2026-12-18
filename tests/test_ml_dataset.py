@@ -30,14 +30,22 @@ def _state(chord_label: str, beat: int = 0) -> BeatState:
 
 
 class TestDataset(unittest.TestCase):
-    def test_build_transition_examples_mirrors_method_a_context(self):
+    def test_build_transition_examples_use_causal_history(self):
         states = (_state("Cmaj", 0), _state("G7", 1), _state("Cmaj", 0))
         queries = build_transition_examples(states)
 
         self.assertEqual(len(queries), 2)
         self.assertEqual(len(queries[0].context.history), 1)
-        self.assertEqual(len(queries[0].context.future_hints), 1)
-        self.assertEqual(queries[0].context.metadata, (("graph_time", "0"),))
+        self.assertEqual(queries[0].context.future_hints, ())
+        self.assertEqual(dict(queries[0].context.metadata)["graph_time"], "0")
+
+        conditioned = build_transition_examples(states, history_len=2, future_hint_len=1)
+        self.assertEqual(conditioned[0].context.history_window(), (None, states[0]))
+        self.assertEqual(conditioned[0].context.future_hints, (states[-1],))
+        self.assertNotEqual(conditioned[0].next_state, states[-1])
+        self.assertEqual(conditioned[-1].context.future_hints, ())
+        with self.assertRaisesRegex(ValueError, "terminal-only"):
+            build_transition_examples(states, future_hint_len=2)
 
     def test_load_corpus_transitions_from_fixture_dir(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -52,13 +60,18 @@ class TestDataset(unittest.TestCase):
 class TestDatasetJAX(unittest.TestCase):
     def test_pack_tokenized_batch_shapes(self):
         states = (_state("Cmaj", 0), _state("G7", 1), _state("Cmaj", 0))
-        queries = build_transition_examples(states)
+        queries = build_transition_examples(states, history_len=2, future_hint_len=1)
         tokenized = examples_to_tokenized(queries)
         sizes = vocab_sizes_from_vocabularies(DEFAULT_VOCABULARIES)
         packed = pack_tokenized_batch(tokenized, sizes)
 
         self.assertEqual(int(packed["batch_size"]), len(tokenized))
         self.assertEqual(tuple(packed["prev_chord"].shape), (len(tokenized),))
+        self.assertEqual(packed["history_mask"].tolist(), [[False, True], [True, True]])
+        self.assertEqual(packed["history_bos_mask"].tolist(), [[True, False], [False, False]])
+        self.assertEqual(packed["future_mask"].tolist(), [[True], [False]])
+        self.assertEqual(packed["target_mask_chord"].tolist(), [True, True])
+        self.assertEqual(packed["history_chord"][0].tolist(), [0, states[0].chord_id])
 
 
 if __name__ == "__main__":

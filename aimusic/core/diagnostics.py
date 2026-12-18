@@ -1,7 +1,7 @@
+import dataclasses
 import math
 import time
 import uuid
-import dataclasses
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -9,11 +9,13 @@ from aimusic.scoring.tension import TENSION_MODEL_VERSION
 
 DIAGNOSTICS_SCHEMA_VERSION = "0.2.0"
 
+
 @dataclass(frozen=True)
 class TimelineEvent:
     start_time: float
     end_time: float
     label: str
+
 
 @dataclass
 class StructuralDiagnostics:
@@ -88,7 +90,8 @@ class StructuralDiagnostics:
 
 @dataclass
 class SBDiagnostics:
-    """Logs the mathematical health and convergence of the Schrödinger Bridge solver."""
+    """Record solver convergence, graph statistics, and memory settings."""
+
     iterations_run: int = 0
     converged: bool = False
     final_max_delta: float = 0.0
@@ -97,6 +100,8 @@ class SBDiagnostics:
     effective_entropy: float = 0.0
     sections: List[Dict[str, Any]] = field(default_factory=list)
     joins: List[Dict[str, Any]] = field(default_factory=list)
+    memory_order: int | None = 1
+    max_histories_per_state: int | None = None
     path_score: float | None = None
 
     @classmethod
@@ -104,19 +109,35 @@ class SBDiagnostics:
         """Aggregate independent solves, counting shared boundary layers once."""
         if not solutions:
             raise ValueError("At least one solution is required.")
+
         parts = [cls.from_solution(solution) for solution in solutions]
-        layers = parts[0].layer_sizes + [size for part in parts[1:] for size in part.layer_sizes[1:]]
+        layers = parts[0].layer_sizes + [
+            size for part in parts[1:] for size in part.layer_sizes[1:]
+        ]
         duplicate_entropy = sum(
-            -sum(p * math.log(p) for p in solution.marginals.node_marginals_by_layer[0] if p > 0)
-            for solution in solutions[1:] if solution.marginals
+            -sum(
+                p * math.log(p)
+                for p in solution.marginals.node_marginals_by_layer[0]
+                if p > 0
+            )
+            for solution in solutions[1:]
+            if solution.marginals
         )
+        total_entropy = sum(
+            part.effective_entropy * len(part.layer_sizes) for part in parts
+        )
+        orders = {part.memory_order for part in parts}
+        quotas = {part.max_histories_per_state for part in parts}
+
         return cls(
             iterations_run=sum(part.iterations_run for part in parts),
             converged=all(part.converged for part in parts),
             final_max_delta=max(part.final_max_delta for part in parts),
-            layer_sizes=layers, pruned_nodes=sum(part.pruned_nodes for part in parts),
-            effective_entropy=(sum(part.effective_entropy * len(part.layer_sizes) for part in parts)
-                               - duplicate_entropy) / len(layers),
+            layer_sizes=layers,
+            pruned_nodes=sum(part.pruned_nodes for part in parts),
+            effective_entropy=(total_entropy - duplicate_entropy) / len(layers),
+            memory_order=next(iter(orders)) if len(orders) == 1 else None,
+            max_histories_per_state=next(iter(quotas)) if len(quotas) == 1 else None,
         )
 
     @classmethod
@@ -135,29 +156,25 @@ class SBDiagnostics:
                     getattr(plan, "vocabularies", None)
                 )
             result.sections.append(item)
+
         result.joins = [dataclasses.asdict(join) for join in getattr(plan, "joins", ())]
         return result
 
     @classmethod
     def from_solution(cls, solution: Any) -> "SBDiagnostics":
-        """Safely extracts stats from an aimusic.planning.sb.SBSolution object."""
+        """Extract diagnostics and the resolved configuration from one solve."""
         trace = solution.trace
         problem_diags = solution.problem.diagnostics
-        
+        sb_config = solution.problem.sb_config
         pruned = problem_diags.zero_outdegree_count + problem_diags.zero_indegree_count
-        
-        # Calculate Average Effective Entropy (Shannon Entropy)
+
         entropy = 0.0
         if solution.marginals and solution.marginals.node_marginals_by_layer:
-            layer_entropies = []
-            for layer_probs in solution.marginals.node_marginals_by_layer:
-                h = 0.0
-                for p in layer_probs:
-                    if p > 0.0:
-                        h -= p * math.log(p)
-                layer_entropies.append(h)
-            if layer_entropies:
-                entropy = sum(layer_entropies) / len(layer_entropies)
+            layer_entropies = [
+                -sum(p * math.log(p) for p in layer_probs if p > 0.0)
+                for layer_probs in solution.marginals.node_marginals_by_layer
+            ]
+            entropy = sum(layer_entropies) / len(layer_entropies)
 
         return cls(
             iterations_run=trace.iterations,
@@ -165,7 +182,9 @@ class SBDiagnostics:
             final_max_delta=trace.final_max_delta,
             layer_sizes=list(problem_diags.layer_sizes),
             pruned_nodes=pruned,
-            effective_entropy=entropy
+            effective_entropy=entropy,
+            memory_order=sb_config.memory_order,
+            max_histories_per_state=sb_config.max_histories_per_state,
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -182,12 +201,15 @@ class SBDiagnostics:
             effective_entropy=float(data.get("effective_entropy", 0.0)),
             sections=list(data.get("sections", [])),
             joins=list(data.get("joins", [])),
+            memory_order=data.get("memory_order", 1),
+            max_histories_per_state=data.get("max_histories_per_state"),
             path_score=data.get("path_score"),
         )
 
 @dataclass(frozen=True)
 class RunManifest:
-    """Captures all parameters required to perfectly reproduce a generation run."""
+    """Capture configuration and diagnostics for a generation run."""
+
     seed: int
     config_dump: Dict[str, Any]
     structural_stats: StructuralDiagnostics = field(default_factory=StructuralDiagnostics)
@@ -198,7 +220,6 @@ class RunManifest:
     tension_model_version: str = TENSION_MODEL_VERSION
 
     def to_dict(self) -> Dict[str, Any]:
-        """Converts the manifest to a JSON-serializable dictionary."""
         return {
             "run_id": self.run_id,
             "timestamp": self.timestamp,
