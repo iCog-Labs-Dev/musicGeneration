@@ -41,8 +41,8 @@ def run_audio_test_command(
                     exc.add_note(f"Parent process cleanup failed: {cleanup_error}")
             stdout.seek(0)
             stderr.seek(0)
-            out_bytes = stdout.buffer.read()
-            err_bytes = stderr.buffer.read()
+            out_bytes = bytes(stdout.buffer.read())
+            err_bytes = bytes(stderr.buffer.read())
             exc.output = out_bytes
             exc.stderr = err_bytes
             exc.add_note(f"stdout:\n{out_bytes.decode('utf-8', errors='replace')}\n"
