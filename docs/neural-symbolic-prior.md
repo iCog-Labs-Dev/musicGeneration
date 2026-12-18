@@ -1,29 +1,33 @@
-# REQ-07 neural symbolic prior
+# Neural symbolic transition priors
 
-The packaged reference `symbolic_mlp` v1 checkpoint is a trained neural transition
-model. Its hidden layer uses tanh and its eight factorized output heads
-produce normalized log probabilities for meter, beat position, boundary,
-key, chord, role, head, and groove. The checkpoint was trained on 132
-transitions from original symbolic progressions transposed across 12 keys.
-It serves as a reproducible reference checkpoint. Corpus-scale quality is
-outside the evidence provided by this small training set.
+The main model is the 12-EDO order-1 checkpoint trained for 24 epochs on
+the progressive-rock and jazz/fusion corpus. It predicts the next beat's
+meter, position, boundary, key, chord, role, head and groove from the
+current beat. The four packaged checkpoints are independently loadable.
+
+| Bundle | History | Use |
+| --- | --- | --- |
+| `main_model` | 1 | Default for compatible 12-EDO generation. |
+| `prog_rock_jazz_fusion_order2_epoch24` | 2 | Unconditioned 12-EDO alternative for comparing memory orders. |
+| `corpus_12edo_o2_genre` | 2 | Genre control and nine meters in 12-EDO. |
+| `corpus_19edo_o2_genre` | 2 | Genre control and nine meters in 19-EDO. |
+
+The aliases `builtin` and `prog_rock_jazz_fusion_v1_epoch24` both resolve
+to `main_model`. The public order-2 alias loads `resources/model_order2_history`.
+Passing `--no-prior` keeps the selected vocabulary and disables learned scores.
+The planner restricts groove proposals to the requested families.
+
+The synthetic reference bundle and the epoch-12 checkpoint have been retired.
+Their previously recorded metrics below describe the original experiments.
 
 ## Progressive rock and jazz/fusion checkpoint
 
-The packaged `prog_rock_jazz_fusion_v1_epoch24` checkpoint continues the
-12-epoch `prog_rock_jazz_fusion_v1` checkpoint. Both work with the public
-loader and generation CLI. To generate from epoch 24, run
+To generate with the main model and evaluate it on its training archive's
+held-out partition:
 
 ```bash
-python -m aimusic.app.cli generate --prior-bundle prog_rock_jazz_fusion_v1_epoch24 --seed 11 --beats 4 --out outputs
-```
-
-To reproduce the continuation and evaluate both checkpoints on the same
-current MIDI annotations, run
-
-```bash
-python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --resume prog_rock_jazz_fusion_v1 --epochs 12 --learning-rate 0.05 --output fusion_epoch24
-python -m aimusic.ml.evaluate_prior --bundle ./fusion_epoch24 --parent-bundle prog_rock_jazz_fusion_v1 --midi-zip prog_rock_jazz_fusion_v1.0.zip --output evaluation.json
+python -m aimusic.app.cli generate --seed 11 --beats 4 --out outputs
+python -m aimusic.ml.evaluate_prior --bundle main_model --midi-zip prog_rock_jazz_fusion_v1.0.zip --output evaluation.json
 ```
 
 The continuation uses shuffled batches of 256 and seed 29. The manifest
@@ -57,7 +61,7 @@ the same transition probabilities.
 ```bash
 python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --memory-order 2 --epochs 12 --output order2_epoch12
 python -m aimusic.ml.symbolic_training --midi-zip prog_rock_jazz_fusion_v1.0.zip --memory-order 2 --epochs 12 --learning-rate 0.05 --resume order2_epoch12 --output order2_epoch24
-python -m aimusic.ml.evaluate_prior --midi-zip prog_rock_jazz_fusion_v1.0.zip --bundle order2_epoch24 --compare-bundle order1_epoch24 --compare-bundle prog_rock_jazz_fusion_v1_epoch24 --output memory-order-evaluation.json
+python -m aimusic.ml.evaluate_prior --midi-zip prog_rock_jazz_fusion_v1.0.zip --bundle order2_epoch24 --compare-bundle order1_epoch24 --compare-bundle main_model --output memory-order-evaluation.json
 ```
 
 On the current MIDI grid, all models were scored on the same 19,002 held-out
@@ -131,11 +135,14 @@ their own validation and held-out files.
 ## Generate and inspect
 
 ```bash
-python -m aimusic.app.cli generate --prior-bundle builtin --seed 7 --beats 4 --out outputs
+python -m aimusic.app.cli generate --prior-bundle main_model --seed 7 --beats 4 --out outputs
 ```
 
-Use a verified directory in place of `builtin` for a local checkpoint. The
-default run uses the algorithmic neutral prior. To request a neutral fallback
+Use a verified directory or another packaged alias to override the main
+model. The default applies to compatible 12-EDO generation in 4/4, 5/4
+and 7/4 with straight or syncopated grooves. The progressive-rock preset
+has a separate 7/8-aware selection path. Use `--no-prior` for an explicitly
+neutral run. To request a neutral fallback
 for a missing bundle or optional runtime, pass `--prior-on-unavailable neutral`.
 Artifact corruption and model incompatibility produce a preflight error.
 The run manifest records the selected mode. Trained neural runs also record
@@ -164,11 +171,11 @@ Section metadata, time, and terminal hints can accompany a query, while
 this checkpoint consumes only the musical history. The proposed target is
 used to gather output probabilities. Masked target streams contribute zero.
 
-## Train a fresh prior and evaluate the packaged reference
+## Train and evaluate a fresh reference prior
 
 ```bash
 python -m aimusic.ml.symbolic_training --output reference_bundle
-python -m aimusic.ml.evaluate_prior --bundle builtin --output evaluation.json
+python -m aimusic.ml.evaluate_prior --bundle ./reference_bundle --reference-split --output evaluation.json
 ```
 
 Pass `--midi-dir` to training to fit the same model on annotated MIDI
@@ -180,7 +187,7 @@ held-out corpus. The reference evaluation uses distinct progression templates
 for training and held-out data. Their transpositions can share individual
 chord transitions. The evaluator runs the trained prior and NullPrior with the same generation settings.
 
-Reference results use 96 held-out transitions and four-beat runs with the
+Historical results for the retired synthetic checkpoint use 96 held-out transitions and four-beat runs with the
 same seeds (7, 11, 23) and graph budgets per prior. Tension MAE measures
 realized path tension against the requested arc.
 

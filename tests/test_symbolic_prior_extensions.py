@@ -541,23 +541,24 @@ class TestSlice5NineteenEdo(unittest.TestCase):
             )
             self.assertNotEqual(proc_bogus.returncode, 0)
 
-    def test_pr60_review_presets_fallback_six_bundles_and_reproducible_eval(self):
+    def test_pr60_review_presets_fallback_packaged_bundles_and_reproducible_eval(self):
         import json
         import subprocess
         import sys
         import tempfile
         from aimusic.ml.inference import PACKAGED_BUNDLES
 
-        # 3. Verify all six packaged symbolic bundles load cleanly via their aliases.
+        # 3. Verify all four packaged symbolic bundles load cleanly via their aliases.
         expected_aliases = {
             "builtin",
-            "prog_rock_jazz_fusion_v1",
+            "main_model",
             "prog_rock_jazz_fusion_v1_epoch24",
             "prog_rock_jazz_fusion_order2_epoch24",
             "corpus_12edo_o2_genre",
             "corpus_19edo_o2_genre",
         }
-        self.assertTrue(expected_aliases.issubset(set(PACKAGED_BUNDLES)))
+        self.assertEqual(expected_aliases, set(PACKAGED_BUNDLES))
+        self.assertEqual(len(set(PACKAGED_BUNDLES.values())), 4)
         for alias in sorted(expected_aliases):
             loaded = load_trained_neural_prior(alias)
             self.assertIsInstance(loaded, NeuralPrior)

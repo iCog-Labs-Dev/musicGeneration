@@ -126,7 +126,7 @@ To verify downstream musical behavior directly against REQ-07 requirements, we m
 
 ## 4. Checkpoint selection
 
-We retain `aimusic/ml/resources/symbolic_mlp_v1` unchanged for backward compatibility with existing REQ-07 reference tests, and ship two compact corpus-trained checkpoints under `aimusic/ml/resources/`:
+The synthetic reference in this historical comparison has since been retired. The two genre-conditioned checkpoints remain available under `aimusic/ml/resources/`:
 
 1. **Primary 12-EDO checkpoint:** `aimusic/ml/resources/corpus_12edo_o2_genre` (`weights.npz` = 75 KB; SHA-256 recorded in its `manifest.json`). Selected because it achieved the lowest validation NLL (`7.8158`), strong held-out NLL (`8.3128`, 51.88% entropy reduction), calibrated `<unconditioned>` fallback (`8.3331`), and full support for order-2 histories and genre conditioning.
 2. **19-EDO checkpoint:** `aimusic/ml/resources/corpus_19edo_o2_genre` (`weights.npz` = 100 KB). Selected because it achieved the lowest validation (`8.4270`) and held-out (`8.8097`, 51.58% entropy reduction) NLL in 19-EDO while supporting order-2 histories and genre conditioning.

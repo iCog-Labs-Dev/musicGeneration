@@ -20,7 +20,9 @@ from aimusic.ml.evaluate_prior import archive_queries, evaluate
 from aimusic.ml.inference import BUILTIN_BUNDLE, checkpoint_digest, describe_prior, load_trained_neural_prior
 from aimusic.ml.midi_archive import load_archive, song_partition, transition_windows
 from aimusic.ml.symbolic_mlp import InferenceConfig
-from aimusic.ml.symbolic_training import fit_token_pairs, reference_examples, token_pairs
+from aimusic.ml.symbolic_training import fit_token_pairs, reference_examples, token_pairs, write_bundle
+from aimusic.planning.candidates import propose_groove_ids
+from aimusic.planning.sections import PlanningSection
 from aimusic.scoring.priors import NeuralPrior, NullPrior, PriorQuery, prior_logps
 
 
@@ -50,7 +52,7 @@ class TestSymbolicNeuralPrior(unittest.TestCase):
         self.assertEqual(set(details["artifact_hashes"]), {"manifest", "checkpoint", "tokenizer"})
 
     def test_corpus_checkpoint_learns_beat_progression(self):
-        bundle = "prog_rock_jazz_fusion_v1_epoch24"
+        bundle = "main_model"
         prior = load_trained_neural_prior(bundle, inference=InferenceConfig(batch_size=2, cache_size=0))
         self.assertIsInstance(prior, NeuralPrior)
         self.assertEqual(dict(prior.manifest.metadata)["training_source"], "prog_rock_jazz_fusion_v1.0.zip")
@@ -98,21 +100,20 @@ class TestSymbolicNeuralPrior(unittest.TestCase):
             load_trained_neural_prior("prog_rock_jazz_fusion_order2_epoch24", memory_order=1)
 
     def test_resume_uses_verified_parent_parameters_and_records_lineage(self):
-        parent = load_trained_neural_prior("prog_rock_jazz_fusion_v1")
         child = load_trained_neural_prior("prog_rock_jazz_fusion_v1_epoch24")
         metadata = dict(child.manifest.metadata)
-        self.assertEqual(metadata["parent_checkpoint_sha256"], checkpoint_digest(parent))
-        self.assertNotEqual(checkpoint_digest(child), checkpoint_digest(parent))
+        self.assertEqual(metadata["parent_checkpoint_sha256"], "28b0a1fe4100322228dffc5ca7e5d152ec565a6e9bfae8b38a6d8bb90bf4c44c")
+        self.assertEqual(checkpoint_digest(child), checkpoint_digest(load_trained_neural_prior("main_model")))
         self.assertEqual(int(metadata["epochs"]), int(metadata["parent_epochs"]) + int(metadata["stage_epochs"]))
-        # With a negligible update, every array should agree with the saved parent.
-        vocab = parent.expected_vocabularies
+        # With a negligible update, every array should agree with the saved checkpoint.
+        vocab = child.expected_vocabularies
         pairs = token_pairs(reference_examples(vocab)[:4])
-        original = parent.model.training_parameters()
-        fitted = fit_token_pairs(pairs, vocab, initial_model=parent.model, learning_rate=1e-14,
+        original = child.model.training_parameters()
+        fitted = fit_token_pairs(pairs, vocab, initial_model=child.model, learning_rate=1e-14,
                                  epochs=1, batch_size=2, seed=29)
         for name, values in original.items():
             np.testing.assert_allclose(fitted[name], values, atol=1e-12)
-            np.testing.assert_array_equal(parent.model.training_parameters()[name], values)
+            np.testing.assert_array_equal(child.model.training_parameters()[name], values)
 
     def test_song_partition_groups_numbered_versions_and_covers(self):
         names = ("jazz_Chick Corea - Spain.mid", "jazz_Chick Corea - Spain.2.mid", "prog_Other - Spain_1.mid")
@@ -222,21 +223,25 @@ class TestSymbolicNeuralPrior(unittest.TestCase):
     def test_executable_records_provenance_and_reports_incompatibility(self):
         with TemporaryDirectory() as tmp:
             opts = [sys.executable, "-m", "aimusic.app.cli", "generate", "--seed", "7",
-                    "--beats", "4", "--prior-bundle", "prog_rock_jazz_fusion_v1_epoch24", "--out", tmp]
+                    "--beats", "4", "--out", tmp]
             process = subprocess.run(opts, capture_output=True, text=True, timeout=90)
             self.assertEqual(process.returncode, 0, process.stderr)
             artifact, = Path(tmp).glob("*_manifest.json")
-            details = json.loads(artifact.read_bytes())["config"]["prior"]
+            config = json.loads(artifact.read_bytes())["config"]
+            self.assertEqual(config["prior_bundle"], "main_model")
+            details = config["prior"]
             self.assertEqual(details["mode"], "trained")
             self.assertEqual(details["training_metadata"]["training_source"], "prog_rock_jazz_fusion_v1.0.zip")
-            self.assertEqual(len(details["artifact_hashes"]["checkpoint"]), 64)
-            invalid = subprocess.run([*opts, "--edo", "19"], capture_output=True, text=True, timeout=30)
+            self.assertEqual(details["artifact_hashes"]["checkpoint"], checkpoint_digest(load_trained_neural_prior("main_model")))
+            invalid = subprocess.run([*opts, "--prior-bundle", "main_model", "--edo", "19"], capture_output=True, text=True, timeout=30)
             self.assertNotEqual(invalid.returncode, 0)
             self.assertIn("12-EDO", invalid.stderr)
             self.assertNotIn("Graph built", invalid.stderr)
 
     def test_offline_report_compares_neural_and_neutral_priors(self):
-        report = evaluate(seeds=(7,))
+        with TemporaryDirectory() as tmp:
+            write_bundle(Path(tmp), epochs=1)
+            report = evaluate(Path(tmp), reference_split=True, seeds=(7,))
         self.assertGreater(report["held_out_transitions"], 0)
         self.assertEqual(set(report["models"]), {"null", "neural"})
         for name, details in report["models"].items():
@@ -246,3 +251,41 @@ class TestSymbolicNeuralPrior(unittest.TestCase):
                 self.assertTrue(run["bridge_converged"])
                 self.assertGreater(run["retained_edges"], 0)
                 self.assertGreaterEqual(run["tension_mae"], 0)
+
+    def test_evaluator_requires_an_explicit_corpus(self):
+        with self.assertRaisesRegex(ValueError, "--midi-zip"):
+            evaluate()
+        with self.assertRaisesRegex(ValueError, "--midi-zip"):
+            evaluate("main_model", reference_split=True)
+        process = subprocess.run([sys.executable, "-m", "aimusic.ml.evaluate_prior"],
+                                 capture_output=True, text=True, timeout=30)
+        self.assertEqual(process.returncode, 2)
+        self.assertIn("--midi-zip", process.stderr)
+        self.assertIn("required", process.stderr)
+
+    def test_section_groove_preference_respects_requested_families(self):
+        vocab = load_trained_neural_prior().expected_vocabularies
+        allowed = tuple(g.id for g in vocab.grooves if g.family == "straight")
+        state = BeatState(0, 0, 0, 0, 0, 0, 0, allowed[0])
+        section = PlanningSection(name="B", start_time=0, end_time=4, boundary_level=2, groove_family="syncopated")
+        proposals = propose_groove_ids(state, 2, state.role_id, vocab, section, allowed_families=("straight",))
+        self.assertEqual(proposals, allowed)
+
+    def test_default_vocabulary_is_shared_by_trained_and_neutral_runs(self):
+        vocab = load_trained_neural_prior().expected_vocabularies
+        meter_id = vocab.meters.token_for_label("5/4").id
+        allowed = {g.id for g in vocab.grooves if g.family == "straight"}
+        with TemporaryDirectory() as tmp:
+            for flag, mode in (("--prior", "trained"), ("--no-prior", "algorithmic_neutral")):
+                with self.subTest(flag=flag):
+                    out = Path(tmp) / mode
+                    subprocess.run([sys.executable, "-m", "aimusic.app.cli", "generate", "--meter", "5/4",
+                                    "--beats", "5", "--groove-family", "straight", flag, "--out", str(out)],
+                                   check=True, capture_output=True, text=True, timeout=90)
+                    config = json.loads(next(out.glob("*_manifest.json")).read_bytes())["config"]
+                    self.assertEqual((config["prior_bundle"], config["prior"]["mode"]), ("main_model", mode))
+                    path = next(out.rglob("beatstates.jsonl"))
+                    beats = [json.loads(line) for line in path.read_text().splitlines()]
+                    self.assertTrue(beats)
+                    self.assertEqual({b["meter_id"] for b in beats}, {meter_id})
+                    self.assertTrue(all(b["groove_id"] in allowed for b in beats))

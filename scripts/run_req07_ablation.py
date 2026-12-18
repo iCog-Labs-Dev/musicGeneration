@@ -223,7 +223,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         "retuned_19edo_midi_sha256": retuned_hashes,
         "graph_ablation_config": {"seeds": list(seeds), "beats": beats},
         "models": {},
-        "shared_subset_vs_builtin": {},
         "spot_checks": [],
     }
 
@@ -303,20 +302,6 @@ def main(argv: Sequence[str] | None = None) -> None:
                 ),
             }
         results["models"][name] = entry
-
-    # Fair apples-to-apples comparison vs builtin symbolic_mlp_v1 on shared {4/4, 5/4, 7/4} subset
-    builtin = load_trained_neural_prior("builtin")
-    assert isinstance(builtin, NeuralPrior) and builtin.expected_vocabularies is not None
-    v_builtin = builtin.expected_vocabularies
-    u_builtin = sum(log(s) for s in vocab_sizes_from_vocabularies(v_builtin).values())
-    shared_held = load_split_transitions(midi_12, splits, "heldout", v_builtin, edo=12, history_len=1)
-    results["shared_subset_vs_builtin"]["builtin_symbolic_mlp_v1"] = _score_examples(builtin, shared_held, u_builtin)
-    c_o1 = load_trained_neural_prior(artifacts / "corpus_12edo_o1")
-    assert isinstance(c_o1, NeuralPrior) and c_o1.expected_vocabularies is not None
-    u_c12 = sum(log(s) for s in vocab_sizes_from_vocabularies(c_o1.expected_vocabularies).values())
-    results["shared_subset_vs_builtin"]["corpus_12edo_o1_on_shared_subset"] = _score_examples(
-        c_o1, shared_held, u_c12,
-    )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

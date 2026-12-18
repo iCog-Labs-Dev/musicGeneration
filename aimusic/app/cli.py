@@ -742,6 +742,10 @@ def handle_generate(
     projected_prior = False
     prior_bundle = getattr(args, "prior_bundle", None)
     prior_details: dict[str, object] = {"mode": "algorithmic_neutral"}
+    if (prior_bundle is None and prior is None and args.edo == 12
+            and args.meter in ("4/4", "5/4", "7/4")
+            and set(style_config.groove_families).issubset({"straight", "syncopated"})):
+        prior_bundle = "main_model"
     if prior_bundle:
         if isinstance(prior, NullPrior):
             raise ValueError("--null-prior and --prior-bundle are mutually exclusive.")
@@ -902,7 +906,8 @@ def handle_generate(
                 "tempo_bpm": args.tempo_bpm,
                 "output_dir": args.out,
                 "track_instruments": track_instruments,
-                **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
+                **({"arrangement": "fusion-prog"} if fusion_prog else {}),
+                **({"prior_bundle": prior_bundle} if prior_bundle or fusion_prog else {}),
                 **({"harmony": "autonomous", "harmonic_plan": harmonic_plan}
                    if autonomous else {"harmony": harmony_name} if harmony else {}),
                 **({"drum_mode": "fusion-contour"} if expressive_drums else {}),
@@ -1451,7 +1456,7 @@ def main() -> None:
         "--prior-bundle",
         type=str,
         default=None,
-        help="Use prog_rock_jazz_fusion_v1_epoch24, prog_rock_jazz_fusion_v1, builtin, or a trained bundle directory.",
+        help="Select main_model (default for compatible 12-EDO runs), prog_rock_jazz_fusion_order2_epoch24, corpus_12edo_o2_genre, corpus_19edo_o2_genre, or a bundle directory.",
     )
     gen_parser.add_argument("--prior-device", choices=("cpu",), default="cpu")
     gen_parser.add_argument("--prior-dtype", choices=("float32", "float64"), default="float32")

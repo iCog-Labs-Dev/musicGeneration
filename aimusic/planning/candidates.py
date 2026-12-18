@@ -622,25 +622,28 @@ def propose_groove_ids(
     next_role_id: int,
     vocabularies: Vocabularies,
     section: Optional["PlanningSection"] = None,
+    *,
+    allowed_families: Optional[Tuple[str, ...]] = None,
 ) -> Tuple[int, ...]:
     prev_groove = _groove_token_by_id(prev_state.groove_id, vocabularies)
     next_role = vocabularies.roles.token_for_id(next_role_id).label
 
-    proposals = [prev_state.groove_id]
-    for groove in vocabularies.grooves:
+    grooves = tuple(g for g in vocabularies.grooves if allowed_families is None or g.family in allowed_families)
+    proposals = [prev_state.groove_id] if allowed_families is None or prev_groove.family in allowed_families else []
+    for groove in grooves:
         if groove.family == prev_groove.family:
             proposals.append(groove.id)
 
     if next_boundary_lvl > 0 or next_role in {"change", "cad"}:
         seen_families = {prev_groove.family}
-        for groove in vocabularies.grooves:
+        for groove in grooves:
             if groove.family not in seen_families:
                 proposals.append(groove.id)
                 seen_families.add(groove.family)
 
     if section is not None and section.groove_family:
         sec_family = section.groove_family
-        sec_grooves = [g.id for g in vocabularies.grooves if g.family == sec_family]
+        sec_grooves = [g.id for g in grooves if g.family == sec_family]
         if sec_grooves:
             proposals = sec_grooves + [g for g in proposals if g not in sec_grooves]
 
@@ -749,7 +752,10 @@ def _candidate_generator(
             if style.strict_phrase_grid and meter_id != prev_state.meter_id and bound_lvl < 2:
                 continue
             for role_id in _shuffled_prioritized(propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs, section=sec_arg), sec_role_ids):
-                for groove_id in _shuffled_prioritized(propose_groove_ids(prev_state, bound_lvl, role_id, vocabs, section=sec_arg), sec_groove_ids):
+                grooves = propose_groove_ids(
+                    prev_state, bound_lvl, role_id, vocabs, section=sec_arg, allowed_families=style.groove_families,
+                )
+                for groove_id in _shuffled_prioritized(grooves, sec_groove_ids):
                     for key_id in _shuffled_prioritized(
                         propose_key_ids(
                             prev_state, bound_lvl, role_id, vocabs,edo=edo,section=sec_arg,tonal_metric=tonal_metric
@@ -946,7 +952,8 @@ def get_valid_next_states(
                     prev_state, m_id, b_in_bar, target_bnd, resolved_vocabs, section=sec_arg
                 ):
                     for g_id in propose_groove_ids(
-                        prev_state, target_bnd, r_id, resolved_vocabs, section=sec_arg
+                        prev_state, target_bnd, r_id, resolved_vocabs, section=sec_arg,
+                        allowed_families=resolved_style.groove_families,
                     ):
                         for k_id in propose_key_ids(
                             prev_state, target_bnd, r_id, resolved_vocabs, edo=resolved_edo, section=sec_arg

@@ -25,12 +25,12 @@ from aimusic.scoring.priors import (
     validate_prior_compatibility,
 )
 
-BUILTIN_BUNDLE = Path(__file__).parent / "resources" / "symbolic_mlp_v1"
+BUILTIN_BUNDLE = Path(__file__).parent / "resources" / "main_model"
 PACKAGED_BUNDLES = {
+    "main_model": BUILTIN_BUNDLE,
     "builtin": BUILTIN_BUNDLE,
-    "prog_rock_jazz_fusion_order2_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_order2_epoch24"),
-    "prog_rock_jazz_fusion_v1": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1"),
-    "prog_rock_jazz_fusion_v1_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1_epoch24"),
+    "prog_rock_jazz_fusion_order2_epoch24": BUILTIN_BUNDLE.with_name("model_order2_history"),
+    "prog_rock_jazz_fusion_v1_epoch24": BUILTIN_BUNDLE,
     "corpus_12edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_12edo_o2_genre"),
     "corpus_19edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_19edo_o2_genre"),
 }

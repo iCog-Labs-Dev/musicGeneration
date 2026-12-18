@@ -142,6 +142,7 @@ def evaluate(
     bundle: str | Path = "builtin",
     *,
     midi_zip: Path | None = None,
+    reference_split: bool = False,
     parent_bundle: str | Path | None = None,
     comparison_bundles: tuple[str, ...] = (),
     train_dir: Path | None = None,
@@ -155,12 +156,13 @@ def evaluate(
 ) -> dict:
     if not seeds or beats < 2:
         raise ValueError("Evaluation requires seeds and at least two beats.")
-    if split_manifest is not None and (midi_zip is not None or train_dir is not None or heldout_dir is not None):
-        raise ValueError("Choose one evaluation source: split manifest, archive, or MIDI directories.")
-    if midi_dir is not None and split_manifest is None:
-        raise ValueError("--midi-dir requires --split-manifest.")
-    if split_manifest is None and (train_dir is None) != (heldout_dir is None):
-        raise ValueError("Pass both train_dir and heldout_dir, split_manifest + midi_dir, or use the built-in split.")
+    if (midi_dir is None) != (split_manifest is None):
+        raise ValueError("Pass both --midi-dir and --split-manifest.")
+    if (train_dir is None) != (heldout_dir is None):
+        raise ValueError("Pass both --train-dir and --heldout-dir.")
+    if sum((midi_zip is not None, split_manifest is not None, train_dir is not None, reference_split)) != 1:
+        raise ValueError("Choose one evaluation source: --midi-zip, --split-manifest with --midi-dir, "
+                         "--train-dir with --heldout-dir, or --reference-split for a reference-trained bundle.")
     model = load_trained_neural_prior(bundle)
     if not isinstance(model, NeuralPrior) or model.manifest is None or model.manifest.model_family != MODEL_FAMILY:
         raise ValueError("Evaluation requires a trained symbolic_mlp bundle.")
@@ -187,8 +189,7 @@ def evaluate(
     if comparison_bundles and midi_zip is None:
         raise ValueError("Use --midi-zip for a matched memory-order comparison.")
     if split_manifest is not None:
-        if midi_dir is None:
-            raise ValueError("split_manifest requires midi_dir.")
+        assert midi_dir is not None
         training = load_split_transitions(
             midi_dir, split_manifest, "train", vocabularies,
             edo=edo, history_len=memory_order, use_genre=use_genre,
@@ -201,8 +202,6 @@ def evaluate(
         queries_by_order[memory_order] = held_out
         corpus_name = f"corpus_split:{eval_split}"
     elif midi_zip is not None:
-        if train_dir is not None:
-            raise ValueError("Choose the archive split or MIDI directories.")
         corpus = load_archive(midi_zip, vocabularies, memory_order=2 if comparison_bundles else memory_order)
         if (training_metadata.get("archive_sha256") != corpus.archive_sha256
                 or training_metadata.get("split") != SPLIT_VERSION):
@@ -216,12 +215,14 @@ def evaluate(
     else:
         if "archive_sha256" in training_metadata:
             raise ValueError("Pass --midi-zip with the archive used to train this checkpoint.")
-        if train_dir is None:
+        if reference_split:
+            if training_metadata.get("training_source") != "original_symbolic_reference":
+                raise ValueError("--reference-split requires a reference-trained bundle.")
             training = reference_examples(vocabularies, history_len=memory_order)
             held_out = reference_examples(vocabularies, held_out=True, history_len=memory_order)
             corpus_name = "original_symbolic_reference"
         else:
-            assert heldout_dir is not None
+            assert train_dir is not None and heldout_dir is not None
             if train_dir.resolve() == heldout_dir.resolve() or _corpus_hashes(train_dir) & _corpus_hashes(heldout_dir):
                 raise ValueError("Training and held-out MIDI corpora must not share files or identical content.")
             training = _load_dir_with_vocab(train_dir, vocabularies, edo=edo, history_len=memory_order)
@@ -279,7 +280,7 @@ def evaluate(
                 ),
                 "graph_runs": _graph_metrics(
                     prior, seeds, beats, edo, graph_orders[name],
-                    vocabularies=vocabularies if split_manifest is not None else None, genre=genre,
+                    vocabularies=vocabularies, genre=genre,
                 ),
             }
             for name, prior in models
@@ -292,11 +293,13 @@ def main() -> None:
     parser.add_argument("--bundle", default="builtin")
     parser.add_argument("--parent-bundle", help="Compare the recorded parent on identical examples and graph settings.")
     parser.add_argument("--compare-bundle", action="append", default=[])
-    parser.add_argument("--midi-zip", type=Path)
-    parser.add_argument("--train-dir", type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--midi-zip", type=Path, help="Original training archive for main_model (the default bundle).")
+    source.add_argument("--train-dir", type=Path, help="Training MIDI directory, paired with --heldout-dir.")
     parser.add_argument("--heldout-dir", type=Path)
     parser.add_argument("--midi-dir", type=Path)
-    parser.add_argument("--split-manifest", type=Path)
+    source.add_argument("--split-manifest", type=Path, help="Corpus partition manifest, paired with --midi-dir.")
+    source.add_argument("--reference-split", action="store_true", help="Use the split for a reference-trained bundle.")
     parser.add_argument("--eval-split", default="heldout")
     parser.add_argument("--seed", type=int, action="append")
     parser.add_argument("--beats", type=int, default=4)
@@ -307,6 +310,7 @@ def main() -> None:
             args.bundle,
             comparison_bundles=tuple(args.compare_bundle),
             midi_zip=args.midi_zip,
+            reference_split=args.reference_split,
             parent_bundle=args.parent_bundle,
             train_dir=args.train_dir,
             heldout_dir=args.heldout_dir,

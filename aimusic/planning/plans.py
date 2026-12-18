@@ -1090,7 +1090,8 @@ def _build_endpoint_distribution(
     sw = run_config.prior_weights.style_weights if run_config.prior_weights else SectionStyleWeights()
 
     groove_ids = list(_groove_anchor_ids(run_config.style_config, vocabularies))
-    if has_style_guidance and sec is not None and sec.groove_family and sw.groove_family > 0.0:
+    if (has_style_guidance and sec is not None and sec.groove_family in run_config.style_config.groove_families
+            and sw.groove_family > 0.0):
         sec_grooves = [g.id for g in vocabularies.grooves if g.family == sec.groove_family]
         if sec_grooves:
             groove_ids = list(dict.fromkeys(sec_grooves + groove_ids))
