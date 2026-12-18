@@ -189,7 +189,11 @@ def _load_bundle(root: Path, config: InferenceConfig) -> NeuralPrior:
             },
             "inference": inference_meta,
         })
-    if type(version) is not int or version != 1 or family not in {"jax_count_prior", "external_neural_prior"}:
+    if type(version) is not int or (family, version) not in (
+        ("jax_count_prior", 1),
+        ("jax_count_prior", 2),
+        ("external_neural_prior", 1),
+    ):
         raise ValueError(f"Unsupported prior bundle family/version {family!r}/{version!r}.")
     from aimusic.ml.count_prior import CountPriorConfig, CountPriorModel
 
