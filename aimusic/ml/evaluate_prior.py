@@ -13,12 +13,12 @@ import numpy as np
 from aimusic.core.core_types import BeatState
 from aimusic.core.config import SBConfig, StyleConfig
 from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import build_default_vocabularies
-from aimusic.ml.dataset import load_corpus_transitions, vocab_sizes_from_vocabularies
+from aimusic.core.vocab import Vocabularies, build_default_vocabularies
+from aimusic.ml.dataset import corpus_file_examples, vocab_sizes_from_vocabularies
 from aimusic.ml.inference import checkpoint_digest, describe_prior, load_trained_neural_prior
 from aimusic.ml.midi_archive import SPLIT_VERSION, load_archive
 from aimusic.ml.symbolic_mlp import MODEL_FAMILY
-from aimusic.ml.symbolic_training import reference_examples
+from aimusic.ml.symbolic_training import load_split_transitions, reference_examples
 from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, run_method_a
 from aimusic.scoring.priors import NeuralPrior, NullPrior, Prior, PriorContext, PriorQuery, prior_logps
 from aimusic.scoring.tension import compare_tension_curves, realized_tension_curve, target_tension_curve
@@ -40,7 +40,11 @@ def archive_queries(windows: np.ndarray, times: np.ndarray, order: int) -> tuple
 
 
 def _held_out_scores(
-    prior: Prior, examples: tuple[PriorQuery, ...], *, uniform_logp: float | None = None,
+    prior: Prior,
+    examples: tuple[PriorQuery, ...],
+    *,
+    uniform_nll: float | None = None,
+    uniform_logp: float | None = None,
     files: tuple[dict, ...] = (),
 ) -> dict:
     scores = (
@@ -57,26 +61,41 @@ def _held_out_scores(
         raise ValueError("Held-out file boundaries differ from the scored transitions.")
     log_likelihood = sum(scores)
     nll = -log_likelihood / len(examples)
+    extra: dict[str, float] = {}
+    if uniform_nll is not None:
+        improvement = uniform_nll - nll
+        extra["nll_improvement_over_uniform"] = improvement
+        extra["entropy_reduction_pct"] = (100.0 * improvement / uniform_nll) if uniform_nll > 0 else 0.0
     return {
         **({"nll_by_file": per_file} if files else {}),
         "log_likelihood": log_likelihood,
         "mean_nll_per_transition": nll,
         "perplexity_per_stream": exp(nll / len(examples[0].target_streams)),
+        **extra,
     }
 
 
-def _graph_metrics(prior: Prior, seeds: tuple[int, ...], beats: int, edo: int, memory_order: int) -> list[dict]:
+def _graph_metrics(
+    prior: Prior,
+    seeds: tuple[int, ...],
+    beats: int,
+    edo: int,
+    memory_order: int,
+    vocabularies: Vocabularies | None = None,
+    genre: str | None = None,
+) -> list[dict]:
     style = StyleConfig(allowed_meters=("4/4",), groove_families=("straight",))
     result_rows = []
     for seed in seeds:
         config = MethodARunConfig(
             total_beats=beats, seed=seed, style_config=style, edo=edo,
+            genre=genre,
             sb_config=SBConfig(
                 horizon_t=beats, k_max=64, d_max=8, proposal_budget=128,
                 memory_order=memory_order,
             ),
         )
-        result, _ = run_method_a(config, key=RNGKey(seed), prior=prior)
+        result, _ = run_method_a(config, key=RNGKey(seed), prior=prior, vocabularies=vocabularies)
         assert isinstance(result, MethodAPlanResult)
         path = result.path
         sections = result.endpoints.sections
@@ -108,6 +127,17 @@ def _corpus_hashes(directory: Path) -> set[bytes]:
     }
 
 
+def _load_dir_with_vocab(
+    directory: Path, vocabularies: Vocabularies, *, edo: int, history_len: int,
+) -> tuple[PriorQuery, ...]:
+    files = sorted(directory.glob("**/*.mid")) + sorted(directory.glob("**/*.midi"))
+    queries: list[PriorQuery] = []
+    for path in files:
+        _, ex = corpus_file_examples(path, vocabularies, edo=edo, history_len=history_len)
+        queries.extend(ex)
+    return tuple(queries)
+
+
 def evaluate(
     bundle: str | Path = "builtin",
     *,
@@ -116,13 +146,21 @@ def evaluate(
     comparison_bundles: tuple[str, ...] = (),
     train_dir: Path | None = None,
     heldout_dir: Path | None = None,
+    midi_dir: Path | None = None,
+    split_manifest: Path | None = None,
+    eval_split: str = "heldout",
+    genre: str | None = None,
     seeds: tuple[int, ...] = (7, 11, 23),
     beats: int = 4,
 ) -> dict:
     if not seeds or beats < 2:
         raise ValueError("Evaluation requires seeds and at least two beats.")
-    if (train_dir is None) != (heldout_dir is None):
-        raise ValueError("Pass both train_dir and heldout_dir, or use the built-in reference split.")
+    if split_manifest is not None and (midi_zip is not None or train_dir is not None or heldout_dir is not None):
+        raise ValueError("Choose one evaluation source: split manifest, archive, or MIDI directories.")
+    if midi_dir is not None and split_manifest is None:
+        raise ValueError("--midi-dir requires --split-manifest.")
+    if split_manifest is None and (train_dir is None) != (heldout_dir is None):
+        raise ValueError("Pass both train_dir and heldout_dir, split_manifest + midi_dir, or use the built-in split.")
     model = load_trained_neural_prior(bundle)
     if not isinstance(model, NeuralPrior) or model.manifest is None or model.manifest.model_family != MODEL_FAMILY:
         raise ValueError("Evaluation requires a trained symbolic_mlp bundle.")
@@ -130,14 +168,39 @@ def evaluate(
     assert edo is not None
     memory_order = model.manifest.memory_order or 1
     style = StyleConfig()
-    vocabularies = build_default_vocabularies(style, edo=edo)
+    vocabularies = model.expected_vocabularies or build_default_vocabularies(style, edo=edo)
     training_metadata = dict(model.manifest.metadata)
+    expected_split = training_metadata.get("dataset_split_sha256")
+    if expected_split:
+        if split_manifest is None and train_dir is None:
+            raise ValueError("Pass --split-manifest and --midi-dir for this corpus-trained checkpoint.")
+        if split_manifest is not None:
+            # Existing split manifests were published from both LF and CRLF checkouts.
+            normalized = split_manifest.read_bytes().replace(b"\r\n", b"\n")
+            hashes = {hashlib.sha256(data).hexdigest() for data in (normalized, normalized.replace(b"\n", b"\r\n"))}
+            if expected_split not in hashes:
+                raise ValueError("Evaluation split SHA-256 differs from the checkpoint training manifest.")
     corpus_details: dict[str, object] = {}
     files: tuple[dict, ...] = ()
     queries_by_order: dict[int, tuple[PriorQuery, ...]] = {}
+    use_genre = bool(model.manifest.genres)
     if comparison_bundles and midi_zip is None:
         raise ValueError("Use --midi-zip for a matched memory-order comparison.")
-    if midi_zip is not None:
+    if split_manifest is not None:
+        if midi_dir is None:
+            raise ValueError("split_manifest requires midi_dir.")
+        training = load_split_transitions(
+            midi_dir, split_manifest, "train", vocabularies,
+            edo=edo, history_len=memory_order, use_genre=use_genre,
+        )
+        held_out = load_split_transitions(
+            midi_dir, split_manifest, eval_split, vocabularies,
+            edo=edo, history_len=memory_order, use_genre=use_genre,
+        )
+        training_count = len(training)
+        queries_by_order[memory_order] = held_out
+        corpus_name = f"corpus_split:{eval_split}"
+    elif midi_zip is not None:
         if train_dir is not None:
             raise ValueError("Choose the archive split or MIDI directories.")
         corpus = load_archive(midi_zip, vocabularies, memory_order=2 if comparison_bundles else memory_order)
@@ -154,22 +217,22 @@ def evaluate(
         if "archive_sha256" in training_metadata:
             raise ValueError("Pass --midi-zip with the archive used to train this checkpoint.")
         if train_dir is None:
-            training = reference_examples(vocabularies)
-            held_out = reference_examples(vocabularies, held_out=True)
+            training = reference_examples(vocabularies, history_len=memory_order)
+            held_out = reference_examples(vocabularies, held_out=True, history_len=memory_order)
             corpus_name = "original_symbolic_reference"
         else:
             assert heldout_dir is not None
             if train_dir.resolve() == heldout_dir.resolve() or _corpus_hashes(train_dir) & _corpus_hashes(heldout_dir):
                 raise ValueError("Training and held-out MIDI corpora must not share files or identical content.")
-            training = load_corpus_transitions(train_dir, style, edo=edo, progress=False)
-            held_out = load_corpus_transitions(heldout_dir, style, edo=edo, progress=False)
+            training = _load_dir_with_vocab(train_dir, vocabularies, edo=edo, history_len=memory_order)
+            held_out = _load_dir_with_vocab(heldout_dir, vocabularies, edo=edo, history_len=memory_order)
             corpus_name = "user_midi"
         training_count = len(training)
+        queries_by_order[memory_order] = held_out
     if not held_out:
         raise ValueError("Held-out corpus contains no transitions.")
-    if midi_zip is None and memory_order != 1:
-        raise ValueError("The bundled evaluation corpus adapter supplies order-1 histories.")
     uniform_score = -sum(log(size) for size in vocab_sizes_from_vocabularies(vocabularies).values())
+    uniform_nll = -uniform_score
     models: tuple[tuple[str, Prior], ...] = (("null", NullPrior()), ("neural", model))
     if parent_bundle is not None:
         parent = load_trained_neural_prior(parent_bundle, vocabularies=vocabularies, edo=edo, memory_order=memory_order)
@@ -195,6 +258,8 @@ def evaluate(
         models += ((name, other),)
     return {
         "corpus": corpus_name,
+        "edo": edo,
+        "memory_order": memory_order,
         **corpus_details,
         "training_transitions": training_count,
         "held_out_transitions": len(held_out),
@@ -207,10 +272,15 @@ def evaluate(
                 "graph_memory_order": graph_orders[name],
                 **({"prior": describe_prior(prior)} if isinstance(prior, NeuralPrior) else {}),
                 "held_out": _held_out_scores(
-                    prior, queries_by_order.get(graph_orders[name], held_out), files=files,
+                    prior, queries_by_order.get(graph_orders[name], held_out),
+                    uniform_nll=uniform_nll,
+                    files=files,
                     uniform_logp=uniform_score if name == "null" else None,
                 ),
-                "graph_runs": _graph_metrics(prior, seeds, beats, edo, graph_orders[name]),
+                "graph_runs": _graph_metrics(
+                    prior, seeds, beats, edo, graph_orders[name],
+                    vocabularies=vocabularies if split_manifest is not None else None, genre=genre,
+                ),
             }
             for name, prior in models
         },
@@ -225,14 +295,26 @@ def main() -> None:
     parser.add_argument("--midi-zip", type=Path)
     parser.add_argument("--train-dir", type=Path)
     parser.add_argument("--heldout-dir", type=Path)
+    parser.add_argument("--midi-dir", type=Path)
+    parser.add_argument("--split-manifest", type=Path)
+    parser.add_argument("--eval-split", default="heldout")
     parser.add_argument("--seed", type=int, action="append")
     parser.add_argument("--beats", type=int, default=4)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
         report = evaluate(
-            args.bundle, comparison_bundles=tuple(args.compare_bundle), midi_zip=args.midi_zip, parent_bundle=args.parent_bundle, train_dir=args.train_dir, heldout_dir=args.heldout_dir,
-            seeds=tuple(args.seed or (7, 11, 23)), beats=args.beats,
+            args.bundle,
+            comparison_bundles=tuple(args.compare_bundle),
+            midi_zip=args.midi_zip,
+            parent_bundle=args.parent_bundle,
+            train_dir=args.train_dir,
+            heldout_dir=args.heldout_dir,
+            midi_dir=args.midi_dir,
+            split_manifest=args.split_manifest,
+            eval_split=args.eval_split,
+            seeds=tuple(args.seed or (7, 11, 23)),
+            beats=args.beats,
         )
     except (ValueError, OSError, RuntimeError) as exc:
         parser.error(str(exc))

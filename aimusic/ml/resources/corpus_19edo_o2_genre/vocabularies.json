@@ -1,0 +1,849 @@
+{
+  "beat_position": [
+    {
+      "id": 0,
+      "index": 0,
+      "label": "beat_1"
+    },
+    {
+      "id": 1,
+      "index": 1,
+      "label": "beat_2"
+    },
+    {
+      "id": 2,
+      "index": 2,
+      "label": "beat_3"
+    },
+    {
+      "id": 3,
+      "index": 3,
+      "label": "beat_4"
+    },
+    {
+      "id": 4,
+      "index": 4,
+      "label": "beat_5"
+    },
+    {
+      "id": 5,
+      "index": 5,
+      "label": "beat_6"
+    },
+    {
+      "id": 6,
+      "index": 6,
+      "label": "beat_7"
+    },
+    {
+      "id": 7,
+      "index": 7,
+      "label": "beat_8"
+    },
+    {
+      "id": 8,
+      "index": 8,
+      "label": "beat_9"
+    },
+    {
+      "id": 9,
+      "index": 9,
+      "label": "beat_10"
+    },
+    {
+      "id": 10,
+      "index": 10,
+      "label": "beat_11"
+    },
+    {
+      "id": 11,
+      "index": 11,
+      "label": "beat_12"
+    }
+  ],
+  "boundary": [
+    {
+      "id": 0,
+      "label": "none",
+      "level": 0
+    },
+    {
+      "id": 1,
+      "label": "local",
+      "level": 1
+    },
+    {
+      "id": 2,
+      "label": "phrase",
+      "level": 2
+    },
+    {
+      "id": 3,
+      "label": "section",
+      "level": 3
+    }
+  ],
+  "chord": [
+    {
+      "id": 0,
+      "label": "pc_0maj",
+      "quality": "maj",
+      "root_pc": 0
+    },
+    {
+      "id": 1,
+      "label": "pc_0min",
+      "quality": "min",
+      "root_pc": 0
+    },
+    {
+      "id": 2,
+      "label": "pc_07",
+      "quality": "7",
+      "root_pc": 0
+    },
+    {
+      "id": 3,
+      "label": "pc_0dim",
+      "quality": "dim",
+      "root_pc": 0
+    },
+    {
+      "id": 4,
+      "label": "pc_1maj",
+      "quality": "maj",
+      "root_pc": 1
+    },
+    {
+      "id": 5,
+      "label": "pc_1min",
+      "quality": "min",
+      "root_pc": 1
+    },
+    {
+      "id": 6,
+      "label": "pc_17",
+      "quality": "7",
+      "root_pc": 1
+    },
+    {
+      "id": 7,
+      "label": "pc_1dim",
+      "quality": "dim",
+      "root_pc": 1
+    },
+    {
+      "id": 8,
+      "label": "pc_2maj",
+      "quality": "maj",
+      "root_pc": 2
+    },
+    {
+      "id": 9,
+      "label": "pc_2min",
+      "quality": "min",
+      "root_pc": 2
+    },
+    {
+      "id": 10,
+      "label": "pc_27",
+      "quality": "7",
+      "root_pc": 2
+    },
+    {
+      "id": 11,
+      "label": "pc_2dim",
+      "quality": "dim",
+      "root_pc": 2
+    },
+    {
+      "id": 12,
+      "label": "pc_3maj",
+      "quality": "maj",
+      "root_pc": 3
+    },
+    {
+      "id": 13,
+      "label": "pc_3min",
+      "quality": "min",
+      "root_pc": 3
+    },
+    {
+      "id": 14,
+      "label": "pc_37",
+      "quality": "7",
+      "root_pc": 3
+    },
+    {
+      "id": 15,
+      "label": "pc_3dim",
+      "quality": "dim",
+      "root_pc": 3
+    },
+    {
+      "id": 16,
+      "label": "pc_4maj",
+      "quality": "maj",
+      "root_pc": 4
+    },
+    {
+      "id": 17,
+      "label": "pc_4min",
+      "quality": "min",
+      "root_pc": 4
+    },
+    {
+      "id": 18,
+      "label": "pc_47",
+      "quality": "7",
+      "root_pc": 4
+    },
+    {
+      "id": 19,
+      "label": "pc_4dim",
+      "quality": "dim",
+      "root_pc": 4
+    },
+    {
+      "id": 20,
+      "label": "pc_5maj",
+      "quality": "maj",
+      "root_pc": 5
+    },
+    {
+      "id": 21,
+      "label": "pc_5min",
+      "quality": "min",
+      "root_pc": 5
+    },
+    {
+      "id": 22,
+      "label": "pc_57",
+      "quality": "7",
+      "root_pc": 5
+    },
+    {
+      "id": 23,
+      "label": "pc_5dim",
+      "quality": "dim",
+      "root_pc": 5
+    },
+    {
+      "id": 24,
+      "label": "pc_6maj",
+      "quality": "maj",
+      "root_pc": 6
+    },
+    {
+      "id": 25,
+      "label": "pc_6min",
+      "quality": "min",
+      "root_pc": 6
+    },
+    {
+      "id": 26,
+      "label": "pc_67",
+      "quality": "7",
+      "root_pc": 6
+    },
+    {
+      "id": 27,
+      "label": "pc_6dim",
+      "quality": "dim",
+      "root_pc": 6
+    },
+    {
+      "id": 28,
+      "label": "pc_7maj",
+      "quality": "maj",
+      "root_pc": 7
+    },
+    {
+      "id": 29,
+      "label": "pc_7min",
+      "quality": "min",
+      "root_pc": 7
+    },
+    {
+      "id": 30,
+      "label": "pc_77",
+      "quality": "7",
+      "root_pc": 7
+    },
+    {
+      "id": 31,
+      "label": "pc_7dim",
+      "quality": "dim",
+      "root_pc": 7
+    },
+    {
+      "id": 32,
+      "label": "pc_8maj",
+      "quality": "maj",
+      "root_pc": 8
+    },
+    {
+      "id": 33,
+      "label": "pc_8min",
+      "quality": "min",
+      "root_pc": 8
+    },
+    {
+      "id": 34,
+      "label": "pc_87",
+      "quality": "7",
+      "root_pc": 8
+    },
+    {
+      "id": 35,
+      "label": "pc_8dim",
+      "quality": "dim",
+      "root_pc": 8
+    },
+    {
+      "id": 36,
+      "label": "pc_9maj",
+      "quality": "maj",
+      "root_pc": 9
+    },
+    {
+      "id": 37,
+      "label": "pc_9min",
+      "quality": "min",
+      "root_pc": 9
+    },
+    {
+      "id": 38,
+      "label": "pc_97",
+      "quality": "7",
+      "root_pc": 9
+    },
+    {
+      "id": 39,
+      "label": "pc_9dim",
+      "quality": "dim",
+      "root_pc": 9
+    },
+    {
+      "id": 40,
+      "label": "pc_10maj",
+      "quality": "maj",
+      "root_pc": 10
+    },
+    {
+      "id": 41,
+      "label": "pc_10min",
+      "quality": "min",
+      "root_pc": 10
+    },
+    {
+      "id": 42,
+      "label": "pc_107",
+      "quality": "7",
+      "root_pc": 10
+    },
+    {
+      "id": 43,
+      "label": "pc_10dim",
+      "quality": "dim",
+      "root_pc": 10
+    },
+    {
+      "id": 44,
+      "label": "pc_11maj",
+      "quality": "maj",
+      "root_pc": 11
+    },
+    {
+      "id": 45,
+      "label": "pc_11min",
+      "quality": "min",
+      "root_pc": 11
+    },
+    {
+      "id": 46,
+      "label": "pc_117",
+      "quality": "7",
+      "root_pc": 11
+    },
+    {
+      "id": 47,
+      "label": "pc_11dim",
+      "quality": "dim",
+      "root_pc": 11
+    },
+    {
+      "id": 48,
+      "label": "pc_12maj",
+      "quality": "maj",
+      "root_pc": 12
+    },
+    {
+      "id": 49,
+      "label": "pc_12min",
+      "quality": "min",
+      "root_pc": 12
+    },
+    {
+      "id": 50,
+      "label": "pc_127",
+      "quality": "7",
+      "root_pc": 12
+    },
+    {
+      "id": 51,
+      "label": "pc_12dim",
+      "quality": "dim",
+      "root_pc": 12
+    },
+    {
+      "id": 52,
+      "label": "pc_13maj",
+      "quality": "maj",
+      "root_pc": 13
+    },
+    {
+      "id": 53,
+      "label": "pc_13min",
+      "quality": "min",
+      "root_pc": 13
+    },
+    {
+      "id": 54,
+      "label": "pc_137",
+      "quality": "7",
+      "root_pc": 13
+    },
+    {
+      "id": 55,
+      "label": "pc_13dim",
+      "quality": "dim",
+      "root_pc": 13
+    },
+    {
+      "id": 56,
+      "label": "pc_14maj",
+      "quality": "maj",
+      "root_pc": 14
+    },
+    {
+      "id": 57,
+      "label": "pc_14min",
+      "quality": "min",
+      "root_pc": 14
+    },
+    {
+      "id": 58,
+      "label": "pc_147",
+      "quality": "7",
+      "root_pc": 14
+    },
+    {
+      "id": 59,
+      "label": "pc_14dim",
+      "quality": "dim",
+      "root_pc": 14
+    },
+    {
+      "id": 60,
+      "label": "pc_15maj",
+      "quality": "maj",
+      "root_pc": 15
+    },
+    {
+      "id": 61,
+      "label": "pc_15min",
+      "quality": "min",
+      "root_pc": 15
+    },
+    {
+      "id": 62,
+      "label": "pc_157",
+      "quality": "7",
+      "root_pc": 15
+    },
+    {
+      "id": 63,
+      "label": "pc_15dim",
+      "quality": "dim",
+      "root_pc": 15
+    },
+    {
+      "id": 64,
+      "label": "pc_16maj",
+      "quality": "maj",
+      "root_pc": 16
+    },
+    {
+      "id": 65,
+      "label": "pc_16min",
+      "quality": "min",
+      "root_pc": 16
+    },
+    {
+      "id": 66,
+      "label": "pc_167",
+      "quality": "7",
+      "root_pc": 16
+    },
+    {
+      "id": 67,
+      "label": "pc_16dim",
+      "quality": "dim",
+      "root_pc": 16
+    },
+    {
+      "id": 68,
+      "label": "pc_17maj",
+      "quality": "maj",
+      "root_pc": 17
+    },
+    {
+      "id": 69,
+      "label": "pc_17min",
+      "quality": "min",
+      "root_pc": 17
+    },
+    {
+      "id": 70,
+      "label": "pc_177",
+      "quality": "7",
+      "root_pc": 17
+    },
+    {
+      "id": 71,
+      "label": "pc_17dim",
+      "quality": "dim",
+      "root_pc": 17
+    },
+    {
+      "id": 72,
+      "label": "pc_18maj",
+      "quality": "maj",
+      "root_pc": 18
+    },
+    {
+      "id": 73,
+      "label": "pc_18min",
+      "quality": "min",
+      "root_pc": 18
+    },
+    {
+      "id": 74,
+      "label": "pc_187",
+      "quality": "7",
+      "root_pc": 18
+    },
+    {
+      "id": 75,
+      "label": "pc_18dim",
+      "quality": "dim",
+      "root_pc": 18
+    }
+  ],
+  "groove": [
+    {
+      "family": "straight",
+      "id": 0,
+      "label": "straight_8ths",
+      "subdivision": 8
+    },
+    {
+      "family": "straight",
+      "id": 1,
+      "label": "straight_16ths",
+      "subdivision": 16
+    },
+    {
+      "family": "syncopated",
+      "id": 2,
+      "label": "syncopated_8ths",
+      "subdivision": 8
+    },
+    {
+      "family": "syncopated",
+      "id": 3,
+      "label": "syncopated_16ths",
+      "subdivision": 16
+    }
+  ],
+  "head": [
+    {
+      "description": "No melodic head anchor on this beat.",
+      "id": 0,
+      "label": "rest"
+    },
+    {
+      "description": "Anchor the melodic head on the chord root.",
+      "id": 1,
+      "label": "root"
+    },
+    {
+      "description": "Anchor the melodic head on the chord third.",
+      "id": 2,
+      "label": "third"
+    },
+    {
+      "description": "Anchor the melodic head on the chord fifth.",
+      "id": 3,
+      "label": "fifth"
+    },
+    {
+      "description": "Anchor the melodic head on the chord seventh.",
+      "id": 4,
+      "label": "seventh"
+    },
+    {
+      "description": "Anchor the head on a color tone or extension.",
+      "id": 5,
+      "label": "extension"
+    },
+    {
+      "description": "Approach the target head from above.",
+      "id": 6,
+      "label": "upper_approach"
+    },
+    {
+      "description": "Approach the target head from below.",
+      "id": 7,
+      "label": "lower_approach"
+    }
+  ],
+  "key": [
+    {
+      "id": 0,
+      "label": "pc_0",
+      "root_pc": 0
+    },
+    {
+      "id": 1,
+      "label": "pc_1",
+      "root_pc": 1
+    },
+    {
+      "id": 2,
+      "label": "pc_2",
+      "root_pc": 2
+    },
+    {
+      "id": 3,
+      "label": "pc_3",
+      "root_pc": 3
+    },
+    {
+      "id": 4,
+      "label": "pc_4",
+      "root_pc": 4
+    },
+    {
+      "id": 5,
+      "label": "pc_5",
+      "root_pc": 5
+    },
+    {
+      "id": 6,
+      "label": "pc_6",
+      "root_pc": 6
+    },
+    {
+      "id": 7,
+      "label": "pc_7",
+      "root_pc": 7
+    },
+    {
+      "id": 8,
+      "label": "pc_8",
+      "root_pc": 8
+    },
+    {
+      "id": 9,
+      "label": "pc_9",
+      "root_pc": 9
+    },
+    {
+      "id": 10,
+      "label": "pc_10",
+      "root_pc": 10
+    },
+    {
+      "id": 11,
+      "label": "pc_11",
+      "root_pc": 11
+    },
+    {
+      "id": 12,
+      "label": "pc_12",
+      "root_pc": 12
+    },
+    {
+      "id": 13,
+      "label": "pc_13",
+      "root_pc": 13
+    },
+    {
+      "id": 14,
+      "label": "pc_14",
+      "root_pc": 14
+    },
+    {
+      "id": 15,
+      "label": "pc_15",
+      "root_pc": 15
+    },
+    {
+      "id": 16,
+      "label": "pc_16",
+      "root_pc": 16
+    },
+    {
+      "id": 17,
+      "label": "pc_17",
+      "root_pc": 17
+    },
+    {
+      "id": 18,
+      "label": "pc_18",
+      "root_pc": 18
+    }
+  ],
+  "meter": [
+    {
+      "beats_per_bar": 4,
+      "id": 0,
+      "label": "4/4",
+      "strong_beats": [
+        0,
+        2
+      ]
+    },
+    {
+      "beats_per_bar": 5,
+      "id": 1,
+      "label": "5/4",
+      "strong_beats": [
+        0,
+        3
+      ]
+    },
+    {
+      "beats_per_bar": 7,
+      "id": 2,
+      "label": "7/4",
+      "strong_beats": [
+        0,
+        4
+      ]
+    },
+    {
+      "beats_per_bar": 3,
+      "id": 3,
+      "label": "3/4",
+      "strong_beats": [
+        0
+      ]
+    },
+    {
+      "beats_per_bar": 2,
+      "id": 4,
+      "label": "2/4",
+      "strong_beats": [
+        0
+      ]
+    },
+    {
+      "beats_per_bar": 6,
+      "id": 5,
+      "label": "6/4",
+      "strong_beats": [
+        0
+      ]
+    },
+    {
+      "beats_per_bar": 7,
+      "id": 6,
+      "label": "7/8",
+      "strong_beats": [
+        0,
+        2,
+        4
+      ]
+    },
+    {
+      "beats_per_bar": 6,
+      "id": 7,
+      "label": "6/8",
+      "strong_beats": [
+        0
+      ]
+    },
+    {
+      "beats_per_bar": 12,
+      "id": 8,
+      "label": "12/8",
+      "strong_beats": [
+        0
+      ]
+    }
+  ],
+  "role": [
+    {
+      "description": "Maintain the current harmonic function.",
+      "id": 0,
+      "label": "hold"
+    },
+    {
+      "description": "Prepare an upcoming structural change.",
+      "id": 1,
+      "label": "prep"
+    },
+    {
+      "description": "Introduce a local structural departure.",
+      "id": 2,
+      "label": "change"
+    },
+    {
+      "description": "Drive toward a cadential arrival.",
+      "id": 3,
+      "label": "cad"
+    }
+  ],
+  "style_config": {
+    "allowed_meters": [
+      "4/4",
+      "5/4",
+      "7/4",
+      "3/4",
+      "2/4",
+      "6/4",
+      "7/8",
+      "6/8",
+      "12/8"
+    ],
+    "bass_register": [
+      28,
+      52
+    ],
+    "chord_vocabulary_size": null,
+    "comping_register": [
+      45,
+      72
+    ],
+    "groove_families": [
+      "straight",
+      "syncopated"
+    ],
+    "key_vocabulary_size": null,
+    "lead_register": [
+      60,
+      88
+    ],
+    "subdivision_patterns": [
+      3,
+      4
+    ],
+    "typical_density_range": [
+      0.25,
+      0.85
+    ]
+  }
+}

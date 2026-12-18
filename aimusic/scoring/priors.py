@@ -83,6 +83,7 @@ APPROVED_CONTEXT_METADATA_KEYS: Tuple[str, ...] = (
     "history_semantics",  # first-order or fixed-order augmented
     "memory_order",  # configured inclusive history-window length
     "history_bos_padding",  # missing leading states at beginning of sequence
+    "genre",  # optional style/genre conditioning label (e.g. jazz_fusion, progressive_rock)
 )
 
 
@@ -520,19 +521,19 @@ class PriorContext:
             raise TypeError("section_guided_proposals must be a bool.")
         object.__setattr__(self, "section_guided_proposals", section_guided_proposals)
         _require_int("bos_padding", bos_padding, minimum=0)
-        history = _coerce_state_tuple("history", history)
-        if any(isinstance(state, AugmentedBeatState) for state in history):
+        history_coerced = _coerce_state_tuple("history", history)
+        if any(isinstance(state, AugmentedBeatState) for state in history_coerced):
             raise ValueError("prior history must contain plain BeatState values.")
-        order = memory_order if memory_order is not None else max(1, len(history) + bos_padding)
+        order = memory_order if memory_order is not None else max(1, len(history_coerced) + bos_padding)
         _require_int("memory_order", order, minimum=1)
-        object.__setattr__(self, "memory_order", order)
-        if (history or bos_padding) and len(history) + bos_padding != order:
+        if (history_coerced or bos_padding) and len(history_coerced) + bos_padding != order:
             raise ValueError("history plus BOS padding must equal memory_order")
-        future_hints = _coerce_state_tuple("future_hints", future_hints)
-        if len(future_hints) > 1 or any(isinstance(hint, AugmentedBeatState) for hint in future_hints):
+        future_hints_coerced = _coerce_state_tuple("future_hints", future_hints)
+        if len(future_hints_coerced) > 1 or any(isinstance(hint, AugmentedBeatState) for hint in future_hints_coerced):
             raise ValueError("future_hints must contain at most one plain terminal BeatState.")
-        object.__setattr__(self, "history", history)
-        object.__setattr__(self, "future_hints", future_hints)
+        object.__setattr__(self, "history", history_coerced)
+        object.__setattr__(self, "future_hints", future_hints_coerced)
+        object.__setattr__(self, "memory_order", order)
         object.__setattr__(self, "bos_padding", bos_padding)
 
         resolved_view = section_view
@@ -561,12 +562,20 @@ class PriorContext:
         meta_coerced = _coerce_metadata("metadata", metadata)
         object.__setattr__(self, "metadata", meta_coerced)
 
-        hist_tokens = StructuralTokenSequence.from_states(history)
-        fut_tokens = StructuralTokenSequence.from_states(future_hints)
-        if history_tokens is not None and history_tokens != hist_tokens:
-            raise ValueError("history_tokens must match history.")
-        if future_hint_tokens is not None and future_hint_tokens != fut_tokens:
-            raise ValueError("future_hint_tokens must match the terminal hint.")
+        expected_hist_tokens = StructuralTokenSequence.from_states(history_coerced)
+        expected_fut_tokens = StructuralTokenSequence.from_states(future_hints_coerced)
+        if history_tokens is not None:
+            if not isinstance(history_tokens, StructuralTokenSequence):
+                raise TypeError("history_tokens must be a StructuralTokenSequence.")
+            if history_tokens != expected_hist_tokens:
+                raise ValueError("history_tokens must match history.")
+        if future_hint_tokens is not None:
+            if not isinstance(future_hint_tokens, StructuralTokenSequence):
+                raise TypeError("future_hint_tokens must be a StructuralTokenSequence.")
+            if future_hint_tokens != expected_fut_tokens:
+                raise ValueError("future_hint_tokens must match the terminal hint.")
+        hist_tokens = expected_hist_tokens
+        fut_tokens = expected_fut_tokens
 
         object.__setattr__(self, "history_tokens", hist_tokens)
         object.__setattr__(self, "future_hint_tokens", fut_tokens)
@@ -611,6 +620,7 @@ def build_prior_context(
     sections: Sequence[object] = (),
     history: Optional[Sequence[BeatState]] = None,
     memory_order: Optional[int] = None,
+    genre: Optional[str] = None,
 ) -> PriorContext:
     """The single producer of production prior contexts (see the REQ-08 contract above).
 
@@ -660,6 +670,9 @@ def build_prior_context(
     metadata.extend((("history_semantics", semantics),
                      ("memory_order", str(memory_order)),
                      ("history_bos_padding", str(bos_padding))))
+    if genre is not None:
+        _require_non_empty_str("genre", genre)
+        metadata.append(("genre", genre))
     unapproved = [key for key, _ in metadata if key not in APPROVED_CONTEXT_METADATA_KEYS]
     if unapproved:
         raise ValueError(f"Unapproved prior context metadata keys: {unapproved}")
@@ -865,6 +878,7 @@ class NeuralPriorManifest:
     expected_edo: Optional[int] = None
     metadata: MetadataPairs = ()
     memory_order: Optional[int] = None
+    genres: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_int("manifest_version", self.manifest_version, minimum=1)
@@ -881,10 +895,16 @@ class NeuralPriorManifest:
             _require_int("expected_edo", self.expected_edo, minimum=1)
         if self.memory_order is not None:
             _require_int("memory_order", self.memory_order, minimum=1)
+        genres_tuple = tuple(self.genres)
+        for idx, g in enumerate(genres_tuple):
+            _require_non_empty_str(f"genres[{idx}]", g)
+        if len(genres_tuple) != len(set(genres_tuple)):
+            raise ValueError("genres must not contain duplicates.")
+        object.__setattr__(self, "genres", genres_tuple)
         object.__setattr__(self, "metadata", _coerce_metadata("metadata", self.metadata))
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        result: dict[str, object] = {
             "manifest_version": self.manifest_version,
             "model_family": self.model_family,
             "model_version": self.model_version,
@@ -897,9 +917,21 @@ class NeuralPriorManifest:
             "memory_order": self.memory_order,
             "metadata": [list(item) for item in self.metadata],
         }
+        if self.genres:
+            result["genres"] = list(self.genres)
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> "NeuralPriorManifest":
+        raw_genres = data.get("genres", ())
+        if raw_genres is None:
+            genres_val: Tuple[str, ...] = ()
+        elif isinstance(raw_genres, (list, tuple)):
+            if any(not isinstance(g, str) for g in raw_genres):
+                raise ValueError("genres entries must be non-empty strings.")
+            genres_val = tuple(raw_genres)
+        else:
+            raise ValueError("genres must be a list of strings.")
         return cls(
             manifest_version=int(cast(int, data.get("manifest_version", 1))),
             model_family=str(data.get("model_family", "external_neural_prior")),
@@ -913,6 +945,7 @@ class NeuralPriorManifest:
             supports_batch_scoring=bool(data.get("supports_batch_scoring", True)),
             expected_edo=cast(Optional[int], data.get("expected_edo")),
             memory_order=cast(Optional[int], data.get("memory_order")),
+            genres=genres_val,
             metadata=cast(MetadataPairs, tuple(tuple(item) for item in cast(Sequence[Tuple[str, str]], data.get("metadata", ())))),
         )
 
@@ -1140,24 +1173,41 @@ class NeuralPrior:
         if any(not isinstance(query, PriorQuery) for query in items):
             raise TypeError("queries must contain only PriorQuery instances.")
 
-        if (
-            self.config.supports_batch_scoring
-            and self.manifest.supports_batch_scoring
-            and isinstance(self.model, BatchedNeuralPriorModel)
-        ):
+        if self._uses_batch_model():
             scores: list[float] = []
             size = self.config.batch_size
+            model = cast(BatchedNeuralPriorModel, self.model)
             for start in range(0, len(items), size):
                 chunk = tuple(self._tokenize(query) for query in items[start:start + size])
-                scores.extend(_checked_scores(self.model.score_transition_batch(chunk), len(chunk)))
+                scores.extend(_checked_scores(model.score_transition_batch(chunk), len(chunk)))
             return tuple(scores)
         return tuple(self.logp_query(query) for query in items)
-
 
     def _uses_batch_model(self) -> bool:
         assert self.manifest is not None
         return (self.config.supports_batch_scoring and self.manifest.supports_batch_scoring
                 and isinstance(self.model, BatchedNeuralPriorModel))
+
+
+def supports_prior_target(prior: Prior, stream: str) -> bool:
+    """Check whether a prior can score one proposed target stream."""
+    if isinstance(prior, NeuralPriorSession):
+        return prior.supports_target(stream)
+    if not getattr(prior, "supports_partial_targets", False):
+        return False
+    if isinstance(prior, NeuralPrior):
+        assert prior.manifest is not None
+        return stream in prior.manifest.token_streams
+    return True
+
+
+def _checked_scores(scores: Sequence[float], expected: int) -> Tuple[float, ...]:
+    values = tuple(float(score) for score in scores)
+    if len(values) != expected:
+        raise ValueError("prior scoring must return one score per query.")
+    if any(not isfinite(score) for score in values):
+        raise ValueError("prior scoring must return finite scores.")
+    return values
 
 @dataclass(frozen=True)
 class NeuralPriorScoringStats:
@@ -1188,10 +1238,6 @@ class NeuralPriorSession:
 
     def supports_target(self, stream: str) -> bool:
         return supports_prior_target(self._prior, stream)
-
-    def logp_query(self, query: PriorQuery) -> float:
-        return self._score((query,), False)[0]
-
     def _score(self, queries: Sequence[PriorQuery], batch: bool) -> Tuple[float, ...]:
         if self._closed:
             raise RuntimeError("Session already finalized.")
@@ -1218,8 +1264,7 @@ class NeuralPriorSession:
                 if use_batch:
                     values = self._prior.logp_next_batch(chunk)
                 else:
-                    q = chunk[0]
-                    values = (self._prior.logp_query(q),)
+                    values = (self._prior.logp_query(chunk[0]),)
                 if not all(isfinite(v) for v in values):
                     raise ValueError("Non-finite model score")
             except Exception:
@@ -1229,6 +1274,9 @@ class NeuralPriorSession:
                 self._fallbacks += len(chunk)
             out.extend(values)
         return tuple(out)
+
+    def logp_query(self, query: PriorQuery) -> float:
+        return self._score((query,), False)[0]
 
     def logp_next(self, prev_state: BeatState, next_state: BeatState, t: int,
                   context: Optional[PriorContext] = None) -> float:
@@ -1283,27 +1331,6 @@ def open_neural_prior_session(
     prior: NeuralPrior, *, allow_fallback: bool = False, per_stream: bool = False,
 ) -> NeuralPriorSession:
     return NeuralPriorSession(prior, allow_fallback=allow_fallback, per_stream=per_stream)
-
-
-def supports_prior_target(prior: Prior, stream: str) -> bool:
-    """Check whether a prior can score one proposed target stream."""
-    if isinstance(prior, NeuralPriorSession):
-        return prior.supports_target(stream)
-    if not getattr(prior, "supports_partial_targets", False):
-        return False
-    if isinstance(prior, NeuralPrior):
-        assert prior.manifest is not None
-        return stream in prior.manifest.token_streams
-    return True
-
-
-def _checked_scores(scores: Sequence[float], expected: int) -> Tuple[float, ...]:
-    values = tuple(float(score) for score in scores)
-    if len(values) != expected:
-        raise ValueError("prior scoring must return one score per query.")
-    if any(not isfinite(score) for score in values):
-        raise ValueError("prior scoring must return finite scores.")
-    return values
 
 
 def prior_logps(prior: Prior, queries: Sequence[PriorQuery]) -> Tuple[float, ...]:
@@ -1574,10 +1601,10 @@ def calculate_transition_score_breakdowns(
     unique_queries = tuple(dict.fromkeys(query_items))
     data_scores = dict(zip(unique_queries, prior_logps(prior, unique_queries)))
     results: list[TransitionScoreBreakdown] = []
-    for idx, query in enumerate(query_items):
+    for query, window in zip(query_items, window_items):
         base = score_transition_breakdown(
             query,
-            window_items[idx],
+            window,
             resolved_weights,
             resolved_vocabs,
             resolved_edo,
@@ -1642,8 +1669,11 @@ def calculate_transition_log_weight(
                 target_tension=tau,
                 arrival_time=t + 1,
             )
-            history = context.history if context is not None else (prev_state,)
-            effective_context = PriorContext(history=history, section_view=effective_view)
+            effective_context = (
+                replace(context, section_view=effective_view)
+                if context is not None
+                else PriorContext(history=(prev_state,), section_view=effective_view)
+            )
 
     breakdown = calculate_transition_score_breakdown(
         prev_state,
@@ -1699,9 +1729,14 @@ def calculate_transition_log_weights(
                         target_tension=tau,
                         arrival_time=q.time_index + 1,
                     )
-                    hist = q.context.history if q.context is not None else (q.prev_state,)
-                    new_ctx = PriorContext(history=hist, section_view=new_view)
-                    effective_queries[idx] = PriorQuery(q.prev_state, q.next_state, q.time_index, new_ctx)
+                    new_ctx = (
+                        replace(q.context, section_view=new_view)
+                        if q.context is not None
+                        else PriorContext(history=(q.prev_state,), section_view=new_view)
+                    )
+                    effective_queries[idx] = PriorQuery(
+                        q.prev_state, q.next_state, q.time_index, new_ctx, target_streams=q.target_streams,
+                    )
 
     breakdowns = calculate_transition_score_breakdowns(
         effective_queries,

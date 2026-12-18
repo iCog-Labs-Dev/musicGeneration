@@ -31,6 +31,8 @@ PACKAGED_BUNDLES = {
     "prog_rock_jazz_fusion_order2_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_order2_epoch24"),
     "prog_rock_jazz_fusion_v1": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1"),
     "prog_rock_jazz_fusion_v1_epoch24": BUILTIN_BUNDLE.with_name("prog_rock_jazz_fusion_v1_epoch24"),
+    "corpus_12edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_12edo_o2_genre"),
+    "corpus_19edo_o2_genre": BUILTIN_BUNDLE.with_name("corpus_19edo_o2_genre"),
 }
 _ARRAYS = ("input_weights", "input_bias", "output_weights", "output_bias")
 _MAX_METADATA = 1_000_000
@@ -172,13 +174,20 @@ def _load_bundle(root: Path, config: InferenceConfig) -> NeuralPrior:
         checkpoint = _artifact(root, manifest.checkpoint_path, data.get("checkpoint_sha256"), _MAX_CHECKPOINT)
         export, _, vocabulary = decode_vocabularies_json(tokenizer, edo=manifest.expected_edo)
         sizes = tuple(len(export[stream]) for stream in STRUCTURAL_STREAM_NAMES)
-        model = SymbolicMLP(_read_checkpoint(checkpoint), sizes, context_length, max_batch, config)
+        model = SymbolicMLP(
+            _read_checkpoint(checkpoint), sizes, context_length, max_batch, config, genres=manifest.genres,
+        )
+        inference_meta: dict[str, object] = {
+            **asdict(config), "batch_size": model.max_batch_size, "cache_size": model.cache_size, "backend": "numpy",
+        }
+        if manifest.genres:
+            inference_meta["genres"] = list(manifest.genres)
         return _wrap_model(manifest, root, model, vocabulary, model.max_batch_size, {
             "artifact_hashes": {
                 "manifest": manifest_hash, "checkpoint": data["checkpoint_sha256"],
                 "tokenizer": data["tokenizer_sha256"],
             },
-            "inference": {**asdict(config), "batch_size": model.max_batch_size, "cache_size": model.cache_size, "backend": "numpy"},
+            "inference": inference_meta,
         })
     if type(version) is not int or version != 1 or family not in {"jax_count_prior", "external_neural_prior"}:
         raise ValueError(f"Unsupported prior bundle family/version {family!r}/{version!r}.")

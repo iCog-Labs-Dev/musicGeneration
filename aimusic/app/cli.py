@@ -49,7 +49,7 @@ from aimusic.progressive_rock import (
     PROG_RHYTHM_MODES, compose_progressive_rock,
 )
 from aimusic.core.component_types import TrackInstrumentConfig
-from aimusic.scoring.priors import NullPrior, Prior
+from aimusic.scoring.priors import NullPrior, Prior, validate_prior_compatibility
 from aimusic.scoring.projected_prior import ProjectedCountPrior
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderRequest
@@ -253,32 +253,68 @@ def _generate_progressive_rock(
     muted = frozenset(name for name, value in densities.items() if value == 0.0)
     tempo = DEFAULT_TEMPO if args.tempo_bpm is None else args.tempo_bpm
     vocab = None
-    prior = None
+    prior: Prior | None = None
+    prior_memory_order = 1
+    explicit_prior_genre = getattr(args, "prior_genre", None)
+    prior_genre: str | None = explicit_prior_genre
+    prior_enabled = getattr(args, "prior", True)
+    prior_details: dict[str, object] = {"mode": "algorithmic_neutral"}
     if args.prior_bundle:
         try:
-            from aimusic.ml.inference import load_trained_neural_prior
+            from aimusic.ml.inference import InferenceConfig, describe_prior, load_trained_neural_prior
             from aimusic.ml.midi_ingest import METER_GRID
         except ImportError:
             print("Error: loading the trained prior requires JAX and Orbax in this Python environment.",
                   file=sys.stderr)
             sys.exit(1)
-        bundle = Path(args.prior_bundle)
-        loaded_prior = load_trained_neural_prior(str(bundle))
-        if getattr(args, "prior", True):
+        runtime = InferenceConfig(
+            device=getattr(args, "prior_device", "cpu"),
+            dtype=getattr(args, "prior_dtype", "float32"),
+            batch_size=getattr(args, "prior_batch_size", 32),
+            cache_size=getattr(args, "prior_cache_size", 512),
+            on_unavailable=getattr(args, "prior_on_unavailable", "error"),
+        )
+        loaded_prior = load_trained_neural_prior(str(args.prior_bundle), inference=runtime)
+        prior_details = describe_prior(loaded_prior)
+        if isinstance(loaded_prior, NullPrior):
             prior = loaded_prior
-        assert not isinstance(loaded_prior, NullPrior)
-        vocab = loaded_prior.expected_vocabularies
-        assert vocab is not None
-        assert loaded_prior.manifest is not None
-        metadata = dict(loaded_prior.manifest.metadata)
-        if (loaded_prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
-                or not metadata.get("7/8_transitions", "").isdigit()
-                or int(metadata["7/8_transitions"]) <= 0
-                or not set(METERS).issubset(vocab.meters.label_map)
-                or not {"straight_8ths", "syncopated_8ths"}.issubset(vocab.grooves.label_map)):
-            print("Error: progressive-rock needs a 12-EDO prior trained on the denominator-aware 7/8 grid,"
-                  " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", file=sys.stderr)
-            sys.exit(2)
+        else:
+            if prior_enabled:
+                prior = loaded_prior
+            vocab = loaded_prior.expected_vocabularies
+            assert vocab is not None
+            assert loaded_prior.manifest is not None
+            metadata = dict(loaded_prior.manifest.metadata)
+            if (loaded_prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
+                    or not metadata.get("7/8_transitions", "").isdigit()
+                    or int(metadata["7/8_transitions"]) <= 0
+                    or not set(METERS).issubset(vocab.meters.label_map)
+                    or not {"straight_8ths", "syncopated_8ths"}.issubset(vocab.grooves.label_map)):
+                print("Error: progressive-rock needs a 12-EDO prior trained on the denominator-aware 7/8 grid,"
+                      " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", file=sys.stderr)
+                sys.exit(2)
+            if prior_enabled:
+                prior_memory_order = int(loaded_prior.manifest.memory_order or 1)
+            supported_genres = tuple(getattr(loaded_prior.manifest, "genres", ()))
+            if explicit_prior_genre is not None:
+                if not supported_genres:
+                    print(
+                        f"Error: prior bundle '{args.prior_bundle}' does not support genre conditioning "
+                        f"(--prior-genre {explicit_prior_genre!r}).",
+                        file=sys.stderr,
+                    )
+                    sys.exit(2)
+                if explicit_prior_genre not in supported_genres:
+                    print(
+                        f"Error: unsupported prior genre {explicit_prior_genre!r}; expected one of {supported_genres}.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(2)
+            elif "progressive_rock" in supported_genres:
+                prior_genre = "progressive_rock"
+    if not prior_enabled:
+        prior = NullPrior()
+        prior_details = {"mode": "algorithmic_neutral"}
 
     form_beats = args.beats if args.beats is not None else FORM_BEATS
     rhythm_mode = getattr(args, "prog_rhythm", None)
@@ -307,6 +343,8 @@ def _generate_progressive_rock(
             fill_mode=getattr(args, "fill_mode", "current"), fill_humanize=getattr(args, "drum_humanize", 0.),
             ensemble_groove=getattr(args, "ensemble_groove", False),
             tension_phrasing=getattr(args, "prog_tension_phrasing", None),
+            memory_order=prior_memory_order,
+            genre=prior_genre,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -343,7 +381,10 @@ def _generate_progressive_rock(
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
                                  "beats": form_beats, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
-                                 "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
+                                 "prior_bundle": args.prior_bundle,
+                                 "prior": prior_details,
+                                 "prior_type": "trained" if (prior is not None and not isinstance(prior, NullPrior)) else "null",
+                                 **({"prior_genre": prior_genre} if prior_genre else {}),
                                  "track_instruments": mix,
                                  **({"ensemble_groove": True} if getattr(args, "ensemble_groove", False) else {}),
                                  **({"bridge_comping": arrangement.comping_report} if arrangement.comping_report else {}),
@@ -677,6 +718,8 @@ def handle_generate(
         lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
+    explicit_prior_genre = getattr(args, "prior_genre", None)
+    prior_genre = explicit_prior_genre
     if method_b:
         plan_config = dataclasses.replace(plan_config, method=PlanMethod.METHOD_B,
                                           loop_midpoint=args.beats // 2 if midpoint is None else midpoint)
@@ -691,6 +734,7 @@ def handle_generate(
         sb_config=sb_config,
         edo=args.edo,
         sections=sections,
+        genre=prior_genre,
     )
     prior_enabled = getattr(args, "prior", True)
     prior: Prior | None = NullPrior() if getattr(args, "null_prior", False) else None
@@ -711,16 +755,14 @@ def handle_generate(
             on_unavailable=getattr(args, "prior_on_unavailable", "error"),
         )
         loaded_prior = load_trained_neural_prior(
-            prior_bundle, inference=runtime, edo=None if fusion_prog else args.edo,
-            vocabularies=None if fusion_prog else build_default_vocabularies(style_config, edo=args.edo),
+            prior_bundle, inference=runtime, edo=None if fusion_prog else args.edo, memory_order=None,
         )
-        if prior_enabled and not isinstance(loaded_prior, NullPrior):
-            assert loaded_prior.manifest is not None
-            sb_config = dataclasses.replace(sb_config, memory_order=loaded_prior.manifest.memory_order or 1)
-            run_config = dataclasses.replace(run_config, sb_config=sb_config)
         prior_details = describe_prior(loaded_prior)
         prior = loaded_prior
-        if fusion_prog and not isinstance(loaded_prior, NullPrior):
+        if isinstance(loaded_prior, NullPrior):
+            # Unavailable-model fallback (--prior-on-unavailable neutral): keep unavailable_fallback metadata.
+            pass
+        elif fusion_prog:
             trained_vocab = loaded_prior.expected_vocabularies
             assert trained_vocab is not None
             assert loaded_prior.manifest is not None
@@ -741,8 +783,49 @@ def handle_generate(
                 print("Error: prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.",
                       file=sys.stderr)
                 sys.exit(2)
+            bundle_order = int(loaded_prior.manifest.memory_order or 1)
+            if prior_enabled and bundle_order != sb_config.memory_order:
+                sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
+                run_config = dataclasses.replace(run_config, sb_config=sb_config)
+            bundle_genres = getattr(loaded_prior.manifest, "genres", ())
+            if explicit_prior_genre is None and "jazz_fusion" in bundle_genres:
+                prior_genre = "jazz_fusion"
+                run_config = dataclasses.replace(run_config, genre=prior_genre)
+            prior_details = describe_prior(loaded_prior)
+        else:
+            run_vocab = build_default_vocabularies(style_config, edo=args.edo)
+            loaded_manifest = getattr(loaded_prior, "manifest", None)
+            bundle_order = int(loaded_manifest.memory_order) if loaded_manifest is not None else 1
+            if prior_enabled and bundle_order != sb_config.memory_order:
+                sb_config = dataclasses.replace(sb_config, memory_order=bundle_order)
+                run_config = dataclasses.replace(run_config, sb_config=sb_config)
+            if (
+                hasattr(loaded_prior, "expected_vocabularies")
+                and loaded_prior.expected_vocabularies is not None
+                and all(m in loaded_prior.expected_vocabularies.meters.label_map for m in style_config.allowed_meters)
+                and all(
+                    any(g.family == fam for g in loaded_prior.expected_vocabularies.grooves)
+                    for fam in style_config.groove_families
+                )
+            ):
+                bundle_vocab = loaded_prior.expected_vocabularies
+            else:
+                validate_prior_compatibility(loaded_prior, bundle_order, args.edo, run_vocab)
+        if explicit_prior_genre is not None and not isinstance(prior, NullPrior):
+            manifest_obj = getattr(prior, "manifest", None)
+            supported_genres = tuple(getattr(manifest_obj, "genres", ()))
+            if not supported_genres:
+                raise ValueError(
+                    f"Prior bundle '{prior_bundle}' does not support genre conditioning "
+                    f"(--prior-genre {explicit_prior_genre!r})."
+                )
+            if explicit_prior_genre not in supported_genres:
+                raise ValueError(
+                    f"Unsupported prior genre {explicit_prior_genre!r}; expected one of {supported_genres}."
+                )
     if not prior_enabled:
         prior = NullPrior()
+        prior_details = {"mode": "algorithmic_neutral"}
     if component_config is not None and getattr(args, "components", None) is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
     track_instruments = _build_track_instruments(args)
@@ -829,6 +912,7 @@ def handle_generate(
                 **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior and prior_enabled else {}),
                 "prior": prior_details,
                 "prior_type": "trained" if prior_bundle and prior_enabled and not isinstance(prior, NullPrior) else "null" if isinstance(prior, NullPrior) else "configured",
+                **({"prior_genre": prior_genre} if prior_genre else {}),
                 "components": components.provenance,
             }
         ),
@@ -1253,7 +1337,11 @@ def main() -> None:
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
     gen_parser.add_argument("--edo", type=int, default=12)
-    gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
+    gen_parser.add_argument(
+        "--meter",
+        choices=(*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8"),
+        default="4/4",
+    )
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")
@@ -1370,6 +1458,8 @@ def main() -> None:
     gen_parser.add_argument("--prior-batch-size", type=int, default=32)
     gen_parser.add_argument("--prior-cache-size", type=int, default=512)
     gen_parser.add_argument("--prior-on-unavailable", choices=("error", "neutral"), default="error")
+    gen_parser.add_argument("--prior-genre", type=str, default=None,
+                            help="Optional genre label for genre-conditioned neural priors (e.g. jazz_fusion, progressive_rock).")
     gen_parser.add_argument("--prior", action=argparse.BooleanOptionalAction, default=True,
                             help="Use trained prior scores. --no-prior keeps the configured vocabulary for comparisons.")
     gen_parser.add_argument("--rough-mix", action=argparse.BooleanOptionalAction, default=None,

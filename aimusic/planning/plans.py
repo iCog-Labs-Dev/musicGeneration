@@ -153,6 +153,7 @@ class MethodARunConfig:
     max_fallback_iterations: int = 100
     endpoint_interior_margin: float = 1e-2
     endpoint_marginal_tolerance: float = 1e-6
+    genre: Optional[str] = None
 
     def __post_init__(self) -> None:
         # Validates positivity and the tolerance relations in one place.
@@ -1539,6 +1540,7 @@ def build_method_a_graph(
         stitch_policy=stitch_policy,
         tonal_metric=tonal_metric,
         candidate_generator=candidate_generator,
+        genre=run_config.genre,
     )
     if performance is not None:
         graph = expand_performance(graph, performance, resolved_vocabs)
@@ -1700,8 +1702,8 @@ def run_method_a(
             section_name=sec.name,
             section_index=sec_idx,
             is_section_start=is_start,
-            source_state=edge.source,
-            target_state=edge.target,
+            source_state=without_history(edge.source),
+            target_state=without_history(edge.target),
             data_logp=float(edge_diag.data_logp),
             data_contribution=float(edge_diag.data_contribution),
             gttm_raw_features=dict(edge_diag.raw_feature_contributions),
@@ -1748,7 +1750,6 @@ def run_method_a(
                 debug=tuple({**item, "source": without_history(cast(BeatState, item["source"])),
                              "target": without_history(cast(BeatState, item["target"]))} for item in sampled_path.debug),
             )
-
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in endpoints.sections),
         target_tension_arcs=tuple(section.target_tension_arc for section in endpoints.sections),
@@ -1977,6 +1978,7 @@ def run_section_wise(
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
                 preserve_start_support=True,
+                genre=run_config.genre,
             )
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:
@@ -2180,8 +2182,8 @@ def run_section_wise(
                 section_name=sec.name,
                 section_index=sec_idx,
                 is_section_start=is_start,
-                source_state=edge.source,
-                target_state=edge.target,
+                source_state=without_history(edge.source),
+                target_state=without_history(edge.target),
                 data_logp=float(edge_diag.data_logp),
                 data_contribution=float(edge_diag.data_contribution),
                 gttm_raw_features=dict(edge_diag.raw_feature_contributions),
@@ -2201,7 +2203,7 @@ def run_section_wise(
                 target_groove_energy=edge_diag.target_groove_energy,
                 realized_groove_energy=edge_diag.realized_groove_energy,
                 final_log_weight=float(edge.log_weight),
-                right_context_states=tuple(edge_diag.right_contexts),
+                right_context_states=tuple(without_history(s) for s in edge_diag.right_contexts),
             )
             try:
                 diag.verify_decomposition(tol=1e-9)

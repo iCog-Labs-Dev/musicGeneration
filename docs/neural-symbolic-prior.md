@@ -112,6 +112,22 @@ values below are averages across seeds 7, 11, and 23 at four beats.
 | NullPrior | 15.639 | 0.083 | 0.335 | 916.3 |
 | Corpus-trained neural prior | 8.074 | 0.167 | 0.316 | 1026.0 |
 
+## Optional genre-conditioned bundles
+
+Select `corpus_12edo_o2_genre` or `corpus_19edo_o2_genre` for a two-beat
+model with explicit genre conditioning. For example:
+
+```bash
+python -m aimusic.app.cli generate --prior-bundle corpus_19edo_o2_genre --edo 19 --prior-genre jazz_fusion --beats 16 --seed 7 --out outputs
+```
+
+The two bundles also support `progressive_rock` and unconditioned scoring.
+Their training vocabulary includes nine meters. The 19-EDO training files
+are deterministic retunings of the original MIDI corpus. These checkpoints
+use a different split from the ZIP-trained order comparison above. See the
+[genre and tuning evaluation](req07-corpus-evaluation.md) for results on
+their own validation and held-out files.
+
 ## Generate and inspect
 
 ```bash
@@ -148,7 +164,7 @@ Section metadata, time, and terminal hints can accompany a query, while
 this checkpoint consumes only the musical history. The proposed target is
 used to gather output probabilities. Masked target streams contribute zero.
 
-## Reproduce and evaluate
+## Train a fresh prior and evaluate the packaged reference
 
 ```bash
 python -m aimusic.ml.symbolic_training --output reference_bundle
