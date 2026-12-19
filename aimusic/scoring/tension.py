@@ -184,7 +184,7 @@ def realized_tension_curve(
     """Time-indexed realized tension curve from a selected BeatState path.
 
     One (time, tension) sample per beat in `path`, time indexed 0..len-1 to
-    match `aimusic.app.cli._segment_timeline`'s indexing of the other
+    match `aimusic.app.generation._segment_timeline`'s indexing of the other
     structural timelines.
     """
     curve: List[Tuple[float, float]] = []
