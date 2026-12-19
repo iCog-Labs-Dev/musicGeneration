@@ -5,14 +5,11 @@ from pathlib import Path
 from typing import Any
 
 from aimusic.app.components import ComponentConfig, create_components, load_component_config
-from aimusic.app.generation import (  # noqa: F401 - re-exported for existing callers
+from aimusic.app.generation import (
     GenerateRequest,
     GenerationError,
     _build_edo,
-    _build_structural_diagnostics,
     _build_track_instruments,
-    _json_ready,
-    _segment_timeline,
     generate,
     load_json_object,
     render_rough_mix,
@@ -42,23 +39,6 @@ def _parse_track_program(value: str) -> tuple[str, int]:
     if program < 0 or program > 127:
         raise argparse.ArgumentTypeError("program must be in MIDI range 0..127.")
     return track_name.strip(), program
-
-
-def _load_render_module():
-    try:
-        from aimusic.render import TrackInstrumentConfig, render_midi
-        from aimusic.render.package import write_render_package
-        return TrackInstrumentConfig, render_midi, write_render_package
-    except ImportError:
-        print(
-            "Error: MIDI rendering requires the 'mido' package.\n"
-            "Please install it by running:\n"
-            "    pip install mido\n"
-            "or:\n"
-            "    pip install -e \".[dev]\"",
-            file=sys.stderr,
-        )
-        sys.exit(1)
 
 
 def handle_generate(
@@ -240,7 +220,6 @@ def handle_export(
     component_config: ComponentConfig | None = None,
 ) -> None:
     """Handle the export command by rendering a serialized Score to MIDI."""
-    _, render_midi, _ = _load_render_module()
     score_path = Path(args.file)
     data = _load_json_file(score_path, kind="score file")
 
@@ -250,14 +229,15 @@ def handle_export(
         print(f"Error: {score_path} is not a valid score file ({exc}).")
         sys.exit(1)
 
-    edo = _build_edo(args)
+    edo = _build_edo(args.edo, args.base_tuning, args.pitch_bend_range, args.rendering_method)
     output_path = Path(args.out) if args.out else score_path.with_suffix(".mid")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if component_config is not None and getattr(args, "components", None) is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
     components = create_components(
         component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
-        midi_settings=MidiRenderSettings(edo.config, _build_track_instruments(args)), renderer=renderer,
+        midi_settings=MidiRenderSettings(edo.config, _build_track_instruments(args.track_program, args.drum_track)),
+        renderer=renderer,
     )
     render_result = components.renderer(score, RenderRequest(str(output_path), "midi"))
     print(f"Exported multitrack MIDI to: {render_result.output_path}")
@@ -303,6 +283,20 @@ def _handle_audio(args: argparse.Namespace, *, imported: bool) -> None:
     sys.exit(exit_code)
 
 
+def _midi_render_options(parser: argparse.ArgumentParser) -> None:
+    """Tuning and instrument flags shared by ``generate`` and ``export``."""
+    parser.add_argument("--edo", type=int, default=12, help="EDO division for rendering")
+    parser.add_argument("--base-tuning", type=int, default=0, help="Base MIDI note used by the EDO converter")
+    parser.add_argument("--pitch-bend-range", type=int, default=2,
+                        help="Pitch-bend range in semitones for MPE rendering")
+    parser.add_argument("--rendering-method", choices=[method.name for method in MicrotonalRendering],
+                        default=MicrotonalRendering.MPE.name, help="Microtonal MIDI rendering method")
+    parser.add_argument("--track-program", action="append", type=_parse_track_program, default=[],
+                        help="Override a symbolic track's GM program using track=program; repeatable.")
+    parser.add_argument("--drum-track", action="append", default=[],
+                        help="Treat the named symbolic track as percussion; repeatable.")
+
+
 def _audio_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--profile", type=str, default=None,
                         help="Named preview, listening or portable-preview profile, or audio config YAML path")
@@ -328,7 +322,6 @@ def main() -> None:
     gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
-    gen_parser.add_argument("--edo", type=int, default=12)
     gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
@@ -390,26 +383,7 @@ def main() -> None:
     gen_parser.add_argument("--bridge-performance", action=argparse.BooleanOptionalAction, default=None,
                             help="Jointly plan heads, rests and motifs. Disable to replay the legacy arranger.")
     gen_parser.add_argument("--lead-density", type=float, default=0.45)
-    gen_parser.add_argument("--base-tuning", type=int, default=0)
-    gen_parser.add_argument("--pitch-bend-range", type=int, default=2)
-    gen_parser.add_argument(
-        "--rendering-method",
-        choices=[method.name for method in MicrotonalRendering],
-        default=MicrotonalRendering.MPE.name,
-    )
-    gen_parser.add_argument(
-        "--track-program",
-        action="append",
-        type=_parse_track_program,
-        default=[],
-        help="Override a symbolic track's GM program using track=program; repeatable.",
-    )
-    gen_parser.add_argument(
-        "--drum-track",
-        action="append",
-        default=[],
-        help="Treat the named symbolic track as percussion; repeatable.",
-    )
+    _midi_render_options(gen_parser)
     gen_parser.add_argument("--strict-phrase-grid", action="store_true",
                             help="Gate internal boundaries on the four-bar phrase and sixteen-bar section grid.")
     gen_parser.add_argument("--head-motion", type=float, default=0.0, help="Weight for stepwise melodic planning.")
@@ -452,42 +426,10 @@ def main() -> None:
     ins_parser.add_argument("file", type=str)
     ins_parser.set_defaults(func=handle_inspect)
 
-    
     exp_parser = subparsers.add_parser("export", help="Export a generated score to MIDI")
     exp_parser.add_argument("file", type=str, help="Path to the score data")
     exp_parser.add_argument("--out", type=str, default=None, help="Output MIDI path")
-    exp_parser.add_argument("--edo", type=int, default=12, help="EDO division for rendering")
-    exp_parser.add_argument(
-        "--base-tuning",
-        type=int,
-        default=0,
-        help="Base MIDI note used by the EDO converter",
-    )
-    exp_parser.add_argument(
-        "--pitch-bend-range",
-        type=int,
-        default=2,
-        help="Pitch-bend range in semitones for MPE rendering",
-    )
-    exp_parser.add_argument(
-        "--rendering-method",
-        choices=[method.name for method in MicrotonalRendering],
-        default=MicrotonalRendering.MPE.name,
-        help="Microtonal MIDI rendering method",
-    )
-    exp_parser.add_argument(
-        "--track-program",
-        action="append",
-        type=_parse_track_program,
-        default=[],
-        help="Override a symbolic track's GM program using track=program; repeatable.",
-    )
-    exp_parser.add_argument(
-        "--drum-track",
-        action="append",
-        default=[],
-        help="Treat the named symbolic track as percussion; repeatable.",
-    )
+    _midi_render_options(exp_parser)
     exp_parser.add_argument("--components", type=str, default=None, help="JSON component configuration.")
     exp_parser.set_defaults(func=handle_export)
 
