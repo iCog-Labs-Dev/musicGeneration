@@ -287,6 +287,9 @@ def validate_vocabulary_compatibility(vocabularies: Vocabularies, n: int) -> Non
         raise TypeError("n must be an int.")
     if n < 1:
         raise ValueError("n must be >= 1.")
+    # Vocabularies are immutable, so a successful check never needs repeating.
+    if getattr(vocabularies, "_validated_edo", None) == n:
+        return
 
     expected_roots = set(range(n))
     key_ids = {token.id for token in vocabularies.keys}
@@ -302,6 +305,7 @@ def validate_vocabulary_compatibility(vocabularies: Vocabularies, n: int) -> Non
             f"Chord vocabulary is incompatible with {n}-EDO: expected roots 0..{n - 1}, "
             f"found {len(chord_roots)} roots."
         )
+    object.__setattr__(vocabularies, "_validated_edo", n)
 
 
 def _build_meter_vocabulary(signatures: Sequence[str]) -> TokenVocabulary[MeterToken]:

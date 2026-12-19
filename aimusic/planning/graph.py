@@ -45,7 +45,9 @@ from aimusic.scoring.priors import (
 )
 from aimusic.scoring.gttm_features import FEATURE_REGISTRY, MeterSpec, TransitionWindow
 from aimusic.scoring.gttm_features import PHRASE_BARS, SECTION_BARS
-from aimusic.theory.tonal import basic_space_distance, chord_distance, root_distance, tonal_distance
+from aimusic.theory.tonal import (
+    ExistingTonalMetric, basic_space_distance, chord_distance, root_distance, tonal_distance,
+)
 from aimusic.core.vocab import (
     DEFAULT_VOCABULARIES,
     Vocabularies,
@@ -1071,6 +1073,23 @@ def build_sparse_graph(
         resolved_candidates: CandidateGenerator = candidate_generator
     else:
         resolved_candidates = MetricBoundCandidates(tonal_metric, cache)
+    # The app layer always injects the built-in generator. It already filters for
+    # legality, so only third-party generators need their output re-validated.
+    builtin_candidates = type(resolved_candidates) is MetricBoundCandidates
+    if (
+        candidate_generator is not None
+        and isinstance(resolved_candidates, MetricBoundCandidates)
+        and builtin_candidates
+        and resolved_candidates.neighbor_cache is None
+    ):
+        resolved_candidates = replace(
+            resolved_candidates, neighbor_cache=NeighborCache(resolved_vocabs)
+        )
+    # Transition scores repeat across layers. Cache them for this build only, and
+    # only for the built-in metric, which is known to be pure.
+    gttm_cache: Optional[dict] = (
+        {} if tonal_metric is None or type(tonal_metric) is ExistingTonalMetric else None
+    )
     stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
         {} if stitch_policy is not None else None
     )
@@ -1171,7 +1190,7 @@ def build_sparse_graph(
                          (strict or meter_schedule or chord_schedule) else {}),
                 )
 
-                if candidate_generator is not None:
+                if candidate_generator is not None and not builtin_candidates:
                     _validate_supplied_candidates(
                         candidate_result, current_key, source_state, current_time,
                         resolved_style, resolved_vocabs, resolved_proposal_budget,
@@ -1215,6 +1234,7 @@ def build_sparse_graph(
                     edo=resolved_edo,
                     meters=meters,
                     tonal_metric=tonal_metric,
+                    gttm_cache=gttm_cache,
                 )
                 if queries
                 else ()
