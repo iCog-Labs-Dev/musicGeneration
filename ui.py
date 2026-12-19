@@ -23,8 +23,13 @@ import mido
 import numpy as np
 
 from aimusic.app.components import ComponentConfig, load_component_config
-from aimusic.app.generation import GenerateRequest, GenerationResult, generate, render_rough_mix
-from aimusic.core.component_types import RenderResult
+from aimusic.app.generation import (
+    FUSION_DRUM_HUMANIZE,
+    GenerateRequest,
+    GenerationResult,
+    generate,
+    render_rough_mix,
+)
 from aimusic.core.config import MicrotonalRendering
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
@@ -38,10 +43,10 @@ from aimusic.progressive_rock import PROG_RHYTHM_MODES
 
 
 DEFAULT_SECTION_NAMES = ("intro", "theme", "bridge", "return")
-DEFAULT_BEATS = 16
-DEFAULT_TEMPO_BPM = 120
-DEFAULT_PROGRAMS = {"bass": 34, "comping": 5, "lead": 88}
-FUSION_DRUM_HUMANIZE = 0.85  # `cli generate` default for fusion-prog
+# The form opens on `cli generate`'s defaults, so a run with untouched fields matches the CLI.
+CLI_DEFAULTS = GenerateRequest()
+# Tracks whose GM program the form can override; `guitar` exists only in progressive rock.
+PROGRAM_TRACKS = ("bass", "comping", "lead", "guitar")
 OUTPUT_DIR = Path("./outputs")
 SOUNDFONT_PATH = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
 PREVIEW_SAMPLE_RATE = 22050
@@ -80,20 +85,10 @@ class GenerationParams:
     comping_program: int | None
     lead_program: int | None
     drum_track: list[str]
-    section_wise: bool = True
+    section_wise: bool = False
+    guitar_program: int | None = None
     # Every other `cli generate` option, validated; the fields above override it.
     options: GenerateRequest = field(default_factory=GenerateRequest)
-
-
-@dataclass(frozen=True)
-class GeneratedArtifacts:
-    run_id: str
-    score_path: Path
-    midi_path: Path
-    manifest_path: Path
-    wav_path: Path
-    render_result: RenderResult | None = None
-    generation: GenerationResult | None = None
 
 
 @dataclass(frozen=True)
@@ -111,15 +106,21 @@ class MidiAudioConversionError(RuntimeError):
     """Raised when no usable MIDI-to-WAV converter is available."""
 
 
-def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int | None = None) -> int:
+def _as_float(label: str, value: Any) -> float:
+    """A finite number: the parse behind every numeric field."""
     try:
         numeric = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{label} must be a number.") from exc
+    if not math.isfinite(numeric):
+        raise ValueError(f"{label} must be finite.")
+    return numeric
 
+
+def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    numeric = _as_float(label, value)
     if not numeric.is_integer():
         raise ValueError(f"{label} must be an integer.")
-
     integer = int(numeric)
     if minimum is not None and integer < minimum:
         raise ValueError(f"{label} must be >= {minimum}.")
@@ -129,13 +130,16 @@ def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int 
 
 
 def _as_positive_float(label: str, value: Any) -> float:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be a number.") from exc
-
+    numeric = _as_float(label, value)
     if numeric <= 0:
         raise ValueError(f"{label} must be > 0.")
+    return numeric
+
+
+def _as_positive_or_zero_float(label: str, value: Any) -> float:
+    numeric = _as_float(label, value)
+    if numeric < 0:
+        raise ValueError(f"{label} must be >= 0.")
     return numeric
 
 
@@ -143,27 +147,6 @@ def _as_unit_float(label: str, value: Any) -> float:
     numeric = _as_positive_or_zero_float(label, value)
     if numeric > 1:
         raise ValueError(f"{label} must be <= 1.")
-    return numeric
-
-
-def _as_positive_or_zero_float(label: str, value: Any) -> float:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be a number.") from exc
-
-    if numeric < 0:
-        raise ValueError(f"{label} must be >= 0.")
-    return numeric
-
-
-def _as_float(label: str, value: Any) -> float:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be a number.") from exc
-    if not math.isfinite(numeric):
-        raise ValueError(f"{label} must be finite.")
     return numeric
 
 
@@ -179,9 +162,9 @@ def _as_auto_int(label: str, value: Any) -> int | None:
 
 
 def _optional(convert: Callable[[str, Any], Any]) -> Callable[[str, Any], Any]:
-    """Blank means "use the default"; anything else must pass ``convert``."""
+    """Blank (or "auto") means "use the default"; anything else must pass ``convert``."""
     def wrapped(label: str, value: Any) -> Any:
-        return None if value is None or str(value).strip() == "" else convert(label, value)
+        return None if value is None or str(value).strip().lower() in ("", "auto") else convert(label, value)
     return wrapped
 
 
@@ -317,7 +300,8 @@ def _normalize_inputs(
     comping_program: Any,
     lead_program: Any,
     drum_track: list[str],
-    section_wise: bool = True,
+    section_wise: bool = False,
+    guitar_program: Any = None,
     **advanced: Any,
 ) -> GenerationParams:
     meter = str(meter).strip()
@@ -357,6 +341,7 @@ def _normalize_inputs(
         lead_program=program("lead program", lead_program),
         drum_track=drum_track,
         section_wise=bool(section_wise),
+        guitar_program=program("guitar program", guitar_program),
         options=_advanced_options(advanced),
     )
 
@@ -375,7 +360,8 @@ def _build_request(params: GenerationParams) -> GenerateRequest:
             f"Section-wise planning needs at least {len(sections)} beats for {' / '.join(sections)}. "
             "Increase beats or turn off section-wise planning."
         )
-    programs = (("bass", params.bass_program), ("comping", params.comping_program), ("lead", params.lead_program))
+    programs = zip(PROGRAM_TRACKS, (params.bass_program, params.comping_program,
+                                    params.lead_program, params.guitar_program))
     return replace(
         params.options,
         seed=params.seed, beats=params.beats, edo=params.edo, meter=params.meter,
@@ -396,20 +382,16 @@ def _generate_artifacts(
     decoder: ScoreDecoder | None = None,
     renderer: ScoreRenderer | None = None,
     component_config: ComponentConfig | None = None,
-) -> GeneratedArtifacts:
-    result = generate(
+) -> GenerationResult:
+    return generate(
         _build_request(params), tonal_metric=tonal_metric, candidate_generator=candidate_generator,
         decoder=decoder, renderer=renderer, component_config=component_config,
     )
-    return GeneratedArtifacts(
-        run_id=result.run_id,
-        score_path=result.score_path,
-        midi_path=result.midi_path,
-        manifest_path=result.manifest_path,
-        wav_path=result.output_dir / f"{result.run_id}.wav",
-        render_result=result.render_result,
-        generation=result,
-    )
+
+
+def _preview_wav_path(result: GenerationResult) -> Path:
+    """Where the browser preview of ``result`` is rendered."""
+    return result.output_dir / f"{result.run_id}.wav"
 
 
 def _run_converter(command: list[str]) -> None:
@@ -933,9 +915,9 @@ def _score_table(score_path: Path, manifest_path: Path) -> str:
     )
 
 
-def _rough_mix_note(result: GenerationResult | None) -> str:
+def _rough_mix_note(result: GenerationResult) -> str:
     """Render the requested rough mix (optional `[audio]` extra) and describe the outcome."""
-    if result is None or result.rough_mix_profile is None:
+    if result.rough_mix_profile is None:
         return ""
     try:
         return f"\n- Rough mix: `{render_rough_mix(result)}`"
@@ -981,12 +963,13 @@ def generate_music(
             gr.update(value="", visible=False),
             _error_markdown(str(exc) if invalid else traceback.format_exc(), include_traceback=not invalid),
         )
-    summary += _rough_mix_note(artifacts.generation)
+    summary += _rough_mix_note(artifacts)
 
     try:
-        _ = _convert_midi_to_wav(artifacts.midi_path, artifacts.wav_path)
+        wav_path = _preview_wav_path(artifacts)
+        _ = _convert_midi_to_wav(artifacts.midi_path, wav_path)
         dashboard = _build_playback_dashboard(
-            artifacts.wav_path,
+            wav_path,
             artifacts.score_path,
             artifacts.manifest_path,
         )
@@ -1013,18 +996,28 @@ def generate_music(
 
 
 def _arrangement_defaults(arrangement: str) -> tuple[dict[str, Any], ...]:
-    """Blank the main fields a genre preset supplies itself, and show only its own options."""
+    """Reset the form to `cli generate`'s defaults for ``arrangement`` and show only its options.
+
+    Blank beats, tempo and programs let each arrangement supply its own form, tempo and mix,
+    as the CLI does when those flags are left out.
+    """
     preset = arrangement != "default"
     return (
-        gr.update(value=None if preset else DEFAULT_BEATS),
-        gr.update(value=None if preset else DEFAULT_TEMPO_BPM),
-        gr.update(value=not preset),
-        *(gr.update(value=None if preset else program) for program in DEFAULT_PROGRAMS.values()),
+        gr.update(value=""),
+        gr.update(value=""),
+        gr.update(value=False),
+        *(gr.update(value="", visible=track != "guitar" or arrangement == "progressive-rock")
+          for track in PROGRAM_TRACKS),
         gr.update(value=FUSION_DRUM_HUMANIZE if arrangement == "fusion-prog" else 0.0),
         gr.update(visible=preset),
         gr.update(visible=arrangement == "fusion-prog"),
         gr.update(visible=arrangement == "progressive-rock"),
     )
+
+
+def _auto_box(label: str, info: str, visible: bool = True) -> gr.Textbox:
+    """A number field that can be left blank: Gradio's Number sends 0 when it is empty."""
+    return gr.Textbox(label=label, value="", placeholder="auto", info=info, visible=visible)
 
 
 def _download_component(label: str) -> gr.components.Component:
@@ -1064,11 +1057,11 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
     gr.Markdown("## MIDI Generator <small style='font-weight:700;color:#9aa4b2;font-size:14px'>  | write configs and click 'generate'</small>")
     with gr.Row(equal_height=False):
         with gr.Column(scale=0):
-            seed = gr.Number(label="seed", value=11, precision=0)
-            beats = gr.Number(label="beats", value=DEFAULT_BEATS, precision=0, info="Blank = arrangement default.")
+            seed = gr.Number(label="seed", value=CLI_DEFAULTS.seed, precision=0)
+            beats = _auto_box("beats", "Blank = arrangement default (8 for default).")
             section_wise = gr.Checkbox(
-                label="Use section-wise planning", value=True,
-                info="Intro / theme / bridge / return. Turn off for single-pass planning.",
+                label="Use section-wise planning", value=False,
+                info="Intro / theme / bridge / return. Off = single-pass planning, as in the CLI.",
             )
             edo = gr.Number(label="edo", value=12, precision=0)
             meter = gr.Dropdown(
@@ -1082,7 +1075,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                 choices=list(DEFAULT_GROOVE_FAMILIES),
                 value="straight",
             )
-            tempo_bpm = gr.Number(label="tempo-bpm", value=DEFAULT_TEMPO_BPM, info="Blank = arrangement default.")
+            tempo_bpm = _auto_box("tempo-bpm", "Blank = arrangement default (120 for default).")
             pitch_bend_range = gr.Number(label="pitch-bend-range", value=2, precision=0)
             rendering_method = gr.Dropdown(
                 label="rendering-method",
@@ -1093,9 +1086,10 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
         with gr.Column(scale=2):
             with gr.Row(equal_height=True):
                 with gr.Column(scale=1):
-                    bass_program, comping_program, lead_program = (
-                        gr.Number(label=f"track-program {track}", value=program, precision=0)
-                        for track, program in DEFAULT_PROGRAMS.items()
+                    bass_program, comping_program, lead_program, guitar_program = (
+                        _auto_box(f"track-program {track}", "Blank = arrangement's instrument (GM 0-127).",
+                                  visible=track != "guitar")
+                        for track in PROGRAM_TRACKS
                     )
                     drum_track = gr.CheckboxGroup(
                         label="drum-track",
@@ -1270,6 +1264,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             lead_program,
             drum_track,
             section_wise,
+            guitar_program,
             *advanced.values(),
         ],
         outputs=[
@@ -1286,7 +1281,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
     advanced["arrangement"].change(  # type: ignore[attr-defined]
         fn=_arrangement_defaults,
         inputs=advanced["arrangement"],
-        outputs=[beats, tempo_bpm, section_wise, bass_program, comping_program, lead_program,
+        outputs=[beats, tempo_bpm, section_wise, bass_program, comping_program, lead_program, guitar_program,
                  advanced["drum_humanize"], performance_group, fusion_group, prog_group],
     )
 
