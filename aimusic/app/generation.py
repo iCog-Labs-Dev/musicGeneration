@@ -43,8 +43,12 @@ from aimusic.planning.fusion_pentatonic import apply_fusion_pentatonic
 from aimusic.planning.fusion_vocabulary import apply_fusion_vocabulary
 from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
 from aimusic.planning.performance import Performance, performance_form
-from aimusic.planning.plans import MethodARunConfig, MethodBRunConfig, PlanningSection, run_method_a, run_method_b
+from aimusic.planning.plans import (
+    MethodAPlanResult, MethodARunConfig, MethodBRunConfig, PlanningSection, SectionWisePlanResult,
+    run_method_a, run_method_b,
+)
 from aimusic.planning.protocols import CandidateGenerator
+from aimusic.planning.sections import SectionPlanError, SectionTimeline
 from aimusic.progressive_rock import (
     DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, PROG_FORMS, PROG_HARMONY, compose_progressive_rock,
 )
@@ -57,7 +61,8 @@ from aimusic.scoring.tension import compare_tension_curves, realized_tension_cur
 from aimusic.theory.edo import EDO
 
 
-_MELODY_OPTIONS = ("melodic_rules", "fusion_pentatonic", "fusion_vocabulary", "fusion_development", "fusion_finale")
+# `cli generate` default drum humanization for the fusion-prog arrangement.
+FUSION_DRUM_HUMANIZE = 0.85
 
 
 class GenerationError(ValueError):
@@ -154,9 +159,36 @@ class GenerateRequest:
                 values[name] = tuple(values[name])
         return cls(**values)
 
-    def _working_args(self) -> argparse.Namespace:
-        # Resolution fills derived values (beats, tempo, ...) on a private mutable copy.
-        return argparse.Namespace(**{f.name: getattr(self, f.name) for f in dataclasses.fields(self)})
+    @property
+    def melody_options(self) -> tuple[str, ...]:
+        """The set options among the CLI's mutually exclusive melody flags."""
+        flags = {
+            "melodic_rules": self.melodic_rules, "fusion_pentatonic": self.fusion_pentatonic,
+            "fusion_vocabulary": self.fusion_vocabulary, "fusion_development": self.fusion_development,
+            "fusion_finale": self.fusion_finale,
+        }
+        return tuple(name for name, value in flags.items() if value)
+
+    def resolve(
+        self, *, beats: int, tempo_bpm: float, drum_humanize: float, rough_mix_profile: Path | str | None,
+    ) -> "ResolvedRequest":
+        """Fill in the values ``generate`` derives from the arrangement."""
+        return ResolvedRequest(**{**vars(self), "beats": beats, "tempo_bpm": tempo_bpm,
+                                  "drum_humanize": drum_humanize, "rough_mix_profile": rough_mix_profile})
+
+
+@dataclass(frozen=True)
+class ResolvedRequest(GenerateRequest):
+    """A request with every derived value filled in: exactly what the pipeline runs.
+
+    ``generate`` builds it once the arrangement has fixed the length and tempo, so the
+    planning, decoding and writing stages read concrete values instead of ``None``.
+    """
+
+    beats: int = 0
+    tempo_bpm: float = 0.0
+    drum_humanize: float = 0.0
+    rough_mix_profile: Path | str | None = None
 
 
 @dataclass(frozen=True)
@@ -271,23 +303,28 @@ def _build_structural_diagnostics(
     )
 
 
-def _build_edo(args: argparse.Namespace) -> EDO:
+def _build_edo(edo: int, base_tuning: int, pitch_bend_range: int, rendering_method: str) -> EDO:
     return EDO(
         EDOConfig(
-            n=args.edo,
-            base_tuning=args.base_tuning,
-            pitch_bend_range=args.pitch_bend_range,
-            microtonal_rendering_method=MicrotonalRendering[args.rendering_method],
+            n=edo,
+            base_tuning=base_tuning,
+            pitch_bend_range=pitch_bend_range,
+            microtonal_rendering_method=MicrotonalRendering[rendering_method],
         )
     )
 
 
+def _request_edo(req: GenerateRequest) -> EDO:
+    return _build_edo(req.edo, req.base_tuning, req.pitch_bend_range, req.rendering_method)
 
-def _build_track_instruments(args: argparse.Namespace) -> dict[str, TrackInstrumentConfig]:
+
+def _build_track_instruments(
+    track_program: Iterable[tuple[str, int]], drum_track: Iterable[str],
+) -> dict[str, TrackInstrumentConfig]:
     instruments: dict[str, TrackInstrumentConfig] = {}
-    for track_name, program in args.track_program:
+    for track_name, program in track_program:
         instruments[track_name.strip().lower()] = TrackInstrumentConfig(program=program)
-    for track_name in args.drum_track:
+    for track_name in drum_track:
         normalized = track_name.strip().lower()
         existing = instruments.get(normalized)
         instruments[normalized] = TrackInstrumentConfig(
@@ -339,33 +376,76 @@ def _configured_genre_prior(
     return str(bundle)
 
 
+def _load_sections_file(path: Path) -> tuple[PlanningSection, ...]:
+    """Read a ``--sections-file``: a JSON list of ``PlanningSection`` objects."""
+    if not path.exists():
+        raise GenerationError(f"Could not find sections file at {path}", exit_code=1)
+    try:
+        raw_sections = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise GenerationError(f"Could not read sections file {path}: {exc}", exit_code=1) from exc
+    if not isinstance(raw_sections, list):
+        raise GenerationError(f"{path} must contain a JSON list of section objects.", exit_code=1)
+
+    def optional(item: dict[str, Any], key: str, convert: Any) -> Any:
+        return None if item.get(key) is None else convert(item[key])
+
+    sections = []
+    for idx, item in enumerate(raw_sections):
+        if not isinstance(item, dict):
+            raise GenerationError(f"Section item at index {idx} must be a dictionary.", exit_code=1)
+        try:
+            sections.append(PlanningSection(
+                name=str(item["name"]),
+                start_time=int(item["start_time"]),
+                end_time=int(item["end_time"]),
+                boundary_level=int(item.get("boundary_level", 2)),
+                target_tension_arc=tuple(float(v) for v in item["target_tension_arc"]),
+                allowed_meters=optional(item, "allowed_meters", lambda v: tuple(map(str, v))),
+                groove_family=optional(item, "groove_family", str),
+                target_key_id=optional(item, "target_key_id", int),
+                key_region=optional(item, "key_region", lambda v: tuple(map(int, v))),
+                target_density=optional(item, "target_density", float),
+                target_groove_energy_arc=item.get("target_groove_energy_arc"),
+                preferred_roles=optional(item, "preferred_roles", lambda v: tuple(map(str, v))),
+            ))
+        except SectionPlanError as exc:
+            raise GenerationError(f"SectionPlanError: {exc}", exit_code=1) from exc
+        except Exception as exc:
+            raise GenerationError(
+                f"SectionPlanError: Failed to construct PlanningSection at index {idx}: {exc}", exit_code=1,
+            ) from exc
+    return tuple(sections)
+
+
 def _generate_progressive_rock(
-    args: argparse.Namespace, sections: tuple[PlanningSection, ...] | None = None,
+    req: GenerateRequest, sections: tuple[PlanningSection, ...] | None, *,
+    drum_humanize: float, rough_mix_profile: Path | str | None,
 ) -> GenerationResult:
-    if args.edo != 12 or args.beats not in (None, *PROG_FORMS) or args.subbeats_per_beat != 4:
+    if req.edo != 12 or req.beats not in (None, *PROG_FORMS) or req.subbeats_per_beat != 4:
         lengths = ", ".join(map(str, PROG_FORMS))
         raise GenerationError(f"progressive-rock requires 12-EDO and one of these lengths in quarter notes: {lengths}.", exit_code=2)
-    if (args.sections or args.max_horizon_per_solve is not None
-            or args.meter != "4/4" or args.groove_family != "straight"):
+    if (req.sections or req.max_horizon_per_solve is not None
+            or req.meter != "4/4" or req.groove_family != "straight"):
         raise GenerationError("progressive-rock supplies its own meters and sections; omit custom form options.", exit_code=2)
-    densities = {"bass": args.bass_density, "comping": args.comping_density,
-                 "drums": args.drum_density, "lead": args.lead_density}
+    densities = {"bass": req.bass_density, "comping": req.comping_density,
+                 "drums": req.drum_density, "lead": req.lead_density}
     if any(not 0.0 <= value <= 1.0 for value in densities.values()):
         raise GenerationError("track density must be in [0, 1].", exit_code=2)
     muted = frozenset(name for name, value in densities.items() if value == 0.0)
-    tempo = DEFAULT_TEMPO if args.tempo_bpm is None else args.tempo_bpm
+    tempo = DEFAULT_TEMPO if req.tempo_bpm is None else req.tempo_bpm
     vocab = None
     prior = None
-    if args.prior_bundle:
+    if req.prior_bundle:
         try:
             from aimusic.ml.bundle import load_vocabularies_json
             from aimusic.ml.inference import load_trained_neural_prior
             from aimusic.ml.midi_ingest import METER_GRID
         except ImportError:
             raise GenerationError("loading the trained prior requires JAX and Orbax in this Python environment.", exit_code=1)
-        bundle = Path(args.prior_bundle)
+        bundle = Path(req.prior_bundle)
         loaded_prior = load_trained_neural_prior(str(bundle))
-        if getattr(args, "prior", True):
+        if req.prior:
             prior = loaded_prior
         _, _, vocab = load_vocabularies_json(bundle / "vocabularies.json")
         assert loaded_prior.manifest is not None
@@ -378,32 +458,32 @@ def _generate_progressive_rock(
             raise GenerationError("progressive-rock needs a 12-EDO prior trained on the denominator-aware 7/8 grid,"
                   " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", exit_code=2)
 
-    form_beats = args.beats if args.beats is not None else FORM_BEATS
-    rhythm_mode = getattr(args, "prog_rhythm", None)
-    motif_lead = getattr(args, "prog_motif_lead", False)
-    mode = getattr(args, "harmony_mode", "fixed")
-    if mode == "fixed" and motif_lead and getattr(args, "harmony", None) != PROG_HARMONY:
+    form_beats = req.beats if req.beats is not None else FORM_BEATS
+    rhythm_mode = req.prog_rhythm
+    motif_lead = req.prog_motif_lead
+    mode = req.harmony_mode
+    if mode == "fixed" and motif_lead and req.harmony != PROG_HARMONY:
         raise GenerationError("--prog-motif-lead requires --harmony prog-e-minor.", exit_code=2)
     try:
         weights = PriorWeights(
-            phrase_periodicity=getattr(args, "phrase_periodicity", 0.0),
-            head_motion=getattr(args, "head_motion", 0.0),
-            harmonic_rhythm=getattr(args, "harmonic_rhythm", 0.0),
-            lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
-            lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
-            sigma_tension=getattr(args, "sigma_tension", 0.1),
+            phrase_periodicity=req.phrase_periodicity,
+            head_motion=req.head_motion,
+            harmonic_rhythm=req.harmonic_rhythm,
+            lambda_target_tension=req.lambda_target_tension,
+            lambda_groove_energy=req.lambda_groove_energy,
+            sigma_tension=req.sigma_tension,
         )
         arrangement = compose_progressive_rock(
-            RNGKey(args.seed), tempo_bpm=tempo, muted=muted, vocabularies=vocab, prior=prior,
-            harmony_name=getattr(args, "harmony", None), form_beats=form_beats, rhythm_mode=rhythm_mode,
+            RNGKey(req.seed), tempo_bpm=tempo, muted=muted, vocabularies=vocab, prior=prior,
+            harmony_name=req.harmony, form_beats=form_beats, rhythm_mode=rhythm_mode,
             motif_lead=motif_lead, section_targets=sections, prior_weights=weights,
-            bridge_performance=getattr(args, "bridge_performance", None) is not False,
-            lead_density=args.lead_density, joint_rhythm=getattr(args, "joint_rhythm", None),
-            bridge_comping=getattr(args, "bridge_comping", False), harmony_mode=mode,
-            groove_mode=getattr(args, "groove_mode", "current"),
-            fill_mode=getattr(args, "fill_mode", "current"), fill_humanize=getattr(args, "drum_humanize", 0.),
-            ensemble_groove=getattr(args, "ensemble_groove", False),
-            tension_phrasing=getattr(args, "prog_tension_phrasing", None),
+            bridge_performance=req.bridge_performance is not False,
+            lead_density=req.lead_density, joint_rhythm=req.joint_rhythm,
+            bridge_comping=req.bridge_comping, harmony_mode=mode,
+            groove_mode=req.groove_mode,
+            fill_mode=req.fill_mode, fill_humanize=drum_humanize,
+            ensemble_groove=req.ensemble_groove,
+            tension_phrasing=req.prog_tension_phrasing,
         )
     except ValueError as exc:
         raise GenerationError(str(exc)) from exc
@@ -433,15 +513,15 @@ def _generate_progressive_rock(
                     timeline.append(TimelineEvent(start, end, labels[label]))
             tick += pulse_ticks
             pulse += 1
-    mix = _override_mix(MIX, _build_track_instruments(args))
+    mix = _override_mix(MIX, _build_track_instruments(req.track_program, req.drum_track))
     manifest = RunManifest(
-        seed=args.seed,
+        seed=req.seed,
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
                                  "beats": form_beats, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
-                                 "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
+                                 "prior_bundle": req.prior_bundle, "prior_type": "trained" if prior else "null",
                                  "track_instruments": mix,
-                                 **({"ensemble_groove": True} if getattr(args, "ensemble_groove", False) else {}),
+                                 **({"ensemble_groove": True} if req.ensemble_groove else {}),
                                  **({"bridge_comping": arrangement.comping_report} if arrangement.comping_report else {}),
                                  **({"joint_rhythm": arrangement.rhythm_report} if arrangement.rhythm_report else {}),
                                  **({"prog_rhythm": rhythm_mode} if rhythm_mode else {}),
@@ -452,7 +532,7 @@ def _generate_progressive_rock(
                                  "sections": sections, "prior_weights": weights,
                                  **({"harmony": "autonomous", "harmonic_plan": arrangement.harmonic_plan}
                                     if arrangement.harmonic_plan else
-                                    {"harmony": args.harmony} if arrangement.harmony_labels else {})}),
+                                    {"harmony": req.harmony} if arrangement.harmony_labels else {})}),
         structural_stats=StructuralDiagnostics(
             key_timeline=key_timeline,
             chord_timeline=chord_timeline, groove_timeline=groove_timeline, boundaries=boundaries,
@@ -460,7 +540,9 @@ def _generate_progressive_rock(
         ),
         sb_stats=SBDiagnostics.from_solution(arrangement.solution),
     )
-    return _write_generation(args, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
+    run = req.resolve(beats=form_beats, tempo_bpm=tempo, drum_humanize=drum_humanize,
+                      rough_mix_profile=rough_mix_profile)
+    return _write_generation(run, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
 
 
 def generate(
@@ -473,123 +555,84 @@ def generate(
     component_config: ComponentConfig | None = None,
 ) -> GenerationResult:
     """Plan, decode and write the score, MIDI, manifest and RenderPackage for ``request``."""
-    args = request._working_args()
-    melody = [name for name in _MELODY_OPTIONS if getattr(args, name)]
+    req = request
+    melody = req.melody_options
     if len(melody) > 1:  # argparse enforces this for the CLI; API callers reach it here.
         raise GenerationError(f"choose one melody option, not {' and '.join(melody)}.")
-    method_b = getattr(args, "method", "a") == "b"
-    midpoint = getattr(args, "loop_midpoint", None)
+    method_b = req.method == "b"
+    midpoint = req.loop_midpoint
     if midpoint is not None and not method_b:
         raise ValueError("--loop-midpoint requires --method b")
-    if method_b and (getattr(args, "sections", None) or getattr(args, "sections_file", None)
-                     or getattr(args, "arrangement", "default") != "default" or getattr(args, "harmony", None)):
+    if method_b and (req.sections or req.sections_file
+                     or req.arrangement != "default" or req.harmony):
         raise ValueError("Method B defines its own form and requires the default arrangement")
 
-    if getattr(args, "drum_humanize", None) is None:
-        args.drum_humanize = .85 if getattr(args, "arrangement", None) == "fusion-prog" else 0.
-    if not 0 <= args.drum_humanize <= 1:
+    drum_humanize = req.drum_humanize
+    if drum_humanize is None:
+        drum_humanize = FUSION_DRUM_HUMANIZE if req.arrangement == "fusion-prog" else 0.0
+    if not 0 <= drum_humanize <= 1:
         raise GenerationError("--drum-humanize must be between 0 and 1.", exit_code=2)
     sections: Optional[tuple[PlanningSection, ...]] = None
-    if getattr(args, "sections_file", None):
-        sections_path = Path(args.sections_file)
-        if not sections_path.exists():
-            raise GenerationError(f"Could not find sections file at {sections_path}", exit_code=1)
-        try:
-            with sections_path.open("r", encoding="utf-8") as f:
-                raw_sections = json.load(f)
-        except Exception as exc:
-            raise GenerationError(f"Could not read sections file {sections_path}: {exc}", exit_code=1) from exc
-        if not isinstance(raw_sections, list):
-            raise GenerationError(f"{sections_path} must contain a JSON list of section objects.", exit_code=1)
-
-        from aimusic.planning.sections import SectionPlanError, SectionTimeline
-
-        parsed_sections = []
-        for idx, item in enumerate(raw_sections):
-            if not isinstance(item, dict):
-                raise GenerationError(f"Section item at index {idx} must be a dictionary.", exit_code=1)
+    beats = req.beats
+    if req.sections_file:
+        sections = _load_sections_file(Path(req.sections_file))
+        if req.arrangement != "progressive-rock":
+            if beats is None and sections:
+                beats = sections[-1].end_time
             try:
-                sec = PlanningSection(
-                    name=str(item["name"]),
-                    start_time=int(item["start_time"]),
-                    end_time=int(item["end_time"]),
-                    boundary_level=int(item.get("boundary_level", 2)),
-                    target_tension_arc=tuple(float(v) for v in item["target_tension_arc"]),
-                    allowed_meters=tuple(str(m) for m in item["allowed_meters"]) if "allowed_meters" in item and item["allowed_meters"] is not None else None,
-                    groove_family=str(item["groove_family"]) if "groove_family" in item and item["groove_family"] is not None else None,
-                    target_key_id=int(item["target_key_id"]) if "target_key_id" in item and item["target_key_id"] is not None else None,
-                    key_region=tuple(int(k) for k in item["key_region"]) if "key_region" in item and item["key_region"] is not None else None,
-                    target_density=float(item["target_density"]) if "target_density" in item and item["target_density"] is not None else None,
-                    target_groove_energy_arc=item.get("target_groove_energy_arc"),
-                    preferred_roles=tuple(str(r) for r in item["preferred_roles"]) if "preferred_roles" in item and item["preferred_roles"] is not None else None,
-                )
-                parsed_sections.append(sec)
-            except SectionPlanError as exc:
-                raise GenerationError(f"SectionPlanError: {exc}", exit_code=1) from exc
-            except Exception as exc:
-                raise GenerationError(
-                    f"SectionPlanError: Failed to construct PlanningSection at index {idx}: {exc}", exit_code=1,
-                ) from exc
-
-        sections = tuple(parsed_sections)
-        if getattr(args, "arrangement", "default") != "progressive-rock":
-            if args.beats is None and sections:
-                args.beats = sections[-1].end_time
-            try:
-                SectionTimeline(sections=sections, total_beats=args.beats, edo=args.edo)
+                SectionTimeline(sections=sections, total_beats=0 if beats is None else beats, edo=req.edo)
             except SectionPlanError as exc:
                 raise GenerationError(f"SectionPlanError: {exc}", exit_code=1) from exc
 
-    harmony_name = getattr(args, "harmony", None)
-    if "autonomous" in (getattr(args, "groove_mode", "current"), getattr(args, "fill_mode", "current")):
-        if getattr(args, "joint_rhythm", None) is False:
+    harmony_name = req.harmony
+    if "autonomous" in (req.groove_mode, req.fill_mode):
+        if req.joint_rhythm is False:
             raise GenerationError("autonomous grooves or fills require joint rhythm.", exit_code=2)
-        args.joint_rhythm = True
-    if getattr(args, "ensemble_groove", False):
-        args.bridge_comping = True
-    autonomous = getattr(args, "harmony_mode", "fixed") == "autonomous"
+        req = dataclasses.replace(req, joint_rhythm=True)
+    if req.ensemble_groove:
+        req = dataclasses.replace(req, bridge_comping=True)
+    autonomous = req.harmony_mode == "autonomous"
     if autonomous:
         bases = {"fusion-prog": "fusion-development", "progressive-rock": PROG_HARMONY}
-        genre = getattr(args, "arrangement", "default")
+        genre = req.arrangement
         if (genre not in bases or harmony_name not in (None, bases[genre])
-                or getattr(args, "bridge_performance", None) is False
-                or any(getattr(args, name, None) for name in (
-                    "fusion_pentatonic", "fusion_vocabulary", "fusion_lead_note_target", "sections", "melodic_rules"
-                ))):
+                or req.bridge_performance is False
+                or any((req.fusion_pentatonic, req.fusion_vocabulary, req.fusion_lead_note_target,
+                        req.sections, req.melodic_rules))):
             raise GenerationError("autonomous harmony requires a genre performance bridge without chart overrides.", exit_code=2)
-    finale = getattr(args, "fusion_finale", False)
-    developed = getattr(args, "fusion_development", False) or finale
-    fusion_prog = getattr(args, "arrangement", "default") == "fusion-prog"
+    finale = req.fusion_finale
+    developed = req.fusion_development or finale
+    fusion_prog = req.arrangement == "fusion-prog"
     if developed:
-        if (not fusion_prog or args.edo != 12 or harmony_name not in (None, "fusion-development", "minor-i-iv-v", "major-ii-v-i")
-                or args.rendering_method != MicrotonalRendering.MPE.name):
+        if (not fusion_prog or req.edo != 12 or harmony_name not in (None, "fusion-development", "minor-i-iv-v", "major-ii-v-i")
+                or req.rendering_method != MicrotonalRendering.MPE.name):
             raise GenerationError("developed fusion requires 12-EDO fusion-prog, fusion-development, minor-i-iv-v or major-ii-v-i, "
                   "and pitch-wheel rendering.", exit_code=2)
         harmony_name = harmony_name or "fusion-development"
     tonic = {"minor-i-iv-v": "Cm9", "major-ii-v-i": "Cmaj7"}.get(harmony_name or "", FUSION_FINALE_CHORD)
-    beats_per_bar = 5 if developed and args.meter == "5/4" else 4
-    distinct_grooves = getattr(args, "fusion_groove_detail", False)
+    beats_per_bar = 5 if developed and req.meter == "5/4" else 4
+    distinct_grooves = req.fusion_groove_detail
     if distinct_grooves and beats_per_bar != 5:
         raise GenerationError("--fusion-groove-detail requires developed fusion in 5/4.", exit_code=2)
-    expressive_drums = getattr(args, "fusion_drums", False) or developed
-    fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
-    fusion_vocabulary = getattr(args, "fusion_vocabulary", None)
-    if fusion_vocabulary and (getattr(args, "arrangement", "default") != "fusion-prog"
-                              or harmony_name != "fusion-scales" or args.edo != 12):
+    expressive_drums = req.fusion_drums or developed
+    fusion_pentatonic = req.fusion_pentatonic
+    fusion_vocabulary = req.fusion_vocabulary
+    if fusion_vocabulary and (req.arrangement != "fusion-prog"
+                              or harmony_name != "fusion-scales" or req.edo != 12):
         raise GenerationError("--fusion-vocabulary requires fusion-prog, fusion-scales, and 12-EDO.", exit_code=2)
-    if fusion_vocabulary == "expressive" and args.rendering_method != MicrotonalRendering.MPE.name:
+    if fusion_vocabulary == "expressive" and req.rendering_method != MicrotonalRendering.MPE.name:
         raise GenerationError("expressive fusion vocabulary requires MPE pitch-wheel rendering.", exit_code=2)
-    if fusion_pentatonic and (getattr(args, "arrangement", "default") != "fusion-prog"
-                              or harmony_name != "cm7-vamp" or args.edo != 12):
+    if fusion_pentatonic and (req.arrangement != "fusion-prog"
+                              or harmony_name != "cm7-vamp" or req.edo != 12):
         raise GenerationError("--fusion-pentatonic requires fusion-prog, cm7-vamp, and 12-EDO.", exit_code=2)
-    if expressive_drums and getattr(args, "arrangement", "default") != "fusion-prog":
+    if expressive_drums and req.arrangement != "fusion-prog":
         raise GenerationError("--fusion-drums requires the fusion-prog arrangement.", exit_code=2)
-    if getattr(args, "melodic_rules", False) and harmony_name not in MELODIC_RULE_CHARTS:
+    if req.melodic_rules and harmony_name not in MELODIC_RULE_CHARTS:
         raise GenerationError("--melodic-rules requires major-ii-v-i, minor-line-cliche, or a modal vamp.", exit_code=2)
-    if harmony_name and (getattr(args, "arrangement", "default") == "default" or args.sections):
+    if harmony_name and (req.arrangement == "default" or req.sections):
         raise GenerationError("--harmony requires fusion-prog or progressive-rock with no custom sections.", exit_code=2)
-    pocket_ms = getattr(args, "fusion_pocket_ms", None)
-    bass_kick_mode = getattr(args, "fusion_bass_kick", None)
+    pocket_ms = req.fusion_pocket_ms
+    bass_kick_mode = req.fusion_bass_kick
     if developed:
         bass_kick_mode = bass_kick_mode or "counterpoint"
         pocket_ms = 12.0 if pocket_ms is None else pocket_ms
@@ -597,26 +640,28 @@ def generate(
         bass_kick_mode = "locked"
     if bass_kick_mode and not fusion_prog:
         raise GenerationError("fusion bass-kick and pocket controls require the fusion-prog arrangement.", exit_code=2)
-    lead_form_path = getattr(args, "fusion_lead_form", None)
-    target = getattr(args, "fusion_lead_note_target", None)
-    if target is not None and not (developed and args.lead_density > 0 and (lead_form_path or finale)):
+    lead_form_path = req.fusion_lead_form
+    target = req.fusion_lead_note_target
+    if target is not None and not (developed and req.lead_density > 0 and (lead_form_path or finale)):
         raise GenerationError("--fusion-lead-note-target requires a developed fusion lead with a form.", exit_code=2)
     if lead_form_path is not None and not fusion_prog:
         raise GenerationError("--fusion-lead-form requires the fusion-prog arrangement.", exit_code=2)
-    if getattr(args, "fusion_comping_response", False) and not fusion_prog:
+    if req.fusion_comping_response and not fusion_prog:
         raise GenerationError("--fusion-comping-response requires the fusion-prog arrangement.", exit_code=2)
-    if getattr(args, "arrangement", "default") != "progressive-rock" and (
-        getattr(args, "prog_rhythm", None) or getattr(args, "prog_motif_lead", False)
-        or getattr(args, "prog_tension_phrasing", False)
+    if req.arrangement != "progressive-rock" and (
+        req.prog_rhythm or req.prog_motif_lead
+        or req.prog_tension_phrasing
         or harmony_name == PROG_HARMONY
     ):
         raise GenerationError("the prog-rock rhythm, lead, and chart options require the progressive-rock arrangement.", exit_code=2)
-    arrangement_name = getattr(args, "arrangement", "default")
+    arrangement_name = req.arrangement
     try:
         settings = _genre_settings(arrangement_name)
-        args.prior_bundle = _configured_genre_prior(arrangement_name, getattr(args, "prior_bundle", None), settings)
-        rough_mix = getattr(args, "rough_mix", None)
-        args.genre_rough_mix_profile = "portable-preview" if rough_mix else None
+        req = dataclasses.replace(
+            req, prior_bundle=_configured_genre_prior(arrangement_name, req.prior_bundle, settings),
+        )
+        rough_mix = req.rough_mix
+        rough_mix_profile: Path | str | None = "portable-preview" if rough_mix else None
         if settings is not None and rough_mix is not False:
             config_path, config = settings
             profiles = config.get("rough_mix_profiles", {})
@@ -626,15 +671,17 @@ def generate(
             if profile is not None:
                 if not isinstance(profile, str) or not profile.strip():
                     raise ValueError(f"{config_path.name} requires a rough-mix profile path for {arrangement_name}.")
-                args.genre_rough_mix_profile = config_path.parent / profile
-                if not args.genre_rough_mix_profile.is_file():
-                    raise ValueError(f"Missing genre rough-mix profile: {args.genre_rough_mix_profile}")
+                genre_profile = config_path.parent / profile
+                if not genre_profile.is_file():
+                    raise ValueError(f"Missing genre rough-mix profile: {genre_profile}")
+                rough_mix_profile = genre_profile
     except GenerationError:
         raise
     except ValueError as exc:
         raise GenerationError(str(exc)) from exc
     if arrangement_name == "progressive-rock":
-        return _generate_progressive_rock(args, sections)
+        return _generate_progressive_rock(req, sections, drum_humanize=drum_humanize,
+                                          rough_mix_profile=rough_mix_profile)
     lead_form: tuple[FusionLeadSection, ...] = ()
     if lead_form_path is not None:
         try:
@@ -644,11 +691,11 @@ def generate(
             raise
         except ValueError as exc:
             raise GenerationError(f"invalid fusion lead form. {exc}") from exc
-    flow = getattr(args, "ensemble_groove", False) and fusion_prog and not lead_form and target is None
+    flow = req.ensemble_groove and fusion_prog and not lead_form and target is None
     if finale and flow:
-        if args.beats is None:
-            args.beats = beats_per_bar * (1 + sum(s.bars for s in FUSION_FINALE_FORM))
-        if args.beats < 2 * beats_per_bar:
+        if beats is None:
+            beats = beats_per_bar * (1 + sum(s.bars for s in FUSION_FINALE_FORM))
+        if beats < 2 * beats_per_bar:
             raise GenerationError("ensemble finale needs a groove bar and a final chord.", exit_code=2)
     elif finale:
         lead_form = (*(lead_form or FUSION_FINALE_FORM), FusionLeadSection("Final chord", 1, 0))
@@ -658,110 +705,111 @@ def generate(
             if not size or not 2 * size <= target <= 13 * size:
                 raise GenerationError(f"need active lead bars and {2 * size} to {13 * size} attacks.", exit_code=2)
         form_beats = beats_per_bar * sum(section.bars for section in lead_form)
-        if args.beats is not None and args.beats != form_beats:
+        if beats is not None and beats != form_beats:
             raise GenerationError(f"--beats must match the fusion lead form ({form_beats} beats).", exit_code=2)
-        args.beats = form_beats
-    if args.beats is None:
+        beats = form_beats
+    if beats is None:
         if autonomous:
-            args.beats = 16 * beats_per_bar
+            beats = 16 * beats_per_bar
         else:
-            args.beats = beats_per_bar * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
-    if args.tempo_bpm is None:
-        args.tempo_bpm = 118.0 if developed else 120.0
-    if pocket_ms is not None and (not math.isfinite(pocket_ms) or abs(pocket_ms) * args.tempo_bpm > 7_500):
+            beats = beats_per_bar * len(HARMONY_CHARTS[harmony_name].split()) if harmony_name else 8
+    tempo_bpm = req.tempo_bpm
+    if tempo_bpm is None:
+        tempo_bpm = 118.0 if developed else 120.0
+    run = req.resolve(beats=beats, tempo_bpm=tempo_bpm, drum_humanize=drum_humanize,
+                      rough_mix_profile=rough_mix_profile)
+    if pocket_ms is not None and (not math.isfinite(pocket_ms) or abs(pocket_ms) * run.tempo_bpm > 7_500):
         raise GenerationError("fusion pocket offset must be within half a sixteenth note at this tempo.", exit_code=2)
-    if fusion_prog and (args.edo not in (12, 19) or args.meter != f"{beats_per_bar}/4"
-                        or args.beats < beats_per_bar or args.beats % beats_per_bar or args.subbeats_per_beat != 4):
+    if fusion_prog and (run.edo not in (12, 19) or run.meter != f"{beats_per_bar}/4"
+                        or run.beats < beats_per_bar or run.beats % beats_per_bar or run.subbeats_per_beat != 4):
         raise GenerationError("fusion-prog requires 12-EDO or 19-EDO, 4/4 (or 5/4 with --fusion-development), "
               "a whole number of bars, and four subbeats per beat.", exit_code=2)
-    if getattr(args, "melodic_rules", False) and args.edo != 12:
+    if run.melodic_rules and run.edo != 12:
         raise GenerationError("--melodic-rules requires 12-EDO.", exit_code=2)
     performance = None
-    requested = getattr(args, "bridge_performance", None)
-    specialist = any(getattr(args, name, None) for name in (
-        "fusion_pentatonic", "fusion_vocabulary", "fusion_lead_note_target", "sections",
-    ))
-    if getattr(args, "joint_rhythm", False) and (
+    requested = run.bridge_performance
+    specialist = any((run.fusion_pentatonic, run.fusion_vocabulary, run.fusion_lead_note_target, run.sections))
+    if run.joint_rhythm and (
         not fusion_prog or specialist or requested is False or bass_kick_mode == "locked"
     ):
         raise GenerationError("joint rhythm needs a genre performance bridge and unlocked bass and drums.", exit_code=2)
-    if getattr(args, "bridge_comping", False) and (not fusion_prog or specialist or requested is False):
+    if run.bridge_comping and (not fusion_prog or specialist or requested is False):
         raise GenerationError("bridge comping requires a genre performance bridge.", exit_code=2)
     if requested and (not fusion_prog or specialist):
         raise GenerationError("bridge performance needs one genre bridge without a separate melody override.", exit_code=2)
     if fusion_prog and not specialist and requested is not False:
         segments = tuple(ScoreSection(s.name, beats_per_bar, 4, s.bars) for s in lead_form) or (
-            ScoreSection("Fusion", beats_per_bar, 4, args.beats // beats_per_bar),
+            ScoreSection("Fusion", beats_per_bar, 4, run.beats // beats_per_bar),
         )
         if flow and finale:
-            segments = (ScoreSection("Groove", beats_per_bar, 4, args.beats // beats_per_bar - 1),
+            segments = (ScoreSection("Groove", beats_per_bar, 4, run.beats // beats_per_bar - 1),
                         ScoreSection("Final chord", beats_per_bar, 4, 1))
-        performance = performance_form("fusion-prog", segments, args.lead_density, key=RNGKey(args.seed),
+        performance = performance_form("fusion-prog", segments, run.lead_density, key=RNGKey(run.seed),
                                        targets=sections, lead_form=lead_form,
-                                       ensemble_groove=getattr(args, "ensemble_groove", False))
+                                       ensemble_groove=run.ensemble_groove)
         if sections is None:
             sections = performance.sections()
     style_config = StyleConfig(
-        strict_phrase_grid=getattr(args, "strict_phrase_grid", False),
-        allowed_meters=(args.meter,),
-        groove_families=("straight", "syncopated") if fusion_prog else (args.groove_family,),
+        strict_phrase_grid=run.strict_phrase_grid,
+        allowed_meters=(run.meter,),
+        groove_families=("straight", "syncopated") if fusion_prog else (run.groove_family,),
     )
     decode_config = DecodeConfig(
-        decoder_style=getattr(args, "decoder_style", "basic"),
-        humanize=not getattr(args, "no_humanize", False),
-        swing_ratio=getattr(args, "swing_ratio", 0.64),
-        subbeats_per_beat=args.subbeats_per_beat,
-        drum_density=args.drum_density,
-        bass_density=args.bass_density,
-        comping_density=args.comping_density,
-        lead_density=args.lead_density,
+        decoder_style=run.decoder_style,
+        humanize=not run.no_humanize,
+        swing_ratio=run.swing_ratio,
+        subbeats_per_beat=run.subbeats_per_beat,
+        drum_density=run.drum_density,
+        bass_density=run.bass_density,
+        comping_density=run.comping_density,
+        lead_density=run.lead_density,
     )
     plan_config = PlanConfig(
         sectioning_strategy=(
-            SectioningStrategy.SECTION_WISE if getattr(args, "sections", None)
+            SectioningStrategy.SECTION_WISE if run.sections
             else SectioningStrategy.SINGLE_PASS
         ),
-        section_names=tuple(getattr(args, "sections", None) or ()),
-        section_guided_proposals=bool(getattr(args, "section_guided_proposals", False)),
+        section_names=tuple(run.sections or ()),
+        section_guided_proposals=bool(run.section_guided_proposals),
     )
     sb_config = SBConfig(
-        horizon_t=args.beats,
+        horizon_t=run.beats,
         k_max=24 if fusion_prog else SBConfig().k_max,
         proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
-        max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None),
-        section_guided_proposals=bool(getattr(args, "section_guided_proposals", False)),
+        max_horizon_per_solve=run.max_horizon_per_solve,
+        section_guided_proposals=bool(run.section_guided_proposals),
     )
     prior_weights = PriorWeights(
-        lambda_data=getattr(args, "lambda_data", PriorWeights().lambda_data),
-        lambda_gttm=getattr(args, "lambda_gttm", PriorWeights().lambda_gttm),
-        phrase_periodicity=getattr(args, "phrase_periodicity", 0.0),
-        head_motion=getattr(args, "head_motion", 0.0),
-        harmonic_rhythm=getattr(args, "harmonic_rhythm", 0.0),
-        lambda_target_tension=getattr(args, "lambda_target_tension", 0.0),
-        lambda_section_style=getattr(args, "lambda_section_style", 0.0),
-        lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
-        sigma_tension=getattr(args, "sigma_tension", 0.1),
+        lambda_data=run.lambda_data,
+        lambda_gttm=run.lambda_gttm,
+        phrase_periodicity=run.phrase_periodicity,
+        head_motion=run.head_motion,
+        harmonic_rhythm=run.harmonic_rhythm,
+        lambda_target_tension=run.lambda_target_tension,
+        lambda_section_style=run.lambda_section_style,
+        lambda_groove_energy=run.lambda_groove_energy,
+        sigma_tension=run.sigma_tension,
     )
     if method_b:
         plan_config = dataclasses.replace(plan_config, method=PlanMethod.METHOD_B,
-                                          loop_midpoint=args.beats // 2 if midpoint is None else midpoint)
+                                          loop_midpoint=run.beats // 2 if midpoint is None else midpoint)
     run_config = (MethodBRunConfig if method_b else MethodARunConfig)(
-        total_beats=args.beats,
-        seed=args.seed,
-        use_sampling=args.sample_path,
+        total_beats=run.beats,
+        seed=run.seed,
+        use_sampling=run.sample_path,
         style_config=style_config,
         decode_config=decode_config,
         prior_weights=prior_weights,
         plan_config=plan_config,
         sb_config=sb_config,
-        edo=args.edo,
+        edo=run.edo,
         sections=sections,
     )
-    prior_enabled = getattr(args, "prior", True)
-    prior: Prior | None = NullPrior() if getattr(args, "null_prior", False) else None
+    prior_enabled = run.prior
+    prior: Prior | None = NullPrior() if run.null_prior else None
     bundle_vocab = None
     projected_prior = False
-    prior_bundle = getattr(args, "prior_bundle", None)
+    prior_bundle = run.prior_bundle
     if prior_bundle:
         try:
             from aimusic.ml.inference import load_trained_neural_prior
@@ -776,68 +824,67 @@ def generate(
             assert loaded_prior.manifest is not None
             trained_edo = len(trained_vocab.keys)
             if (loaded_prior.manifest.expected_edo not in (None, trained_edo)
-                    or args.meter not in trained_vocab.meters.label_map
+                    or run.meter not in trained_vocab.meters.label_map
                     or not {"straight", "syncopated"}.issubset({g.family for g in trained_vocab.grooves})):
-                raise GenerationError(f"fusion-prog needs a compatible prior with {args.meter} and straight/syncopated grooves.", exit_code=2)
-            if trained_edo == args.edo:
+                raise GenerationError(f"fusion-prog needs a compatible prior with {run.meter} and straight/syncopated grooves.", exit_code=2)
+            if trained_edo == run.edo:
                 bundle_vocab = trained_vocab
-            elif args.edo == 19 and trained_edo == 12 and loaded_prior.manifest.model_family == "jax_count_prior":
-                bundle_vocab = build_default_vocabularies(style_config, edo=args.edo)
+            elif run.edo == 19 and trained_edo == 12 and loaded_prior.manifest.model_family == "jax_count_prior":
+                bundle_vocab = build_default_vocabularies(style_config, edo=run.edo)
                 prior = ProjectedCountPrior(loaded_prior, bundle_vocab, trained_vocab)
                 projected_prior = True
             else:
                 raise GenerationError("prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.", exit_code=2)
     if not prior_enabled:
         prior = NullPrior()
-    if component_config is not None and getattr(args, "components", None) is not None:
+    if component_config is not None and run.components is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
-    track_instruments = _build_track_instruments(args)
+    track_instruments = _build_track_instruments(run.track_program, run.drum_track)
     if developed:
         track_instruments.setdefault("lead", TrackInstrumentConfig(program=80))
     if fusion_prog:
         track_instruments = _override_mix(
-            fusion_track_mix(args.beats // beats_per_bar, beats_per_bar), track_instruments,
+            fusion_track_mix(run.beats // beats_per_bar, beats_per_bar), track_instruments,
         )
     components = create_components(
-        component_config if component_config is not None else load_component_config(getattr(args, "components", None)),
-        midi_settings=MidiRenderSettings(_build_edo(args).config, track_instruments),
+        component_config if component_config is not None else load_component_config(run.components),
+        midi_settings=MidiRenderSettings(_request_edo(run).config, track_instruments),
         tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
     )
-    widths = (beats_per_bar,) * (args.beats // beats_per_bar)
+    widths = (beats_per_bar,) * (run.beats // beats_per_bar)
     if autonomous:
         from aimusic.planning.harmonic_form import plan_harmony
         assert performance is not None
         try:
-            harmony, harmonic_plan = plan_harmony(performance, widths, RNGKey(args.seed))
+            harmony, harmonic_plan = plan_harmony(performance, widths, RNGKey(run.seed))
         except ValueError as exc:
             raise GenerationError(str(exc)) from exc
     else:
         harmony = harmony_pulses(harmony_name, widths, final_chord=tonic if finale else None)
-    from aimusic.planning.plans import MethodAPlanResult, SectionWisePlanResult
     plan_result: MethodAPlanResult | SectionWisePlanResult
     if isinstance(run_config, MethodBRunConfig):
         plan_result, next_key = run_method_b(
-            run_config, key=RNGKey(args.seed), prior=prior, vocabularies=bundle_vocab,
+            run_config, key=RNGKey(run.seed), prior=prior, vocabularies=bundle_vocab,
             tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
         )
     else:
         plan_result, next_key = run_method_a(
-            run_config, key=RNGKey(seed=args.seed), prior=prior, vocabularies=bundle_vocab,
+            run_config, key=RNGKey(seed=run.seed), prior=prior, vocabularies=bundle_vocab,
             tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
-            harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony), performance=performance,
+            harmony_form=tuple(chord.bridge_chord_in(run.edo) for chord in harmony), performance=performance,
         )
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
         plan_result.vocabularies,
-        edo=args.edo,
+        edo=run.edo,
         sections=plan_result.endpoints.sections,
         transition_diagnostics=plan_result.diagnostics.transition_diagnostics,
         tonal_metric=components.tonal_metric,
     )
     if fusion_prog:
         arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
-                                          tempo_bpm=args.tempo_bpm, decode_config=decode_config,
-                                          harmony=harmony, expressive_drums=expressive_drums, edo=args.edo,
+                                          tempo_bpm=run.tempo_bpm, decode_config=decode_config,
+                                          harmony=harmony, expressive_drums=expressive_drums, edo=run.edo,
                                           bass_kick_mode=bass_kick_mode, pocket_ms=pocket_ms or 0.0,
                                           beats_per_bar=beats_per_bar, distinct_grooves=distinct_grooves,
                                           performance=performance, lead_bends=developed)
@@ -848,24 +895,24 @@ def generate(
     else:
         score, _ = decode_path(
             components.decoder, plan_result.path, decode_config=decode_config, vocabularies=plan_result.vocabularies,
-            edo=args.edo, tempo_bpm=args.tempo_bpm, key=next_key,
+            edo=run.edo, tempo_bpm=run.tempo_bpm, key=next_key,
             sections=plan_result.endpoints.sections,
         )
     manifest = RunManifest(
-        seed=args.seed,
+        seed=run.seed,
         config_dump=_json_ready(
             {
                 "run_config": run_config,
-                "meter": args.meter,
+                "meter": run.meter,
                 **({"meter_grouping": [3, 2]} if beats_per_bar == 5 else {}),
-                **({"ensemble_groove": True} if getattr(args, "ensemble_groove", False) else {}),
+                **({"ensemble_groove": True} if run.ensemble_groove else {}),
                 **({"fusion_groove_mapping": "per-label"} if distinct_grooves else {}),
-                "groove_family": args.groove_family,
-                "tempo_bpm": args.tempo_bpm,
-                "output_dir": args.out,
-                "base_tuning": args.base_tuning,
-                "pitch_bend_range": args.pitch_bend_range,
-                "rendering_method": args.rendering_method,
+                "groove_family": run.groove_family,
+                "tempo_bpm": run.tempo_bpm,
+                "output_dir": run.out,
+                "base_tuning": run.base_tuning,
+                "pitch_bend_range": run.pitch_bend_range,
+                "rendering_method": run.rendering_method,
                 "track_instruments": track_instruments,
                 **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
                 **({"harmony": "autonomous", "harmonic_plan": harmonic_plan}
@@ -882,7 +929,7 @@ def generate(
         structural_stats=structural_stats,
         sb_stats=SBDiagnostics.from_plan(plan_result),
     )
-    return _write_generation(args, score, manifest, track_instruments, path=plan_result.path,
+    return _write_generation(run, score, manifest, track_instruments, path=plan_result.path,
                       vocabularies=plan_result.vocabularies, lead_form=lead_form,
                       comping_chords=arrangement.chords if fusion_prog else (), harmony=harmony,
                       beats_per_bar=beats_per_bar,
@@ -890,7 +937,7 @@ def generate(
 
 
 def _write_generation(
-    args: argparse.Namespace, score: Score, manifest: RunManifest,
+    run: ResolvedRequest, score: Score, manifest: RunManifest,
     track_instruments: dict[str, TrackInstrumentConfig], *,
     path: tuple[BeatState, ...] = (), vocabularies: Vocabularies | None = None,
     lead_form: tuple[FusionLeadSection, ...] = (),
@@ -900,30 +947,30 @@ def _write_generation(
     harmony: tuple[HarmonyChord, ...] = (),
     beats_per_bar: int = 4,
 ) -> GenerationResult:
-    finale = getattr(args, "fusion_finale", False)
-    developed = getattr(args, "fusion_development", False) or finale
+    finale = run.fusion_finale
+    developed = run.fusion_development or finale
     if performance:
         manifest.config_dump["melody_mode"] = "bridge-performance"
-    if getattr(args, "melodic_rules", False) and args.lead_density > 0:
-        assert vocabularies is not None
-        score = apply_melodic_rules(score, path, vocabularies, chart=args.harmony, key=RNGKey(args.seed))
+    if run.melodic_rules and run.lead_density > 0:
+        assert vocabularies is not None and run.harmony is not None  # validated in generate()
+        score = apply_melodic_rules(score, path, vocabularies, chart=run.harmony, key=RNGKey(run.seed))
         manifest.config_dump["melody_mode"] = "structured-bridge"
-    fusion_pentatonic = getattr(args, "fusion_pentatonic", None)
+    fusion_pentatonic = run.fusion_pentatonic
     if fusion_pentatonic:
         manifest.config_dump["melody_mode"] = fusion_pentatonic
-        if args.lead_density > 0:
-            score = apply_fusion_pentatonic(score, bars=args.beats // 4, mode=fusion_pentatonic,
-                                          key=RNGKey(args.seed))
-    fusion_vocabulary = getattr(args, "fusion_vocabulary", None)
+        if run.lead_density > 0:
+            score = apply_fusion_pentatonic(score, bars=run.beats // 4, mode=fusion_pentatonic,
+                                          key=RNGKey(run.seed))
+    fusion_vocabulary = run.fusion_vocabulary
     if fusion_vocabulary:
         manifest.config_dump["melody_mode"] = f"fusion-{fusion_vocabulary}"
-        if args.lead_density > 0:
-            score = apply_fusion_vocabulary(score, bars=args.beats // 4, mode=fusion_vocabulary,
-                                          key=RNGKey(args.seed), bend_range=args.pitch_bend_range)
+        if run.lead_density > 0:
+            score = apply_fusion_vocabulary(score, bars=run.beats // 4, mode=fusion_vocabulary,
+                                          key=RNGKey(run.seed), bend_range=run.pitch_bend_range)
     if developed and not performance:
         manifest.config_dump["melody_mode"] = "fusion-development"
-        if args.lead_density > 0:
-            score = develop_fusion_lead(score, harmony, RNGKey(args.seed), beats_per_bar=beats_per_bar)
+        if run.lead_density > 0:
+            score = develop_fusion_lead(score, harmony, RNGKey(run.seed), beats_per_bar=beats_per_bar)
     if lead_form:
         if performance:
             planned_bars = sorted({1 + n.ton // (score.ticks_per_beat * beats_per_bar)
@@ -937,60 +984,60 @@ def _write_generation(
             "scheduled_lead_bars": planned_bars,
         }
     if developed and manifest.config_dump.get("bass_kick_mode") == "counterpoint":
-        score = develop_fusion_bass(score, harmony, RNGKey(args.seed), manifest.config_dump["pocket_ms"],
+        score = develop_fusion_bass(score, harmony, RNGKey(run.seed), manifest.config_dump["pocket_ms"],
                                    beats_per_bar=beats_per_bar)
-    if getattr(args, "fusion_comping_response", False) or developed:
+    if run.fusion_comping_response or developed:
         score = apply_fusion_comping_response(score, comping_chords, beats_per_bar=beats_per_bar)
         manifest.config_dump["comping_mode"] = "lead-response"
     if developed:
-        score = develop_fusion_comping(score, harmony, RNGKey(args.seed), beats_per_bar=beats_per_bar,
+        score = develop_fusion_comping(score, harmony, RNGKey(run.seed), beats_per_bar=beats_per_bar,
                                        three_note_shells=finale)
         manifest.config_dump["comping_mode"] = "lead-response-planing"
     if finale:
-        score = resolve_fusion_finale(score, tonic=harmony[-1].label, beats_per_bar=beats_per_bar, bars=args.beats // beats_per_bar,
+        score = resolve_fusion_finale(score, tonic=harmony[-1].label, beats_per_bar=beats_per_bar, bars=run.beats // beats_per_bar,
                                       pocket_ms=manifest.config_dump["pocket_ms"])
     if performance:
         assert vocabularies is not None
-        joint = getattr(args, "joint_rhythm", None)
+        joint = run.joint_rhythm
         if joint is True or (joint is None and manifest.config_dump.get("bass_kick_mode") != "locked"):
             from aimusic.planning.joint_rhythm import joint_rhythm
-            score, rhythm = joint_rhythm(score, path, vocabularies, performance, harmony, RNGKey(args.seed),
-                                         pocket_ms=manifest.config_dump.get("pocket_ms", 0.), edo=args.edo,
+            score, rhythm = joint_rhythm(score, path, vocabularies, performance, harmony, RNGKey(run.seed),
+                                         pocket_ms=manifest.config_dump.get("pocket_ms", 0.), edo=run.edo,
                                          funk=performance.ensemble_groove,
-                                         groove_mode=getattr(args, "groove_mode", "current"),
-                                         fill_mode=getattr(args, "fill_mode", "current"),
-                                         fill_humanize=getattr(args, "drum_humanize", 0.))
+                                         groove_mode=run.groove_mode,
+                                         fill_mode=run.fill_mode,
+                                         fill_humanize=run.drum_humanize)
             manifest.config_dump["joint_rhythm"] = rhythm
-        if getattr(args, "bridge_comping", False):
+        if run.bridge_comping:
             from aimusic.planning.bridge_comping import bridge_comping
-            score, keys = bridge_comping(score, path, vocabularies, performance, harmony, RNGKey(args.seed),
-                                           edo=args.edo)
+            score, keys = bridge_comping(score, path, vocabularies, performance, harmony, RNGKey(run.seed),
+                                           edo=run.edo)
             manifest.config_dump.update(comping_mode="bridge", bridge_comping=keys)
         manifest.config_dump["performance"] = audit_performance(score, path, vocabularies, performance,
-                                                                  harmony, args.edo)
-    target = getattr(args, "fusion_lead_note_target", None)
+                                                                  harmony, run.edo)
+    target = run.fusion_lead_note_target
     if target is not None:
         from aimusic.planning.fusion_density import realize_density_lead
 
         # Freeze the responsive backing for controlled comparisons.
         assert vocabularies is not None and lead_form
         score, counts = realize_density_lead(score, harmony, path, vocabularies, active,
-                                             beats_per_bar, target, RNGKey(args.seed))
+                                             beats_per_bar, target, RNGKey(run.seed))
         manifest.config_dump["fusion_density_bridge"] = {
             "target": target, "attacks_by_bar": {str(i + 1): n for i, n in counts.items()},
         }
-    if amount := getattr(args, "drum_humanize", 0.):
+    if amount := run.drum_humanize:
         from aimusic.drum_humanizer import humanize_drums
         fills = manifest.config_dump.get("joint_rhythm", {}).get("fill_plan")
         if fills:
             report = fills.pop("humanize")
         else:
-            score, report = humanize_drums(score, RNGKey(args.seed), amount)
+            score, report = humanize_drums(score, RNGKey(run.seed), amount)
         manifest.config_dump["drum_humanize"] = report
         if audit := manifest.config_dump.get("performance"):
             from aimusic.drum_humanizer import update_drum_audit
             update_drum_audit(score, audit["pulses"])
-    out_dir = Path(args.out)
+    out_dir = Path(run.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     score_path = out_dir / f"{manifest.run_id}_score.json"
     midi_path = out_dir / f"{manifest.run_id}.mid"
@@ -1000,7 +1047,7 @@ def _write_generation(
 
     render_result: RenderResult | None = None
     if renderer is None:
-        render_midi(score, _build_edo(args), str(midi_path), track_instruments=track_instruments)
+        render_midi(score, _request_edo(run), str(midi_path), track_instruments=track_instruments)
     else:
         render_result = renderer(score, RenderRequest(str(midi_path), "midi"))
         midi_path = Path(render_result.output_path)
@@ -1019,21 +1066,21 @@ def _write_generation(
         manifest=manifest,
         path=path,
         vocabularies=vocabularies,
-        edo=args.edo,
-        base_tuning=args.base_tuning,
-        pitch_bend_range=args.pitch_bend_range,
-        rendering_method=args.rendering_method,
+        edo=run.edo,
+        base_tuning=run.base_tuning,
+        pitch_bend_range=run.pitch_bend_range,
+        rendering_method=run.rendering_method,
         track_programs=track_programs,
         run_id=manifest.run_id,
     )
     woodwind_midi_path = None
-    if getattr(args, "arrangement", None) == "fusion-prog" and args.edo == 12:
+    if run.arrangement == "fusion-prog" and run.edo == 12:
         from aimusic.render.woodwinds import export_trio
         companion = out_dir / "woodwinds" / midi_path.name
         if export_trio(midi_path, companion):
             woodwind_midi_path = companion
     return GenerationResult(
         run_id=manifest.run_id, output_dir=out_dir, score_path=score_path, midi_path=midi_path,
-        manifest_path=manifest_path, package_root=package.root, edo=args.edo, render_result=render_result,
-        woodwind_midi_path=woodwind_midi_path, rough_mix_profile=getattr(args, "genre_rough_mix_profile", None),
+        manifest_path=manifest_path, package_root=package.root, edo=run.edo, render_result=render_result,
+        woodwind_midi_path=woodwind_midi_path, rough_mix_profile=run.rough_mix_profile,
     )
