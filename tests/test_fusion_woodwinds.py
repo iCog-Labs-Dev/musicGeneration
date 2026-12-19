@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from aimusic.app import cli
+from aimusic.app import cli, generation
 from aimusic.audio.render import woodwinds
 from aimusic.audio.render.headless_r import build_backend
 from aimusic.audio.render.registry import MissingRendererResource
@@ -14,7 +14,7 @@ from aimusic.core.woodwinds import TRIO
 
 
 def test_major_chart_and_trio_midi(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     monkeypatch.setattr(sys, "argv", [
         "aimusic", "generate", "--arrangement", "fusion-prog", "--ensemble-groove",
         "--fusion-finale", "--beats", "36", "--harmony", "major-ii-v-i", "--lead-density", "1",

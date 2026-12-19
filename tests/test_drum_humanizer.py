@@ -6,7 +6,7 @@ from dataclasses import replace
 import mido
 import pytest
 
-from aimusic.app import cli
+from aimusic.app import cli, generation
 from aimusic.core.core_types import NoteEvent, Score, ScoreSection
 from aimusic.core.rng import RNGKey
 from aimusic.drum_humanizer import humanize_drums, update_drum_audit
@@ -63,7 +63,7 @@ def test_reject_invalid_amount(amount):
 
 
 def test_cli_exports_humanized_drums_only(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     def run(amount):
         out = tmp_path / str(amount)
         monkeypatch.setattr(sys, "argv", ["aimusic","generate","--arrangement","fusion-prog",
