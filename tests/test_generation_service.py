@@ -8,11 +8,13 @@ import io
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from aimusic.app.cli import handle_generate
-from aimusic.app.generation import GenerateRequest, GenerationError, generate
+from aimusic.app.generation import GenerateRequest, GenerationError, ResolvedRequest, generate
 
 
 BASE_INPUTS = (11, 8, 12, "4/4", "straight", 120, False, 0.75, 0.6, 0.55, 0.45, 2, "MPE", 34, 5, 88, ["drums"])
@@ -23,6 +25,14 @@ class TestGenerateRequest(unittest.TestCase):
         args = argparse.Namespace(seed=7, sections=["a", "b"], drum_track=["drums"], func=print, command="generate")
         request = GenerateRequest.from_namespace(args)
         self.assertEqual((request.seed, request.sections, request.drum_track), (7, ("a", "b"), ("drums",)))
+
+    def test_resolve_fills_derived_values_and_keeps_every_option(self) -> None:
+        request = GenerateRequest(seed=7, arrangement="fusion-prog", fusion_drums=True)
+        run = request.resolve(beats=16, tempo_bpm=118.0, drum_humanize=0.85, rough_mix_profile=None)
+        self.assertIsInstance(run, ResolvedRequest)
+        self.assertEqual((run.beats, run.tempo_bpm, run.drum_humanize), (16, 118.0, 0.85))
+        self.assertEqual((run.seed, run.arrangement, run.fusion_drums), (7, "fusion-prog", True))
+        self.assertIsNone(request.beats)  # the caller's request is left as it was
         self.assertEqual(request.edo, 12)
         self.assertIsNone(request.beats)
 
@@ -56,7 +66,7 @@ class TestUiControls(unittest.TestCase):
     def test_every_advanced_control_reaches_the_request(self) -> None:
         import ui
 
-        values = {
+        values: dict[str, Any] = {
             "method": "b", "loop_midpoint": 3, "sections": "", "sections_file": None,
             "max_horizon_per_solve": 4, "strict_phrase_grid": True, "section_guided_proposals": True,
             "decoder_style": "natural", "no_humanize": True, "swing_ratio": 0.6, "subbeats_per_beat": 2,
@@ -95,12 +105,30 @@ class TestUiControls(unittest.TestCase):
     def test_blank_fields_defer_to_the_arrangement(self) -> None:
         import ui
 
-        inputs = list(BASE_INPUTS)
-        inputs[1] = inputs[5] = inputs[13] = None  # beats, tempo, bass program
-        request = ui._build_request(ui._normalize_inputs(*inputs, False))
+        # Blank beats, tempo and bass program; a guitar program on top of the three defaults.
+        request = ui._build_request(ui._normalize_inputs(
+            11, None, 12, "4/4", "straight", None, False, 0.75, 0.6, 0.55, 0.45, 2, "MPE",
+            None, 5, 88, ["drums"], False, 29,
+        ))
         self.assertIsNone(request.beats)
         self.assertIsNone(request.tempo_bpm)
-        self.assertEqual(request.track_program, (("comping", 5), ("lead", 88)))
+        self.assertEqual(request.track_program, (("comping", 5), ("lead", 88), ("guitar", 29)))
+
+    def test_form_opens_on_cli_generate_defaults(self) -> None:
+        import ui
+
+        main_form = (
+            ui.seed, ui.beats, ui.edo, ui.meter, ui.groove_family, ui.tempo_bpm, ui.sample_path,
+            ui.drum_density, ui.bass_density, ui.comping_density, ui.lead_density, ui.pitch_bend_range,
+            ui.rendering_method, ui.bass_program, ui.comping_program, ui.lead_program, ui.drum_track,
+            ui.section_wise, ui.guitar_program,
+        )
+        advanced = {name: control.value for name, control in ui.advanced.items()}
+        request = ui._build_request(ui._normalize_inputs(*(control.value for control in main_form), **advanced))
+        # Two spellings of the same run: `drums` is a drum track in the CLI too, and a slider
+        # cannot be blank, so drum-humanize shows 0.0, which the CLI resolves for this arrangement.
+        cli = replace(GenerateRequest(), drum_track=("drums",), drum_humanize=0.0, out=str(ui.OUTPUT_DIR))
+        self.assertEqual(request, cli)
 
     def test_unknown_or_invalid_controls_are_rejected(self) -> None:
         import ui
@@ -111,6 +139,12 @@ class TestUiControls(unittest.TestCase):
             ui._normalize_inputs(*BASE_INPUTS, True, lead_mode="solo")
         with self.assertRaisesRegex(ValueError, "Turn off section-wise planning"):
             ui._build_request(ui._normalize_inputs(*BASE_INPUTS, True, method="b"))
+        # Every numeric field shares one parse, so non-finite values never reach the planner.
+        with self.assertRaisesRegex(ValueError, "tempo bpm must be finite"):
+            ui._normalize_inputs(11, 8, 12, "4/4", "straight", "nan", False, 0.75, 0.6, 0.55, 0.45, 2,
+                                 "MPE", 34, 5, 88, ["drums"])
+        with self.assertRaisesRegex(ValueError, "swing-ratio must be finite"):
+            ui._normalize_inputs(*BASE_INPUTS, swing_ratio="inf")
 
     def test_custom_section_names_drive_section_wise_planning(self) -> None:
         import ui
@@ -122,18 +156,21 @@ class TestUiControls(unittest.TestCase):
         self.assertEqual(plan["plan_config"]["section_names"], ["verse", "chorus"])
         self.assertEqual(plan["plan_config"]["sectioning_strategy"], "section_wise")
 
-    def test_arrangement_change_blanks_preset_fields_and_shows_its_options(self) -> None:
+    def test_arrangement_change_resets_to_cli_defaults_and_shows_its_options(self) -> None:
         import ui
 
         beats, tempo, section_wise, *programs, humanize, performance, fusion, prog = (
             ui._arrangement_defaults("fusion-prog")
         )
-        self.assertEqual([beats["value"], tempo["value"], section_wise["value"]], [None, None, False])
-        self.assertEqual([p["value"] for p in programs], [None, None, None])
+        self.assertEqual([beats["value"], tempo["value"], section_wise["value"]], ["", "", False])
+        self.assertEqual([p["value"] for p in programs], ["", "", "", ""])
+        self.assertEqual([p["visible"] for p in programs], [True, True, True, False])
         self.assertEqual(humanize["value"], ui.FUSION_DRUM_HUMANIZE)
         self.assertEqual([performance["visible"], fusion["visible"], prog["visible"]], [True, True, False])
+        *_, guitar, humanize, performance, fusion, prog = ui._arrangement_defaults("progressive-rock")
+        self.assertEqual([guitar["visible"], humanize["value"], prog["visible"]], [True, 0.0, True])
         defaults = ui._arrangement_defaults("default")
-        self.assertEqual(defaults[0]["value"], ui.DEFAULT_BEATS)
+        self.assertEqual(defaults[0]["value"], "")
         self.assertEqual([update["visible"] for update in defaults[-3:]], [False, False, False])
 
 

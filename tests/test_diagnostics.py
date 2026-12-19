@@ -246,7 +246,7 @@ class TestDiagnostics(unittest.TestCase):
         """Acceptance criterion #3: manifests contain target and realized
         tension curves plus deviation metrics, end to end through the real
         Method A pipeline (not a mocked fixture)."""
-        from aimusic.app.cli import _build_structural_diagnostics
+        from aimusic.app.generation import _build_structural_diagnostics
         from aimusic.planning.plans import MethodARunConfig, run_method_a
 
         # seed=0 is used because not every seed produces a valid endpoint
