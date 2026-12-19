@@ -10,9 +10,9 @@ import shutil
 import subprocess
 import traceback
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 try:
     import gradio as gr
@@ -28,9 +28,13 @@ from aimusic.core.config import (
     EDOConfig,
     MicrotonalRendering,
     PlanConfig,
+    PlanMethod,
+    PriorWeights,
+    SBConfig,
     SectioningStrategy,
     StyleConfig,
 )
+from aimusic.drum_humanizer import humanize_drums
 from aimusic.core.diagnostics import RunManifest, SBDiagnostics
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
@@ -39,7 +43,9 @@ from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
 from aimusic.evaluation.ui import build_evaluation_page
-from aimusic.planning.plans import MethodARunConfig, run_method_a
+from aimusic.planning.plans import (
+    MethodAPlanResult, MethodARunConfig, MethodBRunConfig, SectionWisePlanResult, run_method_a, run_method_b,
+)
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render.midi_render import TrackInstrumentConfig
 
@@ -82,6 +88,25 @@ class GenerationParams:
     lead_program: int
     drum_track: list[str]
     section_wise: bool = True
+    # Advanced controls mirroring `aimusic.app.cli generate`; defaults match the CLI.
+    method: str = "a"
+    loop_midpoint: int | None = None
+    decoder_style: str = "basic"
+    humanize: bool = True
+    swing_ratio: float = 0.64
+    subbeats_per_beat: int = 4
+    drum_humanize: float = 0.0
+    base_tuning: int = 0
+    strict_phrase_grid: bool = False
+    section_guided_proposals: bool = False
+    max_horizon_per_solve: int | None = None
+    head_motion: float = 0.0
+    phrase_periodicity: float = 0.0
+    harmonic_rhythm: float = 0.0
+    lambda_target_tension: float = 0.0
+    lambda_groove_energy: float = 0.0
+    lambda_section_style: float = 0.0
+    sigma_tension: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -155,6 +180,49 @@ def _as_positive_or_zero_float(label: str, value: Any) -> float:
     return numeric
 
 
+def _as_bool(_label: str, value: Any) -> bool:
+    return bool(value)
+
+
+def _as_auto_int(label: str, value: Any) -> int | None:
+    """Blank or 0 means "automatic" (the CLI's omitted flag)."""
+    if value in (None, ""):
+        return None
+    return _as_int(label, value, minimum=0) or None
+
+
+def _as_choice(*choices: str) -> Callable[[str, Any], str]:
+    def convert(label: str, value: Any) -> str:
+        text = str(value).strip()
+        if text not in choices:
+            raise ValueError(f"{label} must be one of {', '.join(choices)}.")
+        return text
+    return convert
+
+
+# Advanced GenerationParams fields, in UI input order, with their validators.
+ADVANCED_INPUTS: dict[str, Callable[[str, Any], Any]] = {
+    "method": _as_choice("a", "b"),
+    "loop_midpoint": _as_auto_int,
+    "decoder_style": _as_choice("basic", "natural"),
+    "humanize": _as_bool,
+    "swing_ratio": _as_positive_float,
+    "subbeats_per_beat": partial(_as_int, minimum=1),
+    "drum_humanize": _as_unit_float,
+    "base_tuning": _as_int,
+    "strict_phrase_grid": _as_bool,
+    "section_guided_proposals": _as_bool,
+    "max_horizon_per_solve": _as_auto_int,
+    "head_motion": _as_positive_or_zero_float,
+    "phrase_periodicity": _as_positive_or_zero_float,
+    "harmonic_rhythm": _as_positive_or_zero_float,
+    "lambda_target_tension": _as_positive_or_zero_float,
+    "lambda_groove_energy": _as_positive_or_zero_float,
+    "lambda_section_style": _as_positive_or_zero_float,
+    "sigma_tension": _as_positive_float,
+}
+
+
 def _normalize_inputs(
     seed: Any,
     beats: Any,
@@ -174,7 +242,11 @@ def _normalize_inputs(
     lead_program: Any,
     drum_track: list[str],
     section_wise: bool = True,
+    **advanced: Any,
 ) -> GenerationParams:
+    unknown = advanced.keys() - ADVANCED_INPUTS.keys()
+    if unknown:
+        raise TypeError(f"unknown generation inputs: {', '.join(sorted(unknown))}")
     meter = str(meter).strip()
     groove_family = str(groove_family).strip()
     rendering_method = str(rendering_method).strip()
@@ -211,6 +283,7 @@ def _normalize_inputs(
         lead_program=_as_int("lead program", lead_program, minimum=0, maximum=127),
         drum_track=drum_track,
         section_wise=bool(section_wise),
+        **{name: ADVANCED_INPUTS[name](name.replace("_", " "), value) for name, value in advanced.items()},
     )
 
 
@@ -242,48 +315,84 @@ def _generate_artifacts(
     renderer: ScoreRenderer | None = None,
     component_config: ComponentConfig | None = None,
 ) -> GeneratedArtifacts:
+    method_b = params.method == "b"
+    if method_b and params.section_wise:
+        raise ValueError("Method B defines its own two-leg form. Turn off section-wise planning.")
+    if params.loop_midpoint is not None and not method_b:
+        raise ValueError("Loop midpoint requires Method B.")
     if params.section_wise and params.beats < len(DEFAULT_SECTION_NAMES):
         raise ValueError(
             "Section-wise planning needs at least 4 beats for intro/theme/bridge/return. "
             "Increase beats or turn off section-wise planning."
         )
     style_config = StyleConfig(
+        strict_phrase_grid=params.strict_phrase_grid,
         allowed_meters=(params.meter,),
         groove_families=(params.groove_family,),
     )
     decode_config = DecodeConfig(
+        decoder_style=params.decoder_style,
+        humanize=params.humanize,
+        swing_ratio=params.swing_ratio,
+        subbeats_per_beat=params.subbeats_per_beat,
         drum_density=params.drum_density,
         bass_density=params.bass_density,
         comping_density=params.comping_density,
         lead_density=params.lead_density,
     )
-    run_config = MethodARunConfig(
+    plan_config = PlanConfig(
+        sectioning_strategy=(SectioningStrategy.SECTION_WISE if params.section_wise
+                             else SectioningStrategy.SINGLE_PASS),
+        section_names=DEFAULT_SECTION_NAMES if params.section_wise else (),
+        section_guided_proposals=params.section_guided_proposals,
+    )
+    if method_b:
+        plan_config = replace(plan_config, method=PlanMethod.METHOD_B,
+                              loop_midpoint=params.loop_midpoint or params.beats // 2)
+    run_config = (MethodBRunConfig if method_b else MethodARunConfig)(
         total_beats=params.beats,
         seed=params.seed,
         use_sampling=params.sample_path,
         style_config=style_config,
         decode_config=decode_config,
-        edo=params.edo,
-        plan_config=PlanConfig(
-            sectioning_strategy=(SectioningStrategy.SECTION_WISE if params.section_wise
-                                 else SectioningStrategy.SINGLE_PASS),
-            section_names=DEFAULT_SECTION_NAMES if params.section_wise else (),
+        prior_weights=PriorWeights(
+            phrase_periodicity=params.phrase_periodicity,
+            head_motion=params.head_motion,
+            harmonic_rhythm=params.harmonic_rhythm,
+            lambda_target_tension=params.lambda_target_tension,
+            lambda_section_style=params.lambda_section_style,
+            lambda_groove_energy=params.lambda_groove_energy,
+            sigma_tension=params.sigma_tension,
         ),
+        sb_config=SBConfig(
+            horizon_t=params.beats,
+            max_horizon_per_solve=params.max_horizon_per_solve,
+            section_guided_proposals=params.section_guided_proposals,
+        ),
+        edo=params.edo,
+        plan_config=plan_config,
     )
 
     components = create_components(
         component_config,
         midi_settings=MidiRenderSettings(
-            EDOConfig(n=params.edo, base_tuning=0, pitch_bend_range=params.pitch_bend_range,
+            EDOConfig(n=params.edo, base_tuning=params.base_tuning, pitch_bend_range=params.pitch_bend_range,
                       microtonal_rendering_method=MicrotonalRendering[params.rendering_method]),
             _build_track_instruments(params),
         ),
         tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
     )
-    plan_result, next_key = run_method_a(
-        run_config, key=RNGKey(seed=params.seed),
-        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
-    )
+    plan_result: MethodAPlanResult | SectionWisePlanResult
+    if isinstance(run_config, MethodBRunConfig):
+        plan_result, next_key = run_method_b(
+            run_config, key=RNGKey(seed=params.seed),
+            tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+        )
+    else:
+        plan_result, next_key = run_method_a(
+            run_config, key=RNGKey(seed=params.seed),
+            tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+        )
     score, _ = decode_path(
         components.decoder,
         plan_result.path,
@@ -294,11 +403,15 @@ def _generate_artifacts(
         key=next_key,
         sections=plan_result.endpoints.sections,
     )
+    drum_humanize_report = None
+    if params.drum_humanize:
+        score, drum_humanize_report = humanize_drums(score, RNGKey(params.seed), params.drum_humanize)
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
         plan_result.vocabularies,
         edo=params.edo,
         sections=plan_result.endpoints.sections,
+        transition_diagnostics=plan_result.diagnostics.transition_diagnostics,
         tonal_metric=components.tonal_metric,
     )
     track_instruments = _build_track_instruments(params)
@@ -311,10 +424,12 @@ def _generate_artifacts(
                 "groove_family": params.groove_family,
                 "tempo_bpm": params.tempo_bpm,
                 "output_dir": str(OUTPUT_DIR),
+                "base_tuning": params.base_tuning,
                 "pitch_bend_range": params.pitch_bend_range,
                 "rendering_method": params.rendering_method,
                 "components": components.provenance,
                 "track_instruments": track_instruments,
+                **({"drum_humanize": drum_humanize_report} if drum_humanize_report else {}),
             }
         ),
         structural_stats=structural_stats,
@@ -870,25 +985,9 @@ def _error_markdown(message: str, *, include_traceback: bool = False) -> str:
 
 
 def generate_music(
-    seed: Any,
-    beats: Any,
-    edo: Any,
-    meter: str,
-    groove_family: str,
-    tempo_bpm: Any,
-    sample_path: bool,
-    drum_density: Any,
-    bass_density: Any,
-    comping_density: Any,
-    lead_density: Any,
-    pitch_bend_range: Any,
-    rendering_method: str,
-    bass_program: Any,
-    comping_program: Any,
-    lead_program: Any,
-    drum_track: list[str],
-    section_wise: bool = True,
-    *, component_config: ComponentConfig | None = None,
+    *inputs: Any,
+    advanced_names: tuple[str, ...] = (),
+    component_config: ComponentConfig | None = None,
 ) -> tuple[
     str,
     dict[str, Any],
@@ -898,27 +997,10 @@ def generate_music(
     dict[str, Any],
     str,
 ]:
+    """Gradio handler: `_normalize_inputs` positional inputs, then values for `advanced_names`."""
     try:
-        params = _normalize_inputs(
-            seed,
-            beats,
-            edo,
-            meter,
-            groove_family,
-            tempo_bpm,
-            sample_path,
-            drum_density,
-            bass_density,
-            comping_density,
-            lead_density,
-            pitch_bend_range,
-            rendering_method,
-            bass_program,
-            comping_program,
-            lead_program,
-            drum_track,
-            section_wise,
-        )
+        split = len(inputs) - len(advanced_names)
+        params = _normalize_inputs(*inputs[:split], **dict(zip(advanced_names, inputs[split:])))
         artifacts = _generate_artifacts(params, component_config=component_config)
         summary = _score_summary(artifacts.score_path, artifacts.manifest_path)
         table = _score_table(artifacts.score_path, artifacts.manifest_path)
@@ -1071,6 +1153,39 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                         elem_classes="density-box",
                     )
                     sample_path = gr.Checkbox(label="Choose Sample Path", value=False)
+            with gr.Accordion("Advanced (same flags as `cli generate`)", open=False):
+                with gr.Row():
+                    with gr.Column(min_width=160):
+                        advanced = {
+                            "method": gr.Radio(["a", "b"], value="a", label="method",
+                                               info="B = two-leg loop; turn off section-wise."),
+                            "loop_midpoint": gr.Number(label="loop-midpoint", value=0, precision=0,
+                                                       info="Method B; 0 = half the beats."),
+                            "max_horizon_per_solve": gr.Number(label="max-horizon-per-solve", value=0, precision=0,
+                                                               info="0 = unlimited."),
+                            "strict_phrase_grid": gr.Checkbox(label="strict-phrase-grid", value=False),
+                            "section_guided_proposals": gr.Checkbox(label="section-guided-proposals", value=False),
+                        }
+                    with gr.Column(min_width=160):
+                        advanced |= {
+                            "decoder_style": gr.Radio(["basic", "natural"], value="basic", label="decoder-style"),
+                            "humanize": gr.Checkbox(label="humanize", value=True),
+                            "swing_ratio": gr.Slider(0.5, 0.75, value=0.64, step=0.01, label="swing-ratio",
+                                                     elem_classes="density-box"),
+                            "drum_humanize": gr.Slider(0, 1, value=0, step=0.01, label="drum-humanize",
+                                                       elem_classes="density-box"),
+                            "subbeats_per_beat": gr.Number(label="subbeats-per-beat", value=4, precision=0),
+                            "base_tuning": gr.Number(label="base-tuning", value=0, precision=0),
+                        }
+                    with gr.Column(min_width=160):
+                        advanced |= {
+                            name: gr.Number(label=name.replace("_", "-"), value=value, minimum=0)
+                            for name, value in (
+                                ("head_motion", 0.0), ("phrase_periodicity", 0.0), ("harmonic_rhythm", 0.0),
+                                ("lambda_target_tension", 0.0), ("lambda_groove_energy", 0.0),
+                                ("lambda_section_style", 0.0), ("sigma_tension", 0.1),
+                            )
+                        }
             generate_button = gr.Button("Generate", variant="primary")
             dashboard = gr.HTML()
             status = gr.Markdown()
@@ -1086,7 +1201,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                     manifest_download.visible = False
 
     generate_button.click(  # type: ignore[attr-defined]
-        fn=partial(generate_music, component_config=startup_component_config),
+        fn=partial(generate_music, advanced_names=tuple(advanced), component_config=startup_component_config),
         inputs=[
             seed,
             beats,
@@ -1106,6 +1221,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             lead_program,
             drum_track,
             section_wise,
+            *advanced.values(),
         ],
         outputs=[
             dashboard,
