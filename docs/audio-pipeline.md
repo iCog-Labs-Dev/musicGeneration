@@ -18,9 +18,9 @@ Schrödinger Bridge → `BeatState` trajectory → multi-track `Score` → MIDI.
 The implemented optional audio spine provides analysis, symbolic
 expressivization, and deterministic stems. Its longer-term design adds
 generative restyle → automated scoring → mix/master; those stages are not
-production-quality claims. Offline scoring currently has contracts, targets,
-and safe input/publication helpers; rhythm/note DSP acceptance and integrated
-scoring remain pending ([status](audio-fidelity-scoring.md)).
+production-quality claims. Offline scoring implements bounded rhythm/monophonic-note evidence and an
+opt-in native post-render gate, with synthetic integration acceptance. Optional
+FluidSynth scorer acceptance remains pending ([status](audio-fidelity-scoring.md)).
 
 The systems meet at exactly one artifact: a **RenderPackage** directory
 (`run_<hash>/`). Integration is a **file contract**, not shared in-memory objects.
@@ -85,8 +85,8 @@ Native `aimusic.audio` is the default product path
 - Nondeterministic steps (LLM groove authoring, paid endpoints) sit behind artifact
   boundaries; cache hits are bit-identical.
 - Rendering uses a versioned render-only manifest; current execution/scoring
-  observations have a separate bounded `audio.run.json` receipt API. The receipt
-  is not yet automatically emitted by disabled runs; see the
+  observations have a separate bounded `audio.run.json` receipt. It is emitted
+  with successful enabled scoring runs; disabled runs retain their inventory; see the
   [migration contract](audio-renderer-cache.md#stage-identity-migration-offline-scoring-foundation).
 - Budget: `max_endpoint_calls` / `max_usd_estimate` consulted before every paid call.
 

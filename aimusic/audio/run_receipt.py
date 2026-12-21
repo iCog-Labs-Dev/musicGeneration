@@ -1,8 +1,7 @@
 """Bounded current-run observations, independent of reusable render evidence.
 
-This API does not execute scoring or confer admission. The orchestrator can
-stage ``to_bytes()`` in its existing run-wide publication transaction once its
-post-render gate exists. Disabled runs retain their existing artifact inventory.
+This API does not execute scoring or confer admission. Enabled native runs
+stage ``to_bytes()`` in the existing run-wide transaction after the scoring gate. Disabled runs retain their existing artifact inventory.
 """
 from __future__ import annotations
 

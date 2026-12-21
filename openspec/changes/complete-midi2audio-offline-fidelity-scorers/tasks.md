@@ -41,12 +41,12 @@
 
 ## 6. Stage-owned cache identity and orchestrator integration
 
-- [ ] 6.1 Add failing tests for versioned stage-owned code/config and render-manifest projections, the one-time migration, legacy-validator compatibility, disabled behavior, post-render ordering, exact renderer-input identity, scorer fingerprints, cold/warm behavior, scorer-only invalidation, and native-only enablement.
-- [ ] 6.2 Implement the cache-identity migration, a versioned render-only `render.json` projection, and shared scoring after successful native stem rendering; verify changes to scoring enablement, floors, tolerances, or scorer code reuse identical rendering while the current report/receipt binds those changes and every render-owned dependency still invalidates rendering.
+- [x] 6.1 Add failing tests for versioned stage-owned code/config and render-manifest projections, the one-time migration, legacy-validator compatibility, disabled behavior, post-render ordering, exact renderer-input identity, scorer fingerprints, cold/warm behavior, scorer-only invalidation, and native-only enablement.
+- [x] 6.2 Implement the cache-identity migration, a versioned render-only `render.json` projection, and shared scoring after successful native stem rendering; verify changes to scoring enablement, floors, tolerances, or scorer code reuse identical rendering while the current report/receipt binds those changes and every render-owned dependency still invalidates rendering.
 - [x] 6.3 Reject enabled native scoring at the optional `m2a` bridge before upstream invocation; verify disabled bridge compatibility and absence of endpoint, budget, cache, or publication effects on rejection.
-- [ ] 6.4 Add race, tamper, collision, rollback, and unrelated-file-preservation tests for changing candidates, corrupt cache/report evidence, and POSIX/Windows publication paths; verify no failed gate publishes false run success.
-- [ ] 6.5 Add a separate bounded audio-run receipt for current scoring configuration, stage/cache status, and report references without placing scoring provenance in cached `render.json`; verify legacy full-config manifests remain explicitly readable but cannot enter the migrated cache.
-- [ ] 6.6 Update orchestration/cache documentation with stage ordering, artifact layout, invalidation, migration, and rollback behavior; verify documented inventories match integration-test outputs.
+- [x] 6.4 Add race, tamper, collision, rollback, and unrelated-file-preservation tests for changing candidates, corrupt cache/report evidence, and POSIX/Windows publication paths; verify no failed gate publishes false run success.
+- [x] 6.5 Add a separate bounded audio-run receipt for current scoring configuration, stage/cache status, and report references without placing scoring provenance in cached `render.json`; verify legacy full-config manifests remain explicitly readable but cannot enter the migrated cache.
+- [x] 6.6 Update orchestration/cache documentation with stage ordering, artifact layout, invalidation, migration, and rollback behavior; verify documented inventories match integration-test outputs.
 
 ## 7. Integrated acceptance and milestone reconciliation
 

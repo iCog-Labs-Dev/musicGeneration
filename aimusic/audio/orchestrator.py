@@ -1,7 +1,8 @@
 """Stage DAG, content-hash cache, and budget guard (M1 deterministic spine).
 
 Stages communicate only via files + JSON sidecars — never in-memory objects
-across the DAG boundary. Restyle / scoring / mixmaster remain gated off.
+across the DAG boundary. Native scoring is an opt-in post-render gate;
+restyle and mixmaster remain gated off.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from aimusic.audio.inputs import InputSnapshot
 from aimusic.audio.spine import RenderEvidence
 from aimusic.audio.cache import MANIFEST, cached_stage
 from aimusic.audio.publication import pin_output
+from aimusic.audio.publication_transaction import publication_check, publication_group
 from aimusic.core.render_package import ContractViolation
 
 
@@ -32,9 +34,9 @@ STAGE_ORDER = (
     "analysis",
     "expressivization",
     "render",
+    "scoring",
     "prompts",
     "restyle",
-    "scoring",
     "mixmaster",
 )
 
@@ -152,7 +154,9 @@ class Orchestrator:
         output_dir: Path | str | None = None,
         scratch_parent: Path | str | None = None,
     ) -> Path:
-        """Execute analysis → expressivization → render (M1 spine)."""
+        """Execute the native spine and optional scoring before run publication."""
+        self.cache_hits.clear()
+        self.cache_misses.clear()
         with ExitStack() as stack:
             scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(
                 prefix='.audio-run-', dir=scratch_parent))).resolve(strict=True)
@@ -196,6 +200,11 @@ class Orchestrator:
         from aimusic.audio.midi_events import MidiEvents
         from aimusic.audio.render.stems import isolate_source_stems, stem_artifact_names
         stages = self.config.get('stages', {})
+        if stages.get('scoring', False):
+            from aimusic.audio.scoring.profile import load_fidelity_profile
+            load_fidelity_profile(self.config.get('scoring'), enabled=True)
+            if not stages.get('render', True):
+                raise ValueError('native scoring requires successful rendering')
         names = []
         if context:
             names += [f'{midi_path.stem}.reconciliation.json', f'{midi_path.stem}.analysis.json']
@@ -207,6 +216,8 @@ class Orchestrator:
             names += [f'{midi_path.stem}.expressive.mid{suffix}' for suffix in ('', '.diff.json', '.json')]
         if stages.get('render', True):
             names += ['render.json']
+        if stages.get('scoring', False):
+            names += ['score.targets.json', 'score.report.json', 'audio.run.json']
         root = stack.enter_context(pin_output(out))
         root.check_new_files(names)
         stem_root = None
@@ -218,19 +229,30 @@ class Orchestrator:
             stem_root = stack.enter_context(pin_output(out / 'stems'))
             stem_root.check_new_files(stem_names)
         evidence = self._run_stages(midi_path, scratch, context, validation, inputs.verify)
+        scoring_evidence = None
+        if stages.get('scoring', False):
+            from aimusic.audio.scoring.stage import run_scoring
+            if evidence is None:
+                raise ValueError('native scoring requires render evidence')
+            scoring_evidence = run_scoring(self, midi_path, scratch, context, evidence, inputs.verify)
         if evidence is not None:
             evidence.verify(scratch)
         inputs.verify()
         if stem_root:
             stem_names = sorted(p.name for p in (scratch / 'stems').iterdir() if p.name != MANIFEST) + [MANIFEST]
             stem_root.check_new_files(stem_names)
-        with root.publication(scratch, names, replace=False):
+        with publication_group() as publications:
+            owners = publications.enter_context(root.publication(scratch, names, replace=False))
             if stem_root:
-                with stem_root.publication(scratch / 'stems', stem_names, replace=False):
-                    if evidence is not None:
-                        evidence.verify(scratch)
-                        evidence.verify(root.path)
-                    inputs.verify()
+                stem_owners = publications.enter_context(stem_root.publication(scratch / 'stems', stem_names, replace=False))
+                if evidence is not None:
+                    evidence.verify(scratch)
+                    evidence.verify(root.path)
+                if scoring_evidence is not None:
+                    scoring_evidence.verify(scratch)
+                    scoring_evidence.verify(root.path)
+                    publication_check(lambda: scoring_evidence.verify_published(root, owners, stem_root, stem_owners))
+                inputs.verify()
             else:
                 inputs.verify()
         return out

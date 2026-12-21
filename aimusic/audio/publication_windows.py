@@ -214,7 +214,9 @@ class WindowsWorkspace:
 
     def remove_public(self, owner: Ownership) -> None:
         for leaf in self.stages.values():
-            if leaf.public and leaf.name == owner.name and leaf.identity == owner.identity:
+            if leaf.identity == owner.identity:
+                # Handle identity, not a cached name/public flag, survives a
+                # kernel rename interrupted before the Python/journal update.
                 self.remove(leaf)
                 return
         raise ValueError(f'No retained ownership for output: {owner.name}')

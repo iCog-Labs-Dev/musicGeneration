@@ -4,9 +4,11 @@
 admission, not general audio quality or musical taste. Implemented library scope:
 frozen contracts/profile validation, canonical MIDI targets, bounded snapshots,
 create-only publication helpers, deterministic rhythm/monophonic-note scorers,
-and complete graph admission/verification. Rhythm/note DSP acceptance is pending
-for the integrated command/orchestration and optional native-render lanes; the
-library has synthetic corruption tests, not a broadly certified production stage.
+complete graph admission/verification, and direct offline score/verify commands.
+The direct commands have deterministic synthetic and installed-wheel acceptance;
+post-render orchestration and optional native-render acceptance are separate
+lanes, not broadly certified production quality.
+Rhythm/note DSP acceptance is pending for the optional native-render lane.
 Controlled tuning reuses `tuning_check`; it does not certify polyphonic f0. See
 [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile)
 for its disabled-by-default profile and support matrix.
@@ -105,7 +107,8 @@ mapping, the full scoring request, independently derived targets, and optional
 original tuning intents. The producer rederives targets from exact renderer MIDI
 (use `reference_bytes` for transformed inputs), rejecting structurally plausible
 but rewritten timings. It does not discover files, publish, cache, or invoke
-orchestration. Direct commands and post-render integration remain separate work.
+orchestration. Direct commands wrap this producer; post-render integration is a
+separate boundary.
 
 `validate_score_report` reconstructs the request and checks exact canonical bytes,
 all requested artifacts, source-track identities, target digest, scorer source
@@ -147,3 +150,35 @@ mastering, recognizability, aesthetic preference, or production quality.
 `tests/test_audio_scoring_graph.py` includes real MIDI-derived positive fixtures,
 a late truncation whose rhythm and note floors still pass, per-tone tuning
 failure with passing P95, missing mix stems, and target/report/input tampering.
+
+For executable direct command examples, stream/exit semantics, and the lightweight
+verification boundary, see [direct scoring and verification](audio-scoring-cli.md).
+
+
+## Native orchestration integration
+
+Set `stages.scoring: true` only for an explicitly supported profile. Native
+orchestration scores after successful rendering and before any run-wide
+publication, using the same graph producer and independent validator as direct
+scoring. Exact role-index/source-track identities and renderer receipts bind all
+stems and the rough mix; canonical targets use renderer-input timing. Original
+Score tuning intent remains independent of both that MIDI and the waveform.
+
+Successful enabled runs add `score.targets.json`, `score.report.json`, and the
+bounded `audio.run.json` receipt to the existing run/stem inventory. Required
+failed or unmeasured evidence raises and publishes no admitted run; unlike the
+direct diagnostic command, orchestration does not publish failed diagnostics.
+Disabled runs import no scoring stage and retain their original inventory.
+
+Scoring-only changes invalidate only scoring, not rendering. Warm reuse checks
+the complete cache envelope, targets, report graph, native bindings and exact
+local bytes before publication. Invalid cache evidence is an error rather than
+an automatic repair. Current expanded profile and per-run cache status live in
+the receipt, never cached `render.json`. See [cache ordering, migration and
+rollback](audio-renderer-cache.md#native-post-render-scoring-cache).
+
+Default positive tuning weight cannot turn unmeasured mix tuning into a pass;
+unsupported domains require a deliberately compatible configuration, not silent
+weight renormalization. Synthetic simple-render tests demonstrate integration
+mechanics only. No optional FluidSynth or native Windows scorer lane was run for
+this integration; simulated Windows handle tests are not native certification.

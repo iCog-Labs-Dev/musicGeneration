@@ -20,7 +20,7 @@ _SHARED = (
     'audio/cache.py', 'audio/inputs.py', 'audio/manifest.py', 'audio/midi_events.py',
     'audio/spine.py', 'audio/from_midi.py', 'audio/from_score.py',
     'audio/analysis/reconcile.py', 'audio/analysis/from_midi.py',
-    'audio/publication.py', 'audio/publication_records.py',
+    'audio/publication.py', 'audio/publication_records.py', 'audio/publication_bytes.py',
     'audio/publication_transaction.py', 'audio/publication_posix.py',
     'audio/publication_windows.py', 'audio/windows_native.py',
     'core/core_types.py', 'core/render_package.py', 'core/diagnostics.py',

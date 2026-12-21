@@ -69,7 +69,14 @@ class LocalHandleAPI:
         handle.path = destination
 
     def dispose(self, handle):
-        handle.path.unlink()
+        # Model deletion of the retained object, not unlink of a stale pathname.
+        # This deterministic surrogate is not an unrestricted-writer primitive.
+        try:
+            named = handle.path.lstat()
+        except FileNotFoundError:
+            return
+        if FileIdentity.from_stat(named) == FileIdentity.from_stat(os.fstat(handle.fd)):
+            handle.path.unlink()
 
 
 @contextmanager
