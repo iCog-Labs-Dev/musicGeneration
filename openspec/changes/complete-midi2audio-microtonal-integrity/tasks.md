@@ -10,7 +10,7 @@
 ## 2. Reusable MTS bulk tuning
 
 - [x] 2.1 Extract immutable MTS bulk-dump values plus encode/decode/validation helpers from the private symbolic renderer logic; verify focused tests cover envelope, 7-bit fields, frequencies, device/program values, name encoding, and checksum.
-- [ ] 2.2 Route symbolic MIDI export through the shared encoder and verify existing golden vectors plus representative 12-EDO and 19-EDO exports remain byte-for-byte unchanged.
+- [x] 2.2 Route symbolic MIDI export through the shared encoder and verify existing golden vectors plus representative 12-EDO and 19-EDO exports remain byte-for-byte unchanged.
 - [ ] 2.3 Add corrupt, truncated, non-7-bit, out-of-range, non-finite, and bad-checksum cases; verify no invalid payload returns a trusted tuning table.
 - [ ] 2.4 Retain explicit native-audio MTS rejection and add regression coverage proving no flattening, fallback, cache entry, or successful publication occurs for an uncertified renderer route.
 - [ ] 2.5 Document the distinction between MTS interchange support and native renderer certification; verify audio capability tables continue to label MTS rendering unsupported.
