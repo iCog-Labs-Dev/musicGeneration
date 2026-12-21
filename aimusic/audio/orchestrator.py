@@ -250,6 +250,12 @@ class Orchestrator:
         analysis_doc: dict[str, Any] | None = None
         expressive_midi = midi_path
 
+        if context is None and stages.get("render", True):
+            # Only raw MIDI caches analysis below. Reject unsupported source
+            # tuning first; context paths already preflight before any cache.
+            # Later checks still use full analysis and transformed groove MIDI.
+            prepare_stem_render(midi_path, config=self.config)
+
         if context is not None:
             analysis_doc = context.analysis_document()
             if isinstance(context, ImportedMidiContext):
