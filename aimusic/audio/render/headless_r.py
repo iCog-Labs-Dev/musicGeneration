@@ -176,8 +176,8 @@ def build_backend(render: dict[str, Any], track_name: str | None) -> RendererBac
         frames = render_frames(request.sample_rate, request.duration_sec, request.release_tail_sec)
         gain = 10 ** (float(config.get("gain_db", 0)) / 20)
         if kind == "timidity":
-            with tempfile.TemporaryDirectory() as directory:
-                wave = Path(directory) / "stem.wav"
+            with tempfile.TemporaryDirectory(prefix=".timidity-", dir=request.output_path.parent) as directory:
+                wave = Path(directory).resolve(strict=True) / "stem.wav"
                 result = subprocess.run(
                     [executable, "--preserve-silence", "-s", str(request.sample_rate),
                      "-Ow", "-o", str(wave), str(request.midi_path)],
