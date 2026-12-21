@@ -1,11 +1,12 @@
 """Bounded multi-input snapshots and create-only scoring publication."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 from aimusic.audio.inputs import InputSnapshot, MAX_INPUT_BYTES, plan_inputs
-from aimusic.audio.publication import pin_output, validate_names
+from aimusic.audio.publication import PinnedOutput, pin_output, validate_names
 from aimusic.audio.scoring.pcm import PCMLimits, inspect_pcm
 
 
@@ -108,13 +109,13 @@ def _verify_wave_duration(path: Path, maximum: float) -> None:
 def publish_scoring_outputs(
     snapshot: ScoringSnapshot,
     staging: Path,
-    output: Path,
+    output: Path | PinnedOutput,
     names: tuple[str, ...] = ("score.targets.json", "score.report.json"),
 ) -> None:
     """Publish only after source bytes survive a final retained-identity check."""
     plan = validate_names(names)
     snapshot.verify()
-    with pin_output(output) as root:
+    with (nullcontext(output) if isinstance(output, PinnedOutput) else pin_output(output)) as root:
         with root.publication(staging, list(plan), replace=False,
                               sources=snapshot.source_paths):
             snapshot.verify()

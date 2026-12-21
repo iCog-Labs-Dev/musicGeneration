@@ -34,10 +34,10 @@
 
 ## 5. Direct offline score and verify operations
 
-- [ ] 5.1 Add failing command tests for explicit score/verify inputs, canonical stdout results separated from cache receipts, stderr diagnostics, below-floor diagnostic publication with nonzero exit, invalid-input no-publication, create-only destinations, and unknown or abbreviated option rejection.
-- [ ] 5.2 Implement shared direct score and verify entry points plus lazy top-level CLI dispatch; verify scoring performs no network or credential access and verification checks bound artifacts without rerunning DSP.
-- [ ] 5.3 Add installed-wheel and architecture tests proving help/verification remain lightweight, symbolic-core imports do not load optional audio/scorer modules, and scoring succeeds offline only with the existing audio extra.
-- [ ] 5.4 Document POSIX and PowerShell score/verify commands and failure interpretation; verify documented commands run against deterministic scratch fixtures.
+- [x] 5.1 Add failing command tests for explicit score/verify inputs, canonical stdout results separated from cache receipts, stderr diagnostics, below-floor diagnostic publication with nonzero exit, invalid-input no-publication, create-only destinations, and unknown or abbreviated option rejection.
+- [x] 5.2 Implement shared direct score and verify entry points plus lazy top-level CLI dispatch; verify scoring performs no network or credential access and verification checks bound artifacts without rerunning DSP.
+- [x] 5.3 Add installed-wheel and architecture tests proving help/verification remain lightweight, symbolic-core imports do not load optional audio/scorer modules, and scoring succeeds offline only with the existing audio extra.
+- [x] 5.4 Document POSIX and PowerShell score/verify commands and failure interpretation; verify documented commands run against deterministic scratch fixtures.
 
 ## 6. Stage-owned cache identity and orchestrator integration
 

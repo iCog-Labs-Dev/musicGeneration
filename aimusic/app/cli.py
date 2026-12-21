@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 import dataclasses
 import importlib
@@ -7,63 +9,87 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from aimusic.core.diagnostics import (
-    RunManifest,
-    SBDiagnostics,
-    StructuralDiagnostics,
-    TimelineEvent,
-)
-from aimusic.core.config import (
-    DecodeConfig,
-    EDOConfig,
-    MicrotonalRendering,
-    PlanConfig, PlanMethod,
-    PriorWeights,
-    SBConfig,
-    SectioningStrategy,
-    StyleConfig,
-)
-from aimusic.core.core_types import BeatState, Score, ScoreSection, ScoreValidationError
-from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import (
-    DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
-)
-from aimusic.performance import audit_performance
-from aimusic.planning.performance import Performance, performance_form
-from aimusic.fusion_prog import FUSION_BASS_KICK_MODES, arrange_fusion_prog, fusion_track_mix
-from aimusic.planning.plans import MethodARunConfig, MethodBRunConfig, PlanningSection, run_method_a, run_method_b
-from aimusic.harmony import HARMONY_CHARTS, HarmonyChord, harmony_pulses
-from aimusic.planning.fusion_comping import apply_fusion_comping_response
-from aimusic.planning.fusion_development import (
-    FUSION_FINALE_CHORD, FUSION_FINALE_FORM, develop_fusion_bass, develop_fusion_comping,
-    develop_fusion_lead, resolve_fusion_finale,
-)
-from aimusic.planning.fusion_lead_form import (
-    FusionLeadSection, apply_fusion_lead_form, parse_lead_form, schedule_lead_form,
-)
-from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
-from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
-from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
-from aimusic.progressive_rock import (
-    DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, PROG_FORMS, PROG_HARMONY,
-    PROG_RHYTHM_MODES, compose_progressive_rock,
-)
-from aimusic.core.component_types import TrackInstrumentConfig
-from aimusic.scoring.priors import NullPrior, Prior
-from aimusic.scoring.projected_prior import ProjectedCountPrior
-from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
-from aimusic.core.component_types import RenderRequest
-from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
-from aimusic.render.midi_adapter import MidiRenderSettings
-from aimusic.planning.protocols import CandidateGenerator
-from aimusic.scoring.tension import (
-    compare_tension_curves,
-    realized_tension_curve,
-    target_tension_curve,
-)
-from aimusic.theory.edo import EDO
+from functools import wraps
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from aimusic.core.diagnostics import (
+        RunManifest,
+        SBDiagnostics,
+        StructuralDiagnostics,
+        TimelineEvent,
+    )
+    from aimusic.core.config import (
+        DecodeConfig,
+        EDOConfig,
+        MicrotonalRendering,
+        PlanConfig, PlanMethod,
+        PriorWeights,
+        SBConfig,
+        SectioningStrategy,
+        StyleConfig,
+    )
+    from aimusic.core.core_types import BeatState, Score, ScoreSection, ScoreValidationError
+    from aimusic.core.rng import RNGKey
+    from aimusic.core.vocab import (
+        DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
+    )
+    from aimusic.performance import audit_performance
+    from aimusic.planning.performance import Performance, performance_form
+    from aimusic.fusion_prog import FUSION_BASS_KICK_MODES, arrange_fusion_prog, fusion_track_mix
+    from aimusic.planning.plans import MethodARunConfig, MethodBRunConfig, PlanningSection, run_method_a, run_method_b
+    from aimusic.harmony import HARMONY_CHARTS, HarmonyChord, harmony_pulses
+    from aimusic.planning.fusion_comping import apply_fusion_comping_response
+    from aimusic.planning.fusion_development import (
+        FUSION_FINALE_CHORD, FUSION_FINALE_FORM, develop_fusion_bass, develop_fusion_comping,
+        develop_fusion_lead, resolve_fusion_finale,
+    )
+    from aimusic.planning.fusion_lead_form import (
+        FusionLeadSection, apply_fusion_lead_form, parse_lead_form, schedule_lead_form,
+    )
+    from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES, apply_fusion_pentatonic
+    from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES, apply_fusion_vocabulary
+    from aimusic.planning.melodic_rules import MELODIC_RULE_CHARTS, apply_melodic_rules
+    from aimusic.progressive_rock import (
+        DEFAULT_TEMPO, FORM_BEATS, METERS, MIX, PROG_FORMS, PROG_HARMONY,
+        PROG_RHYTHM_MODES, compose_progressive_rock,
+    )
+    from aimusic.core.component_types import TrackInstrumentConfig
+    from aimusic.scoring.priors import NullPrior, Prior
+    from aimusic.scoring.projected_prior import ProjectedCountPrior
+    from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
+    from aimusic.core.component_types import RenderRequest
+    from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
+    from aimusic.render.midi_adapter import MidiRenderSettings
+    from aimusic.planning.protocols import CandidateGenerator
+    from aimusic.scoring.tension import (
+        compare_tension_curves,
+        realized_tension_curve,
+        target_tension_curve,
+    )
+    from aimusic.theory.edo import EDO
 
 
+_SYMBOLIC_LOADED = False
+
+
+def _load_symbolic() -> None:
+    global _SYMBOLIC_LOADED
+    if not _SYMBOLIC_LOADED:
+        dependencies = importlib.import_module("aimusic.app._cli_imports")
+        globals().update({name: getattr(dependencies, name) for name in dependencies.__all__})
+        _SYMBOLIC_LOADED = True
+
+
+def _symbolic(function):
+    @wraps(function)
+    def loaded(*args, **kwargs):
+        _load_symbolic()
+        return function(*args, **kwargs)
+    return loaded
+
+
+@_symbolic
 def _json_ready(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return _json_ready(dataclasses.asdict(value))
@@ -78,6 +104,7 @@ def _json_ready(value: Any) -> Any:
     return value
 
 
+@_symbolic
 def _segment_timeline(values: Iterable[str]) -> list[TimelineEvent]:
     items = tuple(values)
     if not items:
@@ -95,6 +122,7 @@ def _segment_timeline(values: Iterable[str]) -> list[TimelineEvent]:
     return events
 
 
+@_symbolic
 def _build_structural_diagnostics(
     path: tuple[Any, ...],
     vocabularies: Any,
@@ -134,6 +162,7 @@ def _build_structural_diagnostics(
     )
 
 
+@_symbolic
 def _build_edo(args: argparse.Namespace) -> EDO:
     return EDO(
         EDOConfig(
@@ -145,6 +174,7 @@ def _build_edo(args: argparse.Namespace) -> EDO:
     )
 
 
+@_symbolic
 def _parse_track_program(value: str) -> tuple[str, int]:
     track_name, separator, program_text = value.partition("=")
     if not separator or not track_name.strip():
@@ -158,6 +188,7 @@ def _parse_track_program(value: str) -> tuple[str, int]:
     return track_name.strip(), program
 
 
+@_symbolic
 def _load_render_module():
     try:
         from aimusic.render import TrackInstrumentConfig, render_midi
@@ -175,6 +206,7 @@ def _load_render_module():
         sys.exit(1)
 
 
+@_symbolic
 def _build_track_instruments(args: argparse.Namespace) -> dict[str, Any]:
     TrackInstrumentConfig, _, _ = _load_render_module()
     instruments: dict[str, Any] = {}
@@ -190,6 +222,7 @@ def _build_track_instruments(args: argparse.Namespace) -> dict[str, Any]:
     return instruments
 
 
+@_symbolic
 def _override_mix(
     mix: dict[str, TrackInstrumentConfig], overrides: dict[str, TrackInstrumentConfig],
 ) -> dict[str, TrackInstrumentConfig]:
@@ -207,6 +240,7 @@ def _override_mix(
     return merged
 
 
+@_symbolic
 def _genre_settings(arrangement: str) -> tuple[Path, dict[str, Any]] | None:
     if arrangement not in {"fusion-prog", "progressive-rock"}:
         return None
@@ -217,6 +251,7 @@ def _genre_settings(arrangement: str) -> tuple[Path, dict[str, Any]] | None:
     return config_path, _load_json_file(config_path, kind="genre defaults")
 
 
+@_symbolic
 def _configured_genre_prior(
     arrangement: str, explicit_bundle: str | None, settings: tuple[Path, dict[str, Any]] | None,
 ) -> str | None:
@@ -232,6 +267,7 @@ def _configured_genre_prior(
     return str(bundle)
 
 
+@_symbolic
 def _generate_progressive_rock(
     args: argparse.Namespace, sections: tuple[PlanningSection, ...] | None = None,
 ) -> None:
@@ -366,6 +402,7 @@ def _generate_progressive_rock(
     _write_generation(args, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
 
 
+@_symbolic
 def handle_generate(
     args: argparse.Namespace,
     *,
@@ -829,6 +866,7 @@ def handle_generate(
                       renderer=components.renderer, performance=performance)
 
 
+@_symbolic
 def _write_generation(
     args: argparse.Namespace, score: Score, manifest: RunManifest,
     track_instruments: dict[str, TrackInstrumentConfig], *,
@@ -991,6 +1029,7 @@ def _write_generation(
             sys.exit(1)
 
 
+@_symbolic
 def _load_json_file(path: Path, *, kind: str) -> Any:
     """Load a JSON file, converting missing/malformed files into actionable exits."""
     if not path.exists():
@@ -1008,6 +1047,7 @@ def _load_json_file(path: Path, *, kind: str) -> Any:
     return data
 
 
+@_symbolic
 def _print_timeline(title: str, events: list) -> None:
     """Print a structural timeline as its labeled segments, not just a count."""
     print(f"\n--- {title} ---")
@@ -1021,6 +1061,7 @@ def _print_timeline(title: str, events: list) -> None:
         print(f"  {start:>5.1f} -> {end:<5.1f} : {label}")
 
 
+@_symbolic
 def handle_inspect(args: argparse.Namespace) -> None:
     """Handles the 'inspect' CLI command."""
     manifest_path = Path(args.file)
@@ -1135,6 +1176,7 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print("=========================================================\n")
 
 
+@_symbolic
 def handle_export(
     args: argparse.Namespace,
     *,
@@ -1228,11 +1270,53 @@ def _audio_options(parser: argparse.ArgumentParser) -> None:
                         help="Validate input only (default); --no-validate-only generates WAV stems and rough mix")
 
 
+
+def _direct_score_command(command: str, argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog=f"aimusic {command}", allow_abbrev=False)
+    operation = "score" if command == "score-audio" else "verify"
+    if operation == "score":
+        for option in ("reference", "render-manifest", "profile", "out"):
+            parser.add_argument("--" + option, required=True, type=Path)
+        parser.add_argument("--candidate", required=True, action="append", type=Path)
+        parser.add_argument("--role", required=True, action="append",
+                            choices=("drums", "bass", "lead", "comping", "pads", "ornament", "piano", "mix", "unknown"))
+        parser.add_argument("--source-track", required=True, action="append")
+    else:
+        for option in ("targets", "report"):
+            parser.add_argument("--" + option, required=True, type=Path)
+        parser.add_argument("--input", required=True, action="append", type=Path)
+        parser.add_argument("--input-name", required=True, action="append")
+    args = parser.parse_args(argv)
+    args.operation = operation
+    entry = importlib.import_module("aimusic.audio.scoring.cli")
+    sys.exit(entry.run(args))
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator")
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator", allow_abbrev=False)
+        commands = parser.add_subparsers(dest="command", required=True)
+        for command, description in (
+            ("generate", "Generate a new score"), ("inspect", "Inspect diagnostics"),
+            ("export", "Export a generated score to MIDI"),
+            ("render-audio", "Validate or render a RenderPackage"),
+            ("render-midi", "Validate or render imported MIDI"),
+            ("generate-audio-showcase", "Build a verified capability showcase"),
+            ("verify-audio-showcase", "Verify a capability showcase offline"),
+            ("score-audio", "Score explicit local MIDI/audio files offline"),
+            ("verify-audio-score", "Verify bound fidelity evidence without DSP"),
+        ):
+            commands.add_parser(command, allow_abbrev=False, help=description)
+        parser.parse_args()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] in ("score-audio", "verify-audio-score"):
+        _direct_score_command(sys.argv[1], sys.argv[2:])
+        return
+    _load_symbolic()
+    parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator", allow_abbrev=False)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    gen_parser = subparsers.add_parser("generate", help="Generate a new score")
+    gen_parser = subparsers.add_parser("generate", allow_abbrev=False, help="Generate a new score")
     gen_parser.add_argument("--seed", type=int, default=42)
     gen_parser.add_argument("--decoder-style", choices=("basic", "natural"), default="basic")
     gen_parser.add_argument("--no-humanize", action="store_true")
@@ -1362,12 +1446,12 @@ def main() -> None:
     gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
-    ins_parser = subparsers.add_parser("inspect", help="Inspect diagnostics")
+    ins_parser = subparsers.add_parser("inspect", allow_abbrev=False, help="Inspect diagnostics")
     ins_parser.add_argument("file", type=str)
     ins_parser.set_defaults(func=handle_inspect)
 
     
-    exp_parser = subparsers.add_parser("export", help="Export a generated score to MIDI")
+    exp_parser = subparsers.add_parser("export", allow_abbrev=False, help="Export a generated score to MIDI")
     exp_parser.add_argument("file", type=str, help="Path to the score data")
     exp_parser.add_argument("--out", type=str, default=None, help="Output MIDI path")
     exp_parser.add_argument("--edo", type=int, default=12, help="EDO division for rendering")
@@ -1405,8 +1489,7 @@ def main() -> None:
     exp_parser.add_argument("--components", type=str, default=None, help="JSON component configuration.")
     exp_parser.set_defaults(func=handle_export)
 
-    render_parser = subparsers.add_parser(
-        "render-audio",
+    render_parser = subparsers.add_parser("render-audio", allow_abbrev=False,
         help="Validate or render audio from a RenderPackage directory",
     )
     render_parser.add_argument(
@@ -1417,7 +1500,7 @@ def main() -> None:
     _audio_options(render_parser)
     render_parser.set_defaults(func=handle_render_audio)
 
-    midi_parser = subparsers.add_parser("render-midi", help="Validate or render supported imported MIDI")
+    midi_parser = subparsers.add_parser("render-midi", allow_abbrev=False, help="Validate or render supported imported MIDI")
     midi_parser.add_argument("midi", type=str, help="Path to a type-0/type-1 MIDI file (never modified)")
     _audio_options(midi_parser)
     midi_parser.set_defaults(func=handle_render_midi)
@@ -1428,11 +1511,13 @@ def main() -> None:
         ("verify-audio-showcase", "Verify a capability showcase offline",
          ("archive", "expected-sha256")),
     ):
-        showcase_parser = subparsers.add_parser(command, help=description, allow_abbrev=False)
+        showcase_parser = subparsers.add_parser(command, allow_abbrev=False, help=description)
         for option in options:
             showcase_parser.add_argument("--" + option, required=True)
         showcase_parser.set_defaults(func=handle_audio_showcase)
 
+    for command in ("score-audio", "verify-audio-score"):
+        subparsers.add_parser(command, allow_abbrev=False, help="Direct offline fidelity scoring or verification")
     args = parser.parse_args()
     args.func(args)
 
