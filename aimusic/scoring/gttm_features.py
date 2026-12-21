@@ -157,6 +157,7 @@ class TransitionWindow:
     left_state: Optional[BeatState] = None
     right_state: Optional[BeatState] = None
     bar_index: Optional[int] = None
+    phrase_grooves: bool = False
 
 
 class FeatureContextRequirement(str, Enum):
@@ -757,12 +758,20 @@ def groove_continuity_feature(
     *,
     tonal_metric: TonalMetric | None = None,
 ) -> float:
-    del t, window, meters, edo
+    del edo
     resolved_vocabs = _resolve_vocabularies(vocabularies)
     groove_a = _groove_token(prev_state, resolved_vocabs)
     groove_b = _groove_token(next_state, resolved_vocabs)
     if groove_a is None or groove_b is None:
         return -0.5
+    # Let the learned prior carry persistence at a phrase entrance.
+    # Reward a response here without forcing a change or relaxing legality.
+    if window is not None and window.phrase_grooves and next_state.beat_in_bar == 0:
+        bar = window.bar_index
+        if bar is None:
+            bar = (t + 1) // beats_per_bar(next_state.meter_id, meters)
+        if next_state.boundary_lvl >= 2 or (bar > 0 and bar % PHRASE_BARS == 0):
+            return 0.0 if prev_state.groove_id == next_state.groove_id else 1.0
     if prev_state.groove_id == next_state.groove_id:
         return 1.0
     if groove_a.family == groove_b.family:

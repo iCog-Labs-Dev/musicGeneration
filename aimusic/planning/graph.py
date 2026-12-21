@@ -208,12 +208,14 @@ def _pruning_score(
     edo: Optional[int] = None,
     *,
     tonal_metric: TonalMetric | None = None,
+    form_join: bool = False,
 ) -> float:
     if steps_remaining == 1 and not any(
         is_legal_transition(
             state,
             endpoint,
             style_config=style_config,
+            form_join=form_join,
             vocabularies=vocabularies,
         )[0]
         for endpoint in end_layer.states
@@ -570,6 +572,7 @@ def _rescore_retained_edges_with_windows(
     time_offset: int = 0,
     bar_indices: tuple[int, ...] = (),
     state_bars: Sequence[Mapping[BeatState, int]] = (),
+    phrase_grooves: bool = False,
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
     """Second pass: score retained edges against their bounded retained successors.
 
@@ -618,11 +621,12 @@ def _rescore_retained_edges_with_windows(
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
                 windows = tuple(
-                    TransitionWindow(right_state=right_state, bar_index=bar)
+                    TransitionWindow(right_state=right_state, bar_index=bar, phrase_grooves=phrase_grooves)
                     for right_state in right_contexts
                 )
             else:
-                windows = (None if bar is None else TransitionWindow(bar_index=bar),)
+                windows = (TransitionWindow(bar_index=bar, phrase_grooves=phrase_grooves)
+                           if bar is not None or phrase_grooves else None,)
             group_sizes.append(len(windows))
 
             sec_view = (
@@ -767,6 +771,7 @@ def _candidate_result_for_target_layer(
     *,
     style_config: StyleConfig,
     vocabularies: Vocabularies,
+    form_join: bool = False,
 ) -> CandidateGenerationResult:
     accepted = []
     rejections = []
@@ -775,6 +780,7 @@ def _candidate_result_for_target_layer(
             prev_state,
             candidate,
             style_config=style_config,
+            form_join=form_join,
             vocabularies=vocabularies,
         )
         if legal:
@@ -806,6 +812,8 @@ def _validate_supplied_candidates(
     style: StyleConfig,
     vocabularies: Vocabularies,
     proposal_budget: int,
+    *,
+    form_join: bool = False,
 ) -> None:
     if not isinstance(result, CandidateGenerationResult):
         raise TypeError("candidate_generator must return a CandidateGenerationResult.")
@@ -831,12 +839,42 @@ def _validate_supplied_candidates(
         )
         if any(not vocabulary.has_id(identifier) for vocabulary, identifier in identifiers):
             raise ValueError("candidate_generator returned an unknown vocabulary identifier.")
-        legal, reason = is_legal_transition(source, candidate, style, vocabularies)
+        legal, reason = is_legal_transition(source, candidate, style, vocabularies, form_join=form_join)
         if not legal:
             raise ValueError(f"candidate_generator returned an illegal transition: {reason}")
 
 
 _S = TypeVar("_S", bound=Hashable)
+
+
+def _reserve_grooves(
+    ranked: list[BeatState], limit: int, vocab: Vocabularies, protected: int = 1,
+) -> list[BeatState]:
+    """Keep the best of each family, then each subdivision, within the beam.
+
+    Only promote missing labels. A protected endpoint prefix takes precedence
+    and at least half the slots remain score-ranked even on small beams.
+    """
+    if len(ranked) <= limit or limit < 2:
+        return ranked
+    prefix = max(protected, (limit + 1) // 2)
+    chosen = ranked[:prefix]
+    labels = {s.groove_id for s in chosen}
+    families = {vocab.grooves.token_for_id(g).family for g in labels}
+    extra: list[BeatState] = []
+    for state in ranked[prefix:]:
+        if state.groove_id in labels:
+            continue
+        labels.add(state.groove_id)
+        family = vocab.grooves.token_for_id(state.groove_id).family
+        if family in families:
+            extra.append(state)
+        else:
+            families.add(family)
+            chosen.append(state)
+    chosen.extend(extra)
+    promoted = set(chosen[prefix:])
+    return chosen + [s for s in ranked[prefix:] if s not in promoted]
 
 
 def _keep_every_start_lineage(
@@ -900,6 +938,7 @@ def build_sparse_graph(
     chord_schedule: Tuple[int, ...] = (),
     section_starts: frozenset[int] = frozenset(),
     preserve_start_support: bool = False,
+    bar_offset: int = 0,
     time_offset: int = 0,
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
@@ -985,7 +1024,7 @@ def build_sparse_graph(
     # Arrival bar numbers on an explicit form, including a truncated bar at a join.
     bars: list[int] = []
     bar_start = 0
-    bar_index = 0
+    bar_index = bar_offset
     for arrival, meter_id in enumerate(meter_schedule[:-1], 1):
         length = resolved_vocabs.meters.token_for_id(meter_id).beats_per_bar
         if arrival in section_starts or arrival - bar_start == length:
@@ -1043,6 +1082,7 @@ def build_sparse_graph(
                 remaining_costs[state] = -_pruning_score(
                     state, 0.0, steps_remaining, end_layer, resolved_vocabs,
                     resolved_style, edo=resolved_edo, tonal_metric=tonal_metric,
+                    form_join=total_beats in section_starts,
                 )
             return remaining_costs[state]
 
@@ -1062,6 +1102,7 @@ def build_sparse_graph(
                     source_state,
                     end_layer,
                     current_time,
+                    form_join=total_beats in section_starts,
                     style_config=resolved_style,
                     vocabularies=resolved_vocabs,
                 )
@@ -1092,6 +1133,7 @@ def build_sparse_graph(
                         "form_meter_id": (meter_schedule[step + 1] if meter_schedule else
                                           source_state.meter_id if bar is not None and bar % PHRASE_BARS else None),
                         "form_join": step + 1 in section_starts,
+                        "filter_illegal_grooves": preserve_start_support and bool(meter_schedule),
                         "form_chord_id": chord_schedule[step + 1] if chord_schedule else None,
                     } if isinstance(resolved_candidates, MetricBoundCandidates) and
                          (strict or meter_schedule or chord_schedule) else {}),
@@ -1100,6 +1142,7 @@ def build_sparse_graph(
                     _validate_supplied_candidates(
                         candidate_result, current_key, source_state, current_time,
                         resolved_style, resolved_vocabs, resolved_proposal_budget,
+                        form_join=step + 1 in section_starts,
                     )
 
             if not final_step:
@@ -1146,8 +1189,9 @@ def build_sparse_graph(
                     queries,
                     prior=resolved_prior,
                     weights=pass1_weights,
-                    windows=((TransitionWindow(bar_index=bars[step] if bars else bar),) * len(queries)
-                             if bars or bar is not None else None),
+                    windows=((TransitionWindow(bar_index=bars[step] if bars else bar,
+                                               phrase_grooves=resolved_sb.phrase_grooves),) * len(queries)
+                             if bars or bar is not None or resolved_sb.phrase_grooves else None),
                     vocabularies=resolved_vocabs,
                     edo=resolved_edo,
                     meters=meters,
@@ -1193,6 +1237,16 @@ def build_sparse_graph(
                 trimmed_edges = (matching + non_matching)[: resolved_sb.d_max]
             else:
                 trimmed_edges = source_edges[: resolved_sb.d_max]
+            if resolved_sb.diverse_grooves and not final_step and len(source_edges) > resolved_sb.d_max:
+                # Keep section preferences and reachability ahead of diversity.
+                eligible = [e.target for e in source_edges if
+                            (not strict or _position(e.target, bar or 0, resolved_vocabs) in feasible[next_time])]
+                if (resolved_section_guided_proposals and edge_sec_view is not None
+                        and edge_sec_view.is_section_start and edge_sec_view.section.boundary_level > 0):
+                    eligible = [s for s in eligible if s.boundary_lvl == edge_sec_view.section.boundary_level]
+                if len(eligible) > resolved_sb.d_max:
+                    selected = set(_reserve_grooves(eligible, resolved_sb.d_max, resolved_vocabs)[:resolved_sb.d_max])
+                    trimmed_edges = [e for e in source_edges if e.target in selected]
             kept_edges.extend(trimmed_edges)
             for edge in trimmed_edges:
                 if bar is not None:
@@ -1252,6 +1306,15 @@ def build_sparse_graph(
                     nearest = sorted(ordered_candidates, key=lambda c: (unreachable(c), remaining_cost(c)))
                     reserve = set(nearest[:quota])
                     ordered_candidates.sort(key=lambda c: (unreachable(c), c not in reserve))
+                if resolved_sb.diverse_grooves:
+                    eligible_count = sum(not unreachable(s) for s in ordered_candidates) if strict else len(ordered_candidates)
+                    if (resolved_section_guided_proposals and edge_sec_view is not None
+                            and edge_sec_view.is_section_start and edge_sec_view.section.boundary_level > 0):
+                        eligible_count = 0  # Respect the explicit section ranking.
+                    ordered_candidates[:eligible_count] = _reserve_grooves(
+                        ordered_candidates[:eligible_count], resolved_sb.k_max, resolved_vocabs,
+                        quota if strict else 1,
+                    )
                 if preserve_start_support:
                     kept_states = _keep_every_start_lineage(
                         ordered_candidates, resolved_sb.k_max, next_lineage
@@ -1315,6 +1378,7 @@ def build_sparse_graph(
         time_offset=time_offset,
         bar_indices=tuple(bars),
         state_bars=state_bars,
+        phrase_grooves=resolved_sb.phrase_grooves,
     )
     return SparseGraph(
         layers=tuple(layers),

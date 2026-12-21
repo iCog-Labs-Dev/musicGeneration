@@ -296,5 +296,45 @@ class TestSparseGraphBuilder(unittest.TestCase):
         self.assertEqual(surviving_w10, cand_swing)
 
 
+class TestGroovePlanning(unittest.TestCase):
+    def test_family_before_subdivision_without_losing_the_best_or_changing_the_pool(self):
+        ranked = [state(beat=i) for i in range(4)]
+        ranked.extend([state(groove="straight_16ths"), state(groove="syncopated_8ths")])
+        result = graph_module._reserve_grooves(ranked, 4, VOCABS)
+        self.assertEqual(result[:4], [ranked[0], ranked[1], ranked[5], ranked[4]])
+        self.assertCountEqual(result, ranked)
+        self.assertEqual(graph_module._reserve_grooves(ranked, 1, VOCABS), ranked)
+        self.assertEqual(graph_module._reserve_grooves(ranked, 2, VOCABS)[:2], [ranked[0], ranked[5]])
+        self.assertEqual(graph_module._reserve_grooves(ranked, 4, VOCABS, 3)[:3], ranked[:3])
+
+    def test_phrase_uses_arrival_bar_for_mixed_meter_and_downbeats_only(self):
+        from aimusic.scoring.gttm_features import TransitionWindow, groove_continuity_feature
+        change = state(groove="syncopated_8ths", boundary="local")
+        phrase = TransitionWindow(bar_index=4, phrase_grooves=True)
+        self.assertEqual(groove_continuity_feature(state(), change, 6, phrase), 1.0)
+        self.assertEqual(groove_continuity_feature(state(), state(), 6, phrase), 0.0)
+        self.assertEqual(groove_continuity_feature(state(), state(beat=1), 6, phrase), 1.0)
+        inner = TransitionWindow(bar_index=3, phrase_grooves=True)
+        self.assertEqual(groove_continuity_feature(state(), change, 15, inner), -0.5)
+        self.assertEqual(groove_continuity_feature(state(), change, 15, TransitionWindow()), -0.5)
+        self.assertEqual(groove_continuity_feature(state(), change, 15, TransitionWindow(phrase_grooves=True)), 1.0)
+
+    def test_both_passes_keep_limits_and_phrase_scores(self):
+        config = SBConfig(horizon_t=20, d_max=4, k_max=8, diverse_grooves=True, phrase_grooves=True)
+        graph, _ = build_sparse_graph(
+            Layer(0, (state(),)), Layer(20, (state(),)), 20, sb_config=config,
+            style_config=StyleConfig(allowed_meters=("4/4",)), key=RNGKey(73), d_max=4,
+        )
+        self.assertTrue(all(len(layer.states) <= 8 for layer in graph.layers))
+        for edges in graph.edges_by_time:
+            for source in {e.source for e in edges}:
+                self.assertLessEqual(sum(e.source == source for e in edges), 4)
+        self.assertGreater(len({s.groove_id for s in graph.layers[1].states}), 1)
+        self.assertTrue(graph.edge_diagnostics_by_time[15])
+        for diag in graph.edge_diagnostics_by_time[15]:
+            self.assertEqual(diag.raw_feature_contributions['groove_continuity'],
+                             float(diag.source.groove_id != diag.target.groove_id))
+
+
 if __name__ == "__main__":
     unittest.main()

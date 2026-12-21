@@ -320,8 +320,13 @@ class SBConfig:
     raise_on_non_convergence: bool = False
     backend_selection: SBBackend = SBBackend.NUMPY
     max_horizon_per_solve: Optional[int] = None
+    diverse_grooves: bool = False
+    phrase_grooves: bool = False
 
     def __post_init__(self) -> None:
+        for name in ("diverse_grooves", "phrase_grooves"):
+            if not isinstance(getattr(self, name), bool):
+                raise TypeError(f"{name} must be a bool.")
         _require_int("horizon_t", self.horizon_t, minimum=1)
         if self.max_horizon_per_solve is not None:
             _require_int("max_horizon_per_solve", self.max_horizon_per_solve, minimum=1)
