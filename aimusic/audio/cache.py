@@ -14,7 +14,7 @@ from aimusic.audio.render.registry import file_digest
 from aimusic.audio.publication import validate_names
 
 MANIFEST = 'cache_manifest.json'
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def canonical(value: Any) -> str:

@@ -165,3 +165,92 @@ invalid WAV results, run-wide output collision safety, byte-identical warm
 restoration, MIDI/last-stem SoundFont/package mutation races, mixed package
 snapshots, stable sidecar references and dependency-only invalidation.
 These are contract/cache checks, **not** FluidSynth or audible tuning acceptance.
+
+## Stage-identity migration (offline-scoring foundation)
+
+The native cache envelope is now version **2**. Stage identities carry
+`stage_identity_version: 2`; `render.json` uses **`aimusic.render/2`**, with an
+**`aimusic.render-config/2`** effective-config projection. This is a deliberate
+one-time cold-cache migration, not an attempt to preserve old global keys.
+Existing version-1 cache directories are left alone but are not candidates.
+Complete-envelope validation (exact inventory, key/fingerprint, every output
+digest, regular files, private restore and input rechecks) remains mandatory.
+
+`audio/stage_identity.py` declares code dependencies by stage. Shared routing
+and asset-resolution definitions are hashed separately from the config loader's
+scoring branch. `audio/spine.py` owns only analysis → expressivization → rendering;
+future post-render scoring belongs in the orchestration wrapper, not that spine.
+Do not add recursive `aimusic.audio` hashing: scorer, review, receipt and showcase
+edits must not invalidate these upstream entries. When adding a render-owned
+module or helper, add it to the declared dependency projection. The declaration
+is deliberately conservative for shared snapshot/publication/source handling.
+
+The new manifest retains:
+
+- exact original-source/package/structure/tuning identities and exact MIDI consumed
+  by stem planning (`expressive_midi_sha256`, even when transformation is disabled);
+- semantic analysis, the enabled transformation's resolved groove spec/cleanup
+  flag, original and renderer MIDI digests, and transformation diff digest;
+- normalized render settings, resolved per-stem renderer/capability/runtime/asset
+  identities, common duration, release tail, and render-owned code/runtime identity.
+
+It excludes scoring enablement, profiles, floors and tolerances; budget, restyle,
+search and mix/master settings; output/cache/asset display paths; and current
+cache-hit/miss observations. Disabled groove settings are also absent because no
+transformation consumed them. Changing only excluded settings leaves the render
+manifest bytes and upstream cache keys unchanged. Changing a declared renderer,
+asset, dependency, render setting, source or transformation identity still causes
+render invalidation. There is no cross-platform PCM identity claim.
+
+### Legacy readers and claim boundaries
+
+`validate_render_manifest` distinguishes the old **schema-less full-config**
+shape from `aimusic.render/2`; mixed or unknown shapes fail. Its
+`allow_legacy=False` mode refuses old evidence. Review admission accepts old
+manifests only with their original version-1 envelope and accepts migrated
+manifests only with version 2. It never treats historical scoring settings as the
+current invocation's settings. Review/showcase consumers understand the new
+projection while retained legacy archives remain readable; rhythm/note scoring,
+CLAP/FAD and other existing showcase exclusions do not acquire passing claims.
+
+### Separate run receipt API
+
+`audio/run_receipt.py` provides frozen `AudioRunReceipt`, `build_run_receipt`, and
+an optional create-only `publish_run_receipt`. The receipt wire schema is
+`aimusic.audio-run/1`, the filename is **`audio.run.json`**, and the maximum encoded
+size is **64 KiB**. It binds current stage enablement and scoring configuration,
+explicit statuses, cache counters, the render manifest digest/size, and optional
+`score.targets.json` / `score.report.json` references. Configuration depth/count,
+reference inventory and counters are bounded. A claimed passed scoring status
+requires both score references; the receipt itself is not metric admission.
+
+This foundation does **not** execute or hook the unfinished scorer. Receipts are
+not auto-published for disabled runs: their existing inventory is unchanged
+(`*.analysis.json`, reconciliation/source files when applicable,
+`*.expressive.mid` with sidecars when enabled, `render.json`, and `stems/*` with
+its duplicate render manifest and cache envelope). An integrating caller should
+stage receipt bytes with the run-wide create-only transaction after all gates,
+not publish a receipt early or put it into the render cache. Warm/cold render
+bytes remain equal; current execution receipts may differ.
+
+### Rollback and failure behavior
+
+Disabling scoring leaves the migrated render cache reusable. It does not rewrite
+or delete immutable old manifests, receipts or reports. Reverting to the old
+cache implementation may reuse old version-1 entries; version-2 code never treats
+those entries as migrated results. Publication collisions and detected input,
+cache or output mutations still abort the existing transaction and preserve
+unrelated files. No scoring rollback/success behavior is claimed until the
+post-render scorer is integrated and tested.
+
+### Transformation diff integrity through publication
+
+The spine retains the exact transformation diff digest, size and file identity
+used in `render.json`. Cache input checks reverify that retained identity before
+lookup and publication, and after restoration. A retained `RenderEvidence`
+record carries it to final run publication; it is not recaptured from potentially
+changed bytes. While both root and stem transactions remain open, the publisher
+rechecks the private diff, the published diff and both exact manifest copies.
+Any mismatch rolls back newly published run files while preserving unrelated
+files. A previously valid cache entry may survive a later run-publication failure;
+it must still pass normal cache validation on reuse.

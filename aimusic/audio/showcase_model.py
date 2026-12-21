@@ -223,7 +223,7 @@ def _validate_tuning_observations(value: Any, *, expected_pass: bool) -> None:
 DEPENDENCIES = ('mido', 'numpy', 'pretty_midi', 'six', 'soundfile', 'cffi', 'pycparser',
                 'pydantic', 'pydantic_core', 'annotated-types', 'typing_extensions',
                 'typing-inspection', 'PyYAML')
-_CONFIG_KEYS = {'render', 'stages', 'paths', 'version', 'mode', 'code_version', 'edo',
+_CONFIG_KEYS = {'schema', 'render', 'stages', 'paths', 'version', 'mode', 'code_version', 'edo',
                 'groove', 'restyle', 'scoring', 'search', 'budget', 'mixmaster', 'transformation'}
 
 
@@ -671,7 +671,9 @@ class Showcase(GraphRecord):
             expressive = condition.id in ('groove-on', 'light-cleanup')
             if stages.get('expressivization') is not expressive:
                 raise ValueError(f'condition expressivization configuration mismatch: {condition.id}')
-            if condition.id in ('groove-off', 'groove-on', 'light-cleanup'):
+            render_only_off = (condition.id == 'groove-off'
+                               and render.config.get('schema') == 'aimusic.render-config/2')
+            if condition.id in ('groove-off', 'groove-on', 'light-cleanup') and not render_only_off:
                 groove = render.config.get('groove')
                 cleanup = condition.id == 'light-cleanup'
                 if not isinstance(groove, Mapping) or groove.get('light_cleanup') is not cleanup:

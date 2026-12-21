@@ -84,7 +84,10 @@ Native `aimusic.audio` is the default product path
   manifests verify every cached output; see [renderer/cache contracts](audio-renderer-cache.md).
 - Nondeterministic steps (LLM groove authoring, paid endpoints) sit behind artifact
   boundaries; cache hits are bit-identical.
-- `RunManifest` is extended with audio stage records (prompts, seeds, costs, hashes).
+- Rendering uses a versioned render-only manifest; current execution/scoring
+  observations have a separate bounded `audio.run.json` receipt API. The receipt
+  is not yet automatically emitted by disabled runs; see the
+  [migration contract](audio-renderer-cache.md#stage-identity-migration-offline-scoring-foundation).
 - Budget: `max_endpoint_calls` / `max_usd_estimate` consulted before every paid call.
 
 ### Optional endpoint admission order

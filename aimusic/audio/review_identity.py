@@ -191,6 +191,18 @@ _config = _fields({'render': _render_config, 'stages': _stages, 'paths': _fields
     'mixmaster': _fields({'lufs_targets': _map(_num), 'master_reference': _nullable(_text),
                          'cover_blend': _fields({'enabled': _bool, 'level': _unit, 'highpass_hz': _nonnegative})}),
 })
+# New render-owned shape is separate and closed; do not accept mixed legacy/current fields.
+_render_only_config = _fields({
+    'schema': _enum('aimusic.render-config/2'), 'render': _fields({
+        'backend': _text, 'sample_rate': _number(1, 768000, integer=True),
+        'allow_simple_fallback': _bool, 'routing': _map(_fields({}, {'default': _text, 'microtonal': _text})),
+        'release_tail_sec': _nonnegative, 'mix_peak': _number(0, .95, positive=True),
+    }, {'headroom_dbfs': _num, 'peak_dbfs': _num, 'duration_sec': _nonnegative,
+        'allow_environment_soundfont': _bool, 'stereo_mix': _bool}),
+    'stages': _fields({'render': _bool, 'expressivization': _bool}),
+}, {'groove': _fields({'spec': _groove_spec, 'light_cleanup': _bool})})
+
+
 _selection_fields = {'requested_backend': _text, 'effective_backend': _text, 'fallback_reason': _nullable(_text)}
 _application = _fields({**_selection_fields, 'requested_backend': _enum('native', 'm2a'),
                        'effective_backend': _enum('native', 'm2a')})
@@ -221,22 +233,25 @@ def _selection(value: Mapping[str, Any]) -> None:
 
 def validate_render_identity(config: Any, application: Any, runtime: Any, renderers: Any) -> None:
     """Validate exact provenance shapes and cross-field consistency; never coerce."""
-    for label, check, value in (('effective_config', _config, config), ('application_backend', _application, application),
+    current = isinstance(config, Mapping) and config.get('schema') == 'aimusic.render-config/2'
+    for label, check, value in (('effective_config', _render_only_config if current else _config, config), ('application_backend', _application, application),
                                 ('runtime', _runtime, runtime), ('renderers', _array(_renderer, nonempty=True), renderers)):
         try:
             check(value)
         except ValueError as exc:
             raise ValueError(f'{label}: {exc}') from exc
     scoring = config.get('scoring', {})
-    if 'enabled' in scoring and scoring['enabled'] is not config['stages']['scoring']:
+    if not current and 'enabled' in scoring and scoring['enabled'] is not config['stages']['scoring']:
         raise ValueError('effective_config: scoring: enabled flag contradicts scoring stage')
-    if 'role_overrides' in scoring and config['stages']['scoring']:
+    if not current and 'role_overrides' in scoring and config['stages']['scoring']:
         raise ValueError('effective_config: scoring: legacy profile cannot enable fidelity scoring')
     _selection(application)
     if config['stages']['render'] is not True:
         raise ValueError('render identity requires an enabled render stage')
     if config['stages']['expressivization'] and 'spec' not in config.get('groove', {}):
         raise ValueError('expressivization requires effective groove spec')
+    if current and not config['stages']['expressivization'] and 'groove' in config:
+        raise ValueError('disabled transformation must not carry unused groove settings')
     tracks = set()
     for renderer in renderers:
         _selection(renderer)

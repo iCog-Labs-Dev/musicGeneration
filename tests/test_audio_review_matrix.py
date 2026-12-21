@@ -125,6 +125,10 @@ class TestReviewMatrix(unittest.TestCase):
             on_config = on.to_dict()['effective_config']
             self.assertTrue(on_config['stages']['expressivization'])
             on_config['stages']['expressivization'] = False
+            # Render-only manifests omit settings no disabled transform consumed.
+            self.assertEqual(on_config['schema'], 'aimusic.render-config/2')
+            self.assertNotIn('groove', off.effective_config)
+            on_config.pop('groove')
             self.assertEqual(on_config, off.to_dict()['effective_config'])
             original = MidiEvents.load(out / 'sources/fixture-12/source.mid')
             swung = MidiEvents.load(out / 'renders/groove-on/source.expressive.mid')

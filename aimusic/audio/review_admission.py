@@ -31,7 +31,7 @@ from aimusic.audio.review_bundle import (
     COMMON_GATES, MAX_FILE_BYTES, REQUIRED_METRICS, FileRef, GraphRecord, Metric, RenderNode,
     SourceNode, canonical_bytes, load_json, read_relative, safe_relative,
 )
-from aimusic.audio.review_identity import validate_render_identity
+from aimusic.audio.render_manifest import RENDER_SCHEMA, validate_render_manifest
 from aimusic.audio.scoring.tuning_check import ToneWindow, TuningCheckConfig, TuningReport, analyze_tuning
 
 
@@ -212,8 +212,7 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     manifest = reader.json(f'{out}/render.json')
     if reader.refs[f'{out}/render.json'].sha256 != request.manifest_sha256:
         raise ValueError('render manifest digest mismatch')
-    validate_render_identity(manifest.get('effective_config'), manifest.get('application_backend'),
-                             manifest.get('runtime'), manifest.get('renderers'))
+    manifest_schema = validate_render_manifest(manifest)
     cache_path = f'{out}/stems/cache_manifest.json'
     cache_bytes = reader.read(cache_path)
     if reader.refs[cache_path].sha256 != request.cache_manifest_sha256:
@@ -221,7 +220,8 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     cache = load_json(cache_bytes)
     canonical_bytes(cache)
     _equal(cache.get('fingerprint'), manifest, 'render/cache manifest')
-    if cache.get('schema_version') != 1 or cache.get('complete') is not True or cache.get('key') != fingerprint(manifest):
+    if (cache.get('schema_version') != (2 if manifest_schema == RENDER_SCHEMA else 1)
+            or cache.get('complete') is not True or cache.get('key') != fingerprint(manifest)):
         raise ValueError('incomplete or invalid render cache manifest')
     outputs = cache.get('outputs')
     _preflight_outputs(root / out / 'stems', outputs)
@@ -292,6 +292,9 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     else:
         expressive_sha = identity['midi_sha256']
     _equal(manifest.get('expressive_midi_sha256'), expressive_sha, 'expressive MIDI digest')
+    if manifest_schema == RENDER_SCHEMA and config['stages']['expressivization']:
+        _equal(manifest['transformation']['diff_sha256'], reader.refs[path + '.diff.json'].sha256,
+               'transformation diff digest')
     logical = isolate_source_stems(expressive, analysis=analysis)
     index = reader.json(f'{out}/stems/role_index.json')
     rows, choices = index['stems'], manifest['renderers']
