@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 import math
 import re
 
@@ -122,3 +123,19 @@ def parse_scala(source: str | bytes) -> ScalaScale:
         raise ValueError(f'Scala pitch count declares {count}, found {len(significant) - 2} intervals')
     intervals = tuple(_parse_interval(token, line) for line, token in significant[2:])
     return ScalaScale(significant[0][1], intervals)
+
+
+def write_scala(scale: ScalaScale) -> str:
+    """Return canonical UTF-8-compatible text: cents, LF, one final newline.
+
+    A fixed comment replaces all source comments. Decimal expansion of repr
+    preserves each float exactly on reparse, without exponent notation or the
+    integer-as-ratio ambiguity. This is semantic, not source-text, round-trip.
+    """
+    intervals = []
+    for value in scale.intervals_cents:
+        token = format(Decimal(repr(value)), 'f')
+        if '.' not in token:
+            token += '.0'
+        intervals.append(token)
+    return '\n'.join(('! aimusic Scala scale', scale.description, str(scale.pitch_count), *intervals)) + '\n'

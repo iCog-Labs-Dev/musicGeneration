@@ -72,3 +72,29 @@ class TestScalaParser(unittest.TestCase):
         for text in cases:
             with self.subTest(text=repr(text)[:80]), self.assertRaises(ValueError):
                 parse_scala(text)
+
+
+class TestScalaWriter(unittest.TestCase):
+    def test_canonical_fixtures_round_trip(self):
+        from pathlib import Path
+        from aimusic.theory.scala import parse_scala, write_scala
+        for n in (12, 19):
+            with self.subTest(n=n):
+                fixture = Path(__file__).parent / 'fixtures' / 'scala' / f'{n}edo.scl'
+                expected = fixture.read_bytes()
+                scale = edo_scale(n)
+                self.assertEqual(write_scala(scale).encode('utf-8'), expected)
+                self.assertEqual(parse_scala(expected), scale)
+                self.assertEqual(parse_scala(write_scala(parse_scala(expected))), scale)
+                self.assertEqual(write_scala(parse_scala(expected)), write_scala(scale))
+
+    def test_arbitrary_cents_round_trip_without_scientific_notation(self):
+        from aimusic.theory.scala import parse_scala, write_scala
+        for scale in (ScalaScale('tiny', (0.000001234567890123, 1200.0)),
+                      parse_scala('ratio\n2\n3/2\n2'), edo_scale(31)):
+            text = write_scala(scale)
+            self.assertEqual(parse_scala(text), scale)
+            self.assertEqual(write_scala(parse_scala(text)), text)
+            self.assertTrue(text.endswith('\n'))
+            self.assertNotIn('\r', text)
+            self.assertTrue(all('.' in line for line in text.splitlines()[3:]))
