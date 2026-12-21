@@ -98,3 +98,17 @@ class TestScalaWriter(unittest.TestCase):
             self.assertTrue(text.endswith('\n'))
             self.assertNotIn('\r', text)
             self.assertTrue(all('.' in line for line in text.splitlines()[3:]))
+
+
+class TestScalaDocumentation(unittest.TestCase):
+    def test_documented_scala_examples_parse(self):
+        from pathlib import Path
+        import re
+        from aimusic.theory.scala import parse_scala, write_scala
+        doc = (Path(__file__).parents[1] / 'docs' / 'microtonal-interchange.md').read_text(encoding='utf-8')
+        examples = re.findall(r'```scl\n(.*?)```', doc, re.DOTALL)
+        self.assertTrue(examples)
+        for example in examples:
+            scale = parse_scala(example)
+            self.assertEqual(parse_scala(write_scala(scale)), scale)
+        self.assertIn('not renderer certification', doc)
