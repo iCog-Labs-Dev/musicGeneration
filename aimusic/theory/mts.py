@@ -48,7 +48,7 @@ class MTSFrequency:
         Invalid inputs are rejected rather than clamped.
         """
         if (isinstance(pitch, bool) or not isinstance(pitch, (int, float))
-                or not math.isfinite(pitch) or not 0 <= pitch < 128):
+                or not 0 <= pitch < 128 or not math.isfinite(pitch)):
             raise ValueError('MTS pitch must be finite and in [0,128)')
         semitone = int(pitch)
         fraction = round((pitch - semitone) * 16384)
@@ -92,7 +92,7 @@ def edo_mts_bulk_dump(n: int, base_tuning: float) -> MTSBulkDump:
     if type(n) is not int or n <= 0:
         raise ValueError('MTS EDO division count must be a positive integer')
     if (isinstance(base_tuning, bool) or not isinstance(base_tuning, (int, float))
-            or not math.isfinite(base_tuning) or not 0 <= base_tuning < 128):
+            or not 0 <= base_tuning < 128 or not math.isfinite(base_tuning)):
         raise ValueError('MTS base tuning must be finite and in [0,128)')
     anchor = math.floor(base_tuning + 0.5)
     entries = []

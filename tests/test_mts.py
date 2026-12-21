@@ -62,3 +62,64 @@ class TestMTS(unittest.TestCase):
             data[index] = value
             with self.subTest(index=index), self.assertRaises(ValueError):
                 decode_mts_bulk_dump(data)
+
+
+class TestMTSCorruption(unittest.TestCase):
+    def test_truncation_framing_and_every_single_byte_corruption(self):
+        data = encode_mts_bulk_dump(edo_mts_bulk_dump(19, 60))
+        for size in range(len(data)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                decode_mts_bulk_dump(data[:size])
+        for framed in (b'\xf0' + data + b'\xf7', data + b'\0'):
+            with self.assertRaises(ValueError):
+                validate_mts_bulk_dump(framed)
+        for index in range(len(data)):
+            corrupt = bytearray(data)
+            corrupt[index] ^= 1
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, 'envelope|checksum'):
+                decode_mts_bulk_dump(corrupt)
+
+    def test_non_seven_bit_values_cannot_be_trusted(self):
+        good = list(encode_mts_bulk_dump(edo_mts_bulk_dump(12, 60)))
+        for index in (0, 1, 4, 5, 21, 22, 23, 405):
+            for value in (-1, 128, 255, True, 1.0, float('nan'), float('inf')):
+                corrupt = good.copy()
+                corrupt[index] = value
+                with self.subTest(index=index, value=value), self.assertRaisesRegex(ValueError, '7-bit'):
+                    decode_mts_bulk_dump(corrupt)
+
+    def test_invalid_names_even_with_repaired_checksum(self):
+        good = bytearray(encode_mts_bulk_dump(edo_mts_bulk_dump(19, 60)))
+        for name in (b'a\0b'.ljust(16, b'\0'), b'\x01' + b' ' * 15, b'\x7f' + b' ' * 15):
+            corrupt = good.copy()
+            corrupt[5:21] = name
+            corrupt[-1] = 0
+            for value in corrupt[:-1]:
+                corrupt[-1] ^= value
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'name'):
+                decode_mts_bulk_dump(corrupt)
+
+    def test_nonfinite_out_of_range_and_overflow_sized_pitches_fail_closed(self):
+        for pitch in (-1, 128, float('nan'), float('inf'), -float('inf'), True, 10**1000):
+            with self.subTest(pitch=str(pitch)[:30]), self.assertRaises(ValueError):
+                MTSFrequency.from_midi_pitch(pitch)
+            with self.subTest(base=str(pitch)[:30]), self.assertRaises(ValueError):
+                edo_mts_bulk_dump(19, pitch)
+        for n in (-1, 0, True, 19.0):
+            with self.subTest(n=n), self.assertRaises(ValueError):
+                edo_mts_bulk_dump(n, 60)
+
+    def test_sentinel_remains_no_change_not_a_frequency(self):
+        dump = MTSBulkDump(0, 127, ' ' * 16, (None,) * 128)
+        decoded = decode_mts_bulk_dump(encode_mts_bulk_dump(dump))
+        self.assertEqual(decoded, dump)
+        self.assertTrue(all(entry is None for entry in decoded.entries))
+
+    def test_mts_imports_are_core_only(self):
+        import subprocess
+        import sys
+        code = ('import sys; import aimusic.theory.mts; '
+                'assert not any(n.split(".")[0] in {"torch", "librosa", "mido", "numpy", '
+                '"soundfile", "pretty_midi"} or n.startswith("aimusic.audio") for n in sys.modules)')
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
