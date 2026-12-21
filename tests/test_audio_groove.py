@@ -472,8 +472,12 @@ class TestReviewPublication(unittest.TestCase):
             if os.name == 'nt':
                 from aimusic.audio.windows_native import WindowsAPI
                 operation, replace = 'aimusic.audio.windows_native.WindowsAPI.rename', WindowsAPI.rename
+                rollback = patch('aimusic.audio.publication_windows.WindowsWorkspace.remove_public',
+                                 side_effect=OSError('rollback failed'))
             else:
                 operation, replace = 'os.replace', os.replace
+                rollback = patch('aimusic.audio.publication_posix.PosixWorkspace.remove_public',
+                                 side_effect=OSError('rollback failed'))
             failed = False
 
             def fail_publication_and_rollback(*args, **kwargs):
@@ -485,7 +489,7 @@ class TestReviewPublication(unittest.TestCase):
                     raise OSError('rollback failed')
                 return replace(*args, **kwargs)
 
-            with patch(operation, new=fail_publication_and_rollback):
+            with patch(operation, new=fail_publication_and_rollback), rollback:
                 with self.assertRaisesRegex(OSError, 'recovery files retained'):
                     apply_groove(source, {}, output_path=out)
             self.assertEqual(source.read_bytes(), original)

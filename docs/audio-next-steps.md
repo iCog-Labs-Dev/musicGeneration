@@ -20,8 +20,9 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
   (`[audio-render]`): [all four embedded players worked; rough demos accepted](audio-listening-review.md).
   Human timing comparison is recorded (“No defects heard”); no aesthetic groove
   improvement claimed. [Final integration review is complete](audio-testing.md#final-acceptance-review-114)
-  (**42/42** demo tasks). The subsequent bounded MUS-35 implementation is now
-  verified; MUS-36 remains the next dependency.
+  (**42/42** demo tasks). The subsequent bounded MUS-35 implementation is
+  verified. MUS-36/M2A now has focused asset-free scorer acceptance, while its
+  final full-suite rerun and optional FluidSynth scorer evidence remain pending.
 - [ ] CI reconcile on fixtures
 
 ## P2 — Safe generative loop
@@ -41,8 +42,11 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
 - [x] Add deterministic bounded Scala and MTS interchange while retaining native
   MTS renderer rejection
 
-MUS-35 evidence is complete within these bounded claims. Do not begin MUS-37
-restyle work before MUS-36 offline scorer orchestration is complete.
+MUS-35 evidence is complete within these bounded claims. M2A offline scorer
+orchestration is implemented and focused-accepted; see the
+[dated acceptance record](audio-m2a-acceptance-2026-12-21.md). Do not merge that
+bounded result into M2B or begin MUS-37 restyle work before MUS-36's remaining
+acceptance/reconciliation gates are complete.
 
 ## P4 — M4–M6 / B4
 

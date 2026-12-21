@@ -26,10 +26,13 @@ unaccountable output and wastes paid calls.
 
 M1.5 verification does not certify native MTS synthesis, general MPE,
 polyphonic f0, paid restyle, native Windows synthesis, or production quality.
-MUS-36 retains implemented scoring contracts/profile, canonical targets, and
-snapshot/publication helpers. Rhythm/note DSP acceptance, commands, and scorer
-orchestration remain pending under `complete-midi2audio-offline-fidelity-scorers`;
-M3/MUS-37 remains blocked until that work is complete. M2B is separate.
+M2A now has focused asset-free acceptance for its offline rhythm, monophonic-note,
+and controlled-tuning graph, direct commands, native post-render gate, stage-owned
+cache, receipt, and atomic publication. The [dated evidence](audio-m2a-acceptance-2026-12-21.md)
+records **429 passed, 1 PowerShell-unavailable skip, and 763 subtests**; final
+full-suite rerun and optional FluidSynth scorer acceptance remain pending, so this
+document does not declare MUS-36 complete. M2B perceptual scoring and MUS-37/M3
+remain separate work.
 
 ## Deferred to next quarter
 

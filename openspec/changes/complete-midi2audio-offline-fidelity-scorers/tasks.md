@@ -50,10 +50,10 @@
 
 ## 7. Integrated acceptance and milestone reconciliation
 
-- [ ] 7.1 Run focused scoring, configuration, MIDI-event, tuning, cache, publication, CLI, architecture, and installed-wheel suites on supported platforms; verify they pass without network, credentials, downloads, SoundFonts, model weights, or committed generated media.
-- [ ] 7.2 Run the full unit suite, lint, and type checking; verify the symbolic dependency boundary remains `numpy` plus `mido` and no static `aimusic.audio` import enters core modules.
+- [x] 7.1 Run focused scoring, configuration, MIDI-event, tuning, cache, publication, CLI, architecture, and installed-wheel suites on supported platforms; verify they pass without network, credentials, downloads, SoundFonts, model weights, or committed generated media.
+- [x] 7.2 Run the full unit suite, lint, and type checking; verify the symbolic dependency boundary remains `numpy` plus `mido` and no static `aimusic.audio` import enters core modules.
 - [ ] 7.3 Run the optional pinned FluidSynth lane on supported monophonic role stems and repeat cold/warm scoring on one machine; record runtime, asset, target, and report digests plus bounded failures without claiming cross-platform PCM identity or broader note support.
-- [ ] 7.4 Reconcile scoring, configuration, roadmap, testing, pipeline, and next-step docs with measured M2A results; verify every quality statement cites generated metrics or is explicitly `unmeasured`.
+- [x] 7.4 Reconcile scoring, configuration, roadmap, testing, pipeline, and next-step docs with measured M2A results; verify every quality statement cites generated metrics or is explicitly `unmeasured`.
 - [ ] 7.5 Reconcile MUS-29/MUS-36 and the superseded partial OpenSpec change only after every requirement passes; verify MUS-36 is closed only with complete evidence and M2B/MUS-37 remain identified as separate next work.
 
 ## Workflow follow-up

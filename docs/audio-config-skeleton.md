@@ -99,10 +99,12 @@ remain opt-in rather than enabled by a profile.
 ## Offline fidelity scoring profile
 
 The packaged and repository defaults both declare `fidelity-v1` and retain
-`stages.scoring: false`. Implemented contracts validate configuration and target
-records. Rhythm/note DSP acceptance is pending; enabling this flag is not proof
-that scoring commands or native orchestration are available. The following is
-a loader-validation example, not an executable scoring recipe:
+`stages.scoring: false`. Configuration, canonical targets, rhythm/monophonic-note
+DSP, complete reports, direct commands, and native post-render integration are
+implemented and focused-accepted with synthetic metrics. Enabling the flag is
+still an explicit opt-in, not FluidSynth, polyphonic, aesthetic, or production
+quality certification. The following is a configuration example; direct command
+usage is documented in [audio-scoring-cli.md](audio-scoring-cli.md):
 
 ```yaml
 stages:
@@ -123,7 +125,7 @@ The contract requires hard floors before admission or any future ranking.
 `rhythm_f` denotes onset-match F-score; `notes_f1` denotes bounded monophonic note activity;
 and `tuning_cents_p95` is an upper bound on absolute cents error for separately
 established controlled tuning evidence. `fidelity-v1` forbids scalar weighted
-ranking. The table describes the intended measurement domain, not accepted DSP:
+ranking. The table describes the implemented bounded measurement domain:
 
 | Candidate domain | Rhythm | Notes | Tuning |
 | --- | --- | --- | --- |
@@ -132,8 +134,10 @@ ranking. The table describes the intended measurement domain, not accepted DSP:
 | polyphonic comping | required | unmeasured | unmeasured |
 | rough mix | required | unmeasured unless derived from complete bound stem reports | unmeasured unless derived from complete bound stem reports |
 
-The profile does not perform source separation, general polyphonic
-transcription/f0, CLAP, FAD, mastering, restyling, closed-loop GTTM
+The measured synthetic domain is documented in the
+[dated M2A acceptance record](audio-m2a-acceptance-2026-12-21.md). The profile
+does not perform source separation, general polyphonic transcription/f0, CLAP,
+FAD, mastering, restyling, closed-loop GTTM
 optimization, or `E_host`. Unsupported required evidence fails closed; weights
 are never silently renormalized.
 

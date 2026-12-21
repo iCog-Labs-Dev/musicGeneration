@@ -5,10 +5,11 @@ admission, not general audio quality or musical taste. Implemented library scope
 frozen contracts/profile validation, canonical MIDI targets, bounded snapshots,
 create-only publication helpers, deterministic rhythm/monophonic-note scorers,
 complete graph admission/verification, and direct offline score/verify commands.
-The direct commands have deterministic synthetic and installed-wheel acceptance;
-post-render orchestration and optional native-render acceptance are separate
-lanes, not broadly certified production quality.
-Rhythm/note DSP acceptance is pending for the optional native-render lane.
+The direct commands and native post-render graph have focused, asset-free
+synthetic acceptance; this is not broadly certified production quality. The
+optional FluidSynth lane was refused before rendering because approved asset and
+binding prerequisites were absent, so native FluidSynth scorer acceptance remains
+`unmeasured`; see the [dated M2A record](audio-m2a-acceptance-2026-12-21.md).
 Controlled tuning reuses `tuning_check`; it does not certify polyphonic f0. See
 [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile)
 for its disabled-by-default profile and support matrix.
@@ -180,5 +181,7 @@ rollback](audio-renderer-cache.md#native-post-render-scoring-cache).
 Default positive tuning weight cannot turn unmeasured mix tuning into a pass;
 unsupported domains require a deliberately compatible configuration, not silent
 weight renormalization. Synthetic simple-render tests demonstrate integration
-mechanics only. No optional FluidSynth or native Windows scorer lane was run for
-this integration; simulated Windows handle tests are not native certification.
+mechanics only. The optional FluidSynth attempt stopped at bounded prerequisite validation before
+audio/scoring, and native Windows scorer acceptance is `unmeasured`; simulated
+Windows handle tests are not native certification. See the
+[dated acceptance record](audio-m2a-acceptance-2026-12-21.md).

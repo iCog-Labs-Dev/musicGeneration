@@ -41,11 +41,14 @@ for non-4/4 prog sections.
 
 ## STAGE 5 — Scoring, selection, search
 
-M2A `fidelity-v1` contracts and canonical targets are implemented.
-Rhythm/note DSP acceptance is pending, as are complete report production,
-commands, and post-render integration. The intended domain is offline onset
-fidelity, bounded monophonic notes, and applicable controlled tuning; hard floors
-must precede admission. Unsupported required evidence must fail closed. CLAP/FAD,
+M2A `fidelity-v1` contracts, canonical targets, offline rhythm and monophonic-note
+DSP, controlled-tuning adaptation, complete reports, direct commands, and native
+post-render integration are implemented and focused-accepted with synthetic
+metrics. The domain is reference-onset fidelity, bounded monophonic notes, and
+applicable controlled tuning; hard floors precede admission. Optional FluidSynth
+scorer acceptance remains `unmeasured`; see the
+[dated evidence](audio-m2a-acceptance-2026-12-21.md). Unsupported required
+evidence must fail closed. CLAP/FAD,
 learned transcription, scalar ranking, restyle selection, and paid search are
 deferred to separate changes. See [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile).
 

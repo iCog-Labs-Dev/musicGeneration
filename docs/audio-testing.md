@@ -641,6 +641,22 @@ These results completed only the asset-free cross-lane check. Skips are not nati
 evidence. The subsequently approved asset, native proofs and four-workflow results
 are recorded below; human listening was still pending at this checkpoint.
 
+## M2A offline scorer acceptance (2026-12-21)
+
+The current bounded result is recorded in
+[audio-m2a-acceptance-2026-12-21.md](audio-m2a-acceptance-2026-12-21.md): focused
+asset-free macOS acceptance is **429 passed, 1 PowerShell-unavailable skip, 763
+subtests**; `flake8`/`mypy` are clean across **362 source files**. The first full
+unittest run was **1,878 tests, 63 skipped** with one stale recovery expectation
+that has been corrected, but the final rerun is pending. The optional FluidSynth
+lane refused missing approved asset/binding prerequisites before audio/scoring, so
+native scorer metrics and digests remain `unmeasured`. The separate
+[scorer-specific opt-in procedure](audio-fluidsynth-scoring.md) now supplies an
+exact scoring-enabled cold/repeat/warm command; implementing that procedure is
+not a real native pass. This is M2A evidence only,
+not M2B/MUS-37, native Windows, polyphonic f0/transcription, mastering, aesthetics,
+production quality, or B4 acceptance.
+
 ## Risks
 
 | Risk | Mitigation |
@@ -1090,7 +1106,9 @@ Those bounded requirements are now implemented and verified by the later
 microtonal-integrity change documented above. Polyphonic f0, full offline
 rhythm/note scorer orchestration (MUS-36), restyle (MUS-37),
 mastering/references/breadth (MUS-38), and B4 remain outside this milestone.
-**MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38** is unchanged; MUS-36 is next.
+The historical sequence was **MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38**.
+MUS-36 is now represented by the bounded M2A acceptance record above; MUS-37
+remains separate next work.
 
 ### Documentation-only finalization checks
 

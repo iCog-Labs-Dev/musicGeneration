@@ -19,8 +19,9 @@ The implemented optional audio spine provides analysis, symbolic
 expressivization, and deterministic stems. Its longer-term design adds
 generative restyle → automated scoring → mix/master; those stages are not
 production-quality claims. Offline scoring implements bounded rhythm/monophonic-note evidence and an
-opt-in native post-render gate, with synthetic integration acceptance. Optional
-FluidSynth scorer acceptance remains pending ([status](audio-fidelity-scoring.md)).
+opt-in native post-render gate, with measured synthetic acceptance. The optional
+FluidSynth lane stopped before rendering/scoring on missing approved prerequisites,
+so its scorer acceptance remains `unmeasured` ([dated status](audio-m2a-acceptance-2026-12-21.md)).
 
 The systems meet at exactly one artifact: a **RenderPackage** directory
 (`run_<hash>/`). Integration is a **file contract**, not shared in-memory objects.
