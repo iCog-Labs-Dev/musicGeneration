@@ -12,6 +12,15 @@ import math
 MTS_BULK_LENGTH = 406
 
 
+def _finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _seven_bit(value: int, field: str) -> None:
     if type(value) is not int or not 0 <= value <= 127:
         raise ValueError(f'MTS {field} must be a 7-bit integer')
@@ -47,8 +56,7 @@ class MTSFrequency:
         reserved sentinel is avoided by one quantization step, as in export.
         Invalid inputs are rejected rather than clamped.
         """
-        if (isinstance(pitch, bool) or not isinstance(pitch, (int, float))
-                or not 0 <= pitch < 128 or not math.isfinite(pitch)):
+        if not _finite_number(pitch) or not 0 <= pitch < 128:
             raise ValueError('MTS pitch must be finite and in [0,128)')
         semitone = int(pitch)
         fraction = round((pitch - semitone) * 16384)
@@ -91,9 +99,8 @@ def edo_mts_bulk_dump(n: int, base_tuning: float) -> MTSBulkDump:
     """Build the established EDO key mapping without depending on renderer types."""
     if type(n) is not int or n <= 0:
         raise ValueError('MTS EDO division count must be a positive integer')
-    if (isinstance(base_tuning, bool) or not isinstance(base_tuning, (int, float))
-            or not 0 <= base_tuning < 128 or not math.isfinite(base_tuning)):
-        raise ValueError('MTS base tuning must be finite and in [0,128)')
+    if not _finite_number(base_tuning):
+        raise ValueError('MTS base tuning must be finite')
     anchor = math.floor(base_tuning + 0.5)
     entries = []
     for key in range(128):

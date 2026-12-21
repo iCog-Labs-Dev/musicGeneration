@@ -1,4 +1,5 @@
 """Full MIDI byte goldens captured before extracting the private MTS encoder."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -39,6 +40,27 @@ class TestMTSMidiCompatibility(unittest.TestCase):
                 with self.subTest(n=case['n'], base=case['base'], kind=case['kind']):
                     actual = render_case(case['n'], case['base'], case['kind'], Path(tmp) / 'out.mid')
                     self.assertEqual(actual, bytes.fromhex(case['hex']))
+
+    def test_legacy_finite_anchors_outside_midi_range_remain_byte_identical(self):
+        cases = (
+            (-1.0, (1, 2, 8, 13), '8ceeb889d9bb8b1f5567ec10a59ad226cb1f317e1993bfe0788dcbb65d549fe6'),
+            (128.0, (-1, -2, -8, -13), '317425657d01f26b4351efd3b37c8fc3ea8b36f5cb79a33aa510e271c1cb4dad'),
+            (128.5, (-2, -3, -9, -14), '5a524a2e0ff37982394e971718da392d20ab67e0ccd1145703fa7ccf37a37153'),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for base, heights, expected in cases:
+                with self.subTest(base=base):
+                    edo = EDO(EDOConfig(
+                        n=12, base_tuning=base,
+                        microtonal_rendering_method=MicrotonalRendering.MTS,
+                    ))
+                    notes = [
+                        SymbolicNote(pitch_height=height, start_time=float(i), end_time=float(i + 1))
+                        for i, height in enumerate(heights)
+                    ]
+                    path = Path(tmp) / 'out.mid'
+                    midi_render.render_midi(notes, edo, str(path))
+                    self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
 
     def test_renderer_delegates_to_shared_encoder(self):
         with tempfile.TemporaryDirectory() as tmp, \

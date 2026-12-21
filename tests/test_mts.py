@@ -63,6 +63,15 @@ class TestMTS(unittest.TestCase):
             with self.subTest(index=index), self.assertRaises(ValueError):
                 decode_mts_bulk_dump(data)
 
+    def test_finite_anchor_outside_midi_range_preserves_legacy_mapping(self):
+        identity = edo_mts_bulk_dump(12, 0)
+        self.assertEqual(edo_mts_bulk_dump(12, -1).entries, identity.entries)
+        self.assertEqual(edo_mts_bulk_dump(12, 128).entries, identity.entries)
+        half = edo_mts_bulk_dump(12, 128.5)
+        self.assertIsNone(half.entries[0])
+        self.assertEqual(half.entries[1], MTSFrequency(0, 8192))
+        self.assertEqual(len(encode_mts_bulk_dump(half)), 406)
+
 
 class TestMTSCorruption(unittest.TestCase):
     def test_truncation_framing_and_every_single_byte_corruption(self):
@@ -103,8 +112,9 @@ class TestMTSCorruption(unittest.TestCase):
         for pitch in (-1, 128, float('nan'), float('inf'), -float('inf'), True, 10**1000):
             with self.subTest(pitch=str(pitch)[:30]), self.assertRaises(ValueError):
                 MTSFrequency.from_midi_pitch(pitch)
-            with self.subTest(base=str(pitch)[:30]), self.assertRaises(ValueError):
-                edo_mts_bulk_dump(19, pitch)
+        for base in (float('nan'), float('inf'), -float('inf'), True, 10**1000):
+            with self.subTest(base=str(base)[:30]), self.assertRaises(ValueError):
+                edo_mts_bulk_dump(19, base)
         for n in (-1, 0, True, 19.0):
             with self.subTest(n=n), self.assertRaises(ValueError):
                 edo_mts_bulk_dump(n, 60)
