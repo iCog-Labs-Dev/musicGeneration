@@ -29,7 +29,7 @@
 
 - [x] 4.1 Run focused theory, MIDI export, tuning, orchestrator/admission, architecture, and RenderPackage tests; verify all pass without network access, paid endpoints, external assets, generated media, or secrets.
 - [x] 4.2 Run the core unit suite, flake8, mypy, and the asset-free Windows-compatible test selection; verify all configured quality gates pass and no suppression, skip, dependency, or claim boundary was weakened.
-- [ ] 4.3 Reconcile `docs/audio-next-steps.md`, roadmap/decision references, and the MUS-29/MUS-35 Linear updates with the verified result; verify MUS-35 is closed only if every requirement passes and MUS-36 is identified as the next dependency.
+- [x] 4.3 Reconcile `docs/audio-next-steps.md`, roadmap/decision references, and the MUS-29/MUS-35 Linear updates with the verified result; verify MUS-35 is closed only if every requirement passes and MUS-36 is identified as the next dependency.
 
 ## Workflow follow-up
 
