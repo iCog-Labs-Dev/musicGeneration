@@ -115,3 +115,40 @@ Takeaways:
   `proposal_budget` parameter.
 - `LayerBuildDiagnostics` gained `legal_candidate_count`, `scored_candidate_count`,
   `scored_edge_count`, and `retained_edge_count`.
+
+## KR4 update · proposal ordering
+
+The earlier benchmark table records the shuffled depth-first search. With
+prior-guided proposals or a prescribed chord, the generator now visits
+the current meter, key and groove across roles and boundaries before
+expanding any one branch's full chord catalogue. For an open chart,
+each such branch also gets a chance to propose another chord. Subsequent
+branches favor single changes at strong boundaries, including alternative
+grooves and modulations. Shuffling still breaks ties. Explicit section
+steering keeps its existing priority order.
+
+The generator defers combinations of meter, position, boundary, role,
+groove and key IDs. It constructs complete proposals lazily. The consumer
+takes at most the configured number, including rejected proposals, without
+requesting an extra item. Existing chord shortlisting may still use prior
+queries of its own. The proposal cap counts raw successors and does not
+bound every internal operation. The default remains 256 and the two genre
+presets still use 96. No relaxation of transition legality, change to
+prior weights or increase in retained outdegree is involved.
+
+For a reference top eight E and a bounded top eight B, recall is
+`len(E & B) / 8`. Regret is the difference between their mean scores.
+The benchmark reports diversity as the mean fraction of differing
+non-metric fields across pairs. The reference run must finish before its
+safety cap. The tiny vocabulary and standard benchmark use the deterministic
+placeholder prior and one starting state each. Both reached 1.0 mean recall
+at 96 and 256 in the measured 8- and 10-seed sweeps. The regression tests
+require at least 0.90 mean recall at the default. These measurements do
+not establish the same result for arbitrary learned scoring functions.
+
+For trained genre runs, evaluate the fixed-chart proposal pool with the
+actual first-pass transition scores and feasibility costs. Also report
+membership after the optional groove reservation separately. That step
+may purposely trade a higher-ranked duplicate for another groove. Check
+realized music independently because both the layer cut and bridge
+sampling can change the result.

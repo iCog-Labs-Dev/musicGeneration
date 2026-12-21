@@ -19,7 +19,7 @@ from aimusic.core.config import SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, EndpointDistribution, Layer
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies, build_tonal_context
-from aimusic.planning.candidates import get_valid_next_states
+from aimusic.planning.candidates import DEFAULT_PROPOSAL_BUDGET, get_valid_next_states
 from aimusic.planning.graph import build_sparse_graph
 from aimusic.planning.sb import build_sb_problem, sample_bridge_path, solve_sb
 from aimusic.scoring.priors import NeuralPrior
@@ -64,6 +64,17 @@ class TestDMaxControlsRetainedEdgesOnly(unittest.TestCase):
             beat=3, key="C", chord="G7", role="prep",
             head="upper_approach", groove="straight_8ths",
         )
+
+    def test_raw_budget_never_requests_an_extra_successor(self):
+        from unittest.mock import patch
+
+        def bounded():
+            yield self.prev
+            raise AssertionError("Read beyond the raw proposal limit")
+
+        with patch("aimusic.planning.candidates._candidate_generator", return_value=bounded()):
+            result, _ = get_valid_next_states(self.prev, 4, RNGKey(1), 8, proposal_budget=1)
+        self.assertEqual(result.proposed_count, 1)
 
     def test_candidate_pool_is_identical_across_d_max_values(self):
         results = []
@@ -180,6 +191,8 @@ class TestTinyVocabularyRecall(unittest.TestCase):
             prior=self.prior, proposal_budget=proposal_budget,
             prior_guided_proposals=True,
         )
+        if proposal_budget == 10_000:
+            self.assertLess(result.proposed_count, proposal_budget)
         return set(result.states[:k])
 
     def test_recall_improves_with_proposal_budget(self):
@@ -188,7 +201,7 @@ class TestTinyVocabularyRecall(unittest.TestCase):
         self.assertGreaterEqual(len(ground_truth), k)
 
         seeds = range(8)
-        budgets = (30, 120, 900)
+        budgets = (8, 30, 96, 120, SBConfig().proposal_budget, 900)
         recalls_by_budget = {}
         for budget in budgets:
             recalls = []
@@ -197,15 +210,79 @@ class TestTinyVocabularyRecall(unittest.TestCase):
                 recalls.append(len(candidate_top_k & ground_truth) / k)
             recalls_by_budget[budget] = sum(recalls) / len(recalls)
 
-        # This corpus has many near-tied transitions (see the ADR-005
-        # benchmark), so exact top-k recall is naturally modest at small
-        # budgets -- but it must climb monotonically as the proposal budget
-        # grows. That monotonic trend, not any single absolute number, is
-        # the quality/runtime tradeoff REQ-13 asks callers to be able to see.
+        # The bounded search can reach the ceiling before the largest budget.
+        # Enforce KR4 explicitly, retaining the tight-budget sensitivity check.
+        self.assertGreaterEqual(recalls_by_budget[SBConfig().proposal_budget], .90)
+        self.assertGreaterEqual(recalls_by_budget[96], .90)
         ordered_recalls = [recalls_by_budget[b] for b in budgets]
         self.assertEqual(ordered_recalls, sorted(ordered_recalls))
         self.assertGreater(recalls_by_budget[budgets[-1]], recalls_by_budget[budgets[0]])
-        self.assertGreaterEqual(recalls_by_budget[budgets[-1]], 0.4)
+        self.assertEqual(DEFAULT_PROPOSAL_BUDGET, SBConfig().proposal_budget)
+
+    def test_continuity_order_preserves_exhaustive_support(self):
+        def exhaustive(guided):
+            result, _ = get_valid_next_states(
+                self.prev, 0, RNGKey(17), 8, self.style, self.vocabs, self.prior,
+                prior_guided_proposals=guided, proposal_budget=10_000,
+            )
+            self.assertLess(result.proposed_count, 10_000)
+            return result
+
+        plain, ordered = exhaustive(False), exhaustive(True)
+        self.assertEqual(plain.proposed_count, ordered.proposed_count)
+        self.assertEqual(set(plain.states), set(ordered.states))
+        self.assertCountEqual(plain.rejections, ordered.rejections)
+
+    def test_standard_reference_at_default_budget(self):
+        from scripts.benchmark_proposal_budget import GROUND_TRUTH_BUDGET, SEEDS, TOP_K, _top_k
+
+        reference, score, _ = _top_k(proposal_budget=GROUND_TRUTH_BUDGET, seed=0)
+        recalls = []
+        for seed in SEEDS:
+            selected, bounded_score, _ = _top_k(proposal_budget=DEFAULT_PROPOSAL_BUDGET, seed=seed)
+            self.assertLessEqual(bounded_score, score + 1e-9)
+            recalls.append(len(reference & selected) / TOP_K)
+        self.assertGreaterEqual(sum(recalls) / len(recalls), .90)
+
+    def test_chart_downbeats_retain_grooves_and_modulations(self):
+        style = StyleConfig(allowed_meters=("5/4", "7/8"))
+        vocab = build_tonal_context(12, style).vocabularies
+        for meter, last in (("5/4", 4), ("7/8", 6)):
+            source = state(meter=meter, beat=last, role="prep", vocabs=vocab)
+            chord = vocab.chords.token_for_label("G7").id
+
+            def generate(budget, seed, rank):
+                result, _ = get_valid_next_states(
+                    source, last, RNGKey(seed), 8, style, vocab, self.prior,
+                    form_meter_id=source.meter_id, form_chord_id=chord,
+                    proposal_budget=budget, prior_guided_proposals=rank,
+                )
+                return result
+
+            reference = generate(10000, 0, True)
+            self.assertLess(reference.proposed_count, 10000)
+            top = set(reference.states[:8])
+            families = {vocab.grooves.token_for_id(s.groove_id).family for s in reference.states}
+            self.assertGreater(len(families), 1)
+            for seed in range(8):
+                with self.subTest(meter=meter, seed=seed):
+                    # Chart presets rank at the graph stage, after the raw cut.
+                    result = generate(96, seed, False)
+                    self.assertEqual(result.proposed_count, 96)
+                    self.assertGreaterEqual(len(top.intersection(result.states)) / 8, .90)
+                    self.assertEqual({s.chord_id for s in result.states}, {chord})
+                    self.assertGreater(len({s.key_id for s in result.states}), 1)
+                    self.assertEqual({vocab.grooves.token_for_id(s.groove_id).family
+                                      for s in result.states}, families)
+
+    def test_default_budget_preserves_harmonic_alternatives(self):
+        result, _ = get_valid_next_states(
+            self.prev, 0, RNGKey(73), 8, self.style, self.vocabs, self.prior,
+            prior_guided_proposals=True,
+        )
+        self.assertEqual(result.proposed_count, DEFAULT_PROPOSAL_BUDGET)
+        self.assertGreater(len({s.chord_id for s in result.states}), 1)
+        self.assertGreater(len({s.groove_id for s in result.states}), 1)
 
 
 class TestSeedSensitivityDistinguishesSupportFromBridgeVariance(unittest.TestCase):

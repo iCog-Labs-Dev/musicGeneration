@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache, partial
+from itertools import islice
 from typing import TYPE_CHECKING, Iterator, Mapping, Optional, Sequence, Tuple
 if TYPE_CHECKING:
     from aimusic.planning.plans import PlanningSection
@@ -628,7 +629,9 @@ def _candidate_generator(
     boundary_cap: int = 3,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
+    filter_illegal_grooves: bool = False,
     form_join: bool = False,
+    prioritize_continuity: bool = False,
 ) -> Iterator[BeatState]:
     """Yields candidate states iteratively to avoid combinatorial memory explosions."""
     cache = neighbor_cache or NeighborCache(vocabs)
@@ -689,50 +692,112 @@ def _candidate_generator(
     sec_arg = sec if section_guided_proposals else None
     meters = ((form_meter_id,) if form_meter_id is not None else
               propose_meter_ids(prev_state, style, vocabs, section=sec_arg))
-    for meter_id in _shuffled_prioritized(meters, sec_meter_ids):
-        beat_in_bar = _next_beat_index(prev_state, meter_id, vocabs)
-        for bound_lvl in _shuffled_prioritized(
-            propose_boundary_levels(
-                prev_state,
-                meter_id,
-                beat_in_bar,
-                vocabs,
-                section_view=section_view,
-                section=sec,
-                section_guided_proposals=section_guided_proposals,
-                t=t,
-                form_join=form_join,
-            ),
-            sec_boundary_ids,
-        ):
-            if bound_lvl > boundary_cap:
+
+    def prefixes() -> Iterator[tuple[int, int, int, int, int, int]]:
+        for meter_id in _shuffled_prioritized(meters, sec_meter_ids):
+            beat_in_bar = _next_beat_index(prev_state, meter_id, vocabs)
+            for bound_lvl in _shuffled_prioritized(
+                propose_boundary_levels(
+                    prev_state,
+                    meter_id,
+                    beat_in_bar,
+                    vocabs,
+                    section_view=section_view,
+                    section=sec,
+                    section_guided_proposals=section_guided_proposals,
+                    t=t,
+                    form_join=form_join,
+                ),
+                sec_boundary_ids,
+            ):
+                if bound_lvl > boundary_cap:
+                    continue
+                if style.strict_phrase_grid and meter_id != prev_state.meter_id and bound_lvl < 2:
+                    continue
+                roles = propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs, section=sec_arg)
+                for role_id in _shuffled_prioritized(roles, sec_role_ids):
+                    grooves = propose_groove_ids(prev_state, bound_lvl, role_id, vocabs, section=sec_arg)
+                    for groove_id in _shuffled_prioritized(grooves, sec_groove_ids):
+                        # A family change needs a boundary. Enumerating its chord/head
+                        # product can exhaust the entire budget for a shared start state.
+                        if filter_illegal_grooves and bound_lvl == 0 and (
+                            vocabs.grooves.token_for_id(groove_id).family
+                            != vocabs.grooves.token_for_id(prev_state.groove_id).family
+                        ):
+                            continue
+                        for key_id in _shuffled_prioritized(
+                            propose_key_ids(
+                                prev_state, bound_lvl, role_id, vocabs, edo=edo, section=sec_arg, tonal_metric=tonal_metric
+                            ),
+                            sec_key_ids,
+                        ):
+                            yield meter_id, beat_in_bar, bound_lvl, role_id, groove_id, key_id
+
+    def expand(prefix: tuple[int, int, int, int, int, int], chords: Sequence[int]) -> Iterator[BeatState]:
+        meter, beat, boundary, role, groove, tonic = prefix
+        for chord in _shuffled_prioritized(chords):
+            heads = cache.head_ids(chord, meter, beat, boundary, role)
+            for head in _shuffled_prioritized(heads):
+                yield BeatState(meter, beat, boundary, tonic, chord, role, head, groove)
+
+    # Visit a representative chord across roles and boundaries before
+    # expanding the chord catalogue of a single shuffled prefix. Postpone
+    # modulation, but keep alternative grooves in the home-key pass.
+    ordered = prioritize_continuity and not section_guided_proposals
+    deferred = []
+    primary = prev_state.chord_id if form_chord_id is None else form_chord_id
+    for prefix in prefixes():
+        meter, beat, boundary, role, groove, tonic = prefix
+        if not ordered:
+            chords = ((form_chord_id,) if form_chord_id is not None else propose_chord_ids(
+                prev_state, tonic, meter, beat, boundary, role, groove, prior, context,
+                vocabs, edo=edo, tonal_metric=tonal_metric,
+            ))
+            yield from expand(prefix, chords)
+            continue
+        if meter == prev_state.meter_id and tonic == prev_state.key_id and groove == prev_state.groove_id:
+            yield from expand(prefix, (primary,))
+        deferred.append(prefix)
+
+    # Only prefix IDs are deferred. Never construct or score the unvisited
+    # chord/head products. Equal-priority groups retain seeded shuffle order.
+    def priority(group: tuple[int, int, int, int, int, int]) -> tuple[bool, bool, bool, int]:
+        meter, _, boundary, _, groove, tonic = group
+        return meter != prev_state.meter_id, tonic != prev_state.key_id, groove != prev_state.groove_id, -boundary
+
+    # Without a chart, also explore harmonic motion before a large set
+    # of key/groove combinations can fill the beam with one chord.
+    remaining = {}
+    if form_chord_id is None:
+        for prefix in deferred:
+            if any(priority(prefix)[:3]):
                 continue
-            if style.strict_phrase_grid and meter_id != prev_state.meter_id and bound_lvl < 2:
+            meter, beat, boundary, role, groove, tonic = prefix
+            chords = propose_chord_ids(prev_state, tonic, meter, beat, boundary, role, groove,
+                                       prior, context, vocabs, edo=edo, tonal_metric=tonal_metric)
+            others = _shuffled_prioritized(tuple(c for c in chords if c != primary))
+            remaining[prefix] = others[1:]
+            yield from expand(prefix, others[:1])
+
+    # Give key changes at strong boundaries a turn before exhausting the
+    # home-key product. Prefer changing one dimension at a time.
+    def exploration(group: tuple[int, int, int, int, int, int]) -> tuple[bool, int, int, bool]:
+        meter_change, modulation, groove_change, boundary_rank = priority(group)
+        return meter_change, int(modulation) + int(groove_change), boundary_rank, modulation
+
+    deferred.sort(key=exploration)
+    for prefix in deferred:
+        if any(priority(prefix)[:3]):
+            yield from expand(prefix, (primary,))
+    if form_chord_id is None:
+        for prefix in deferred:
+            if prefix in remaining:
+                yield from expand(prefix, remaining[prefix])
                 continue
-            for role_id in _shuffled_prioritized(propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs, section=sec_arg), sec_role_ids):
-                for groove_id in _shuffled_prioritized(propose_groove_ids(prev_state, bound_lvl, role_id, vocabs, section=sec_arg), sec_groove_ids):
-                    for key_id in _shuffled_prioritized(
-                        propose_key_ids(
-                            prev_state, bound_lvl, role_id, vocabs,edo=edo,section=sec_arg,tonal_metric=tonal_metric
-                        ),
-                      sec_key_ids,
-                    ):
-                        chord_ids = ((form_chord_id,) if form_chord_id is not None else propose_chord_ids(
-                            prev_state, key_id, meter_id, beat_in_bar, bound_lvl,
-                            role_id, groove_id, prior, context, vocabs, edo=edo, tonal_metric=tonal_metric
-                        ))
-                        for chord_id in _shuffled_prioritized(chord_ids):
-                            for head_id in _shuffled_prioritized(cache.head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id)):
-                                yield BeatState(
-                                    meter_id=meter_id,
-                                    beat_in_bar=beat_in_bar,
-                                    boundary_lvl=bound_lvl,
-                                    key_id=key_id,
-                                    chord_id=chord_id,
-                                    role_id=role_id,
-                                    head_id=head_id,
-                                    groove_id=groove_id,
-                                )
+            meter, beat, boundary, role, groove, tonic = prefix
+            chords = propose_chord_ids(prev_state, tonic, meter, beat, boundary, role, groove,
+                                       prior, context, vocabs, edo=edo, tonal_metric=tonal_metric)
+            yield from expand(prefix, tuple(c for c in chords if c != primary))
 
 
 DEFAULT_PROPOSAL_BUDGET = 256
@@ -763,6 +828,7 @@ def get_valid_next_states(
     boundary_cap: int = 3,
     form_meter_id: Optional[int] = None,
     form_chord_id: Optional[int] = None,
+    filter_illegal_grooves: bool = False,
     form_join: bool = False,
 ) -> tuple[CandidateGenerationResult, RNGKey]:
     """Generate a bounded pool of legal BeatState successors for one source state.
@@ -842,18 +908,17 @@ def get_valid_next_states(
         key_state,
         neighbor_cache=neighbor_cache, boundary_cap=boundary_cap,
         form_meter_id=form_meter_id,
-        form_chord_id=form_chord_id,
+        form_chord_id=form_chord_id, filter_illegal_grooves=filter_illegal_grooves,
         form_join=form_join,
         section_view=effective_sec_view,
         section=sec,
         section_guided_proposals=effective_section_guided,
         t=t,
         tonal_metric=tonal_metric,
+        prioritize_continuity=prior_guided_proposals or form_chord_id is not None,
     )
 
-    for candidate in candidate_gen:
-        if proposed_count >= resolved_budget:
-            break
+    for candidate in islice(candidate_gen, resolved_budget):
         proposed_count += 1
 
         # 2. Deduplicate.
@@ -1026,6 +1091,7 @@ class MetricBoundCandidates:
         boundary_cap: int = 3,
         form_meter_id: Optional[int] = None,
         form_chord_id: Optional[int] = None,
+        filter_illegal_grooves: bool = False,
         form_join: bool = False,
     ) -> tuple[CandidateGenerationResult, RNGKey]:
         return get_valid_next_states(
@@ -1033,5 +1099,5 @@ class MetricBoundCandidates:
             context, edo, proposal_budget, prior_guided_proposals,
             neighbor_cache=self.neighbor_cache, boundary_cap=boundary_cap,
             tonal_metric=self.tonal_metric, form_meter_id=form_meter_id,
-            form_chord_id=form_chord_id, form_join=form_join,
+            form_chord_id=form_chord_id, form_join=form_join, filter_illegal_grooves=filter_illegal_grooves,
         )

@@ -120,6 +120,21 @@ class TestHardGatingRules(unittest.TestCase):
 
 
 class TestCandidateGeneration(unittest.TestCase):
+    def test_shared_support_budget_is_spent_on_legal_groove_families(self):
+        # This stream visits a cross-family change first. Without the filter,
+        # its chord/head combinations exhaust the weak-beat proposal budget.
+        source = state(role="prep")
+        result, _ = get_valid_next_states(
+            source, 0, RNGKey(1), 8, proposal_budget=48,
+            form_meter_id=source.meter_id, filter_illegal_grooves=True,
+        )
+        self.assertTrue(result.states)
+        self.assertLessEqual(result.proposed_count, 48)
+        self.assertTrue(all(is_legal_transition(source, s, StyleConfig(), VOCABS)[0]
+                            for s in result.states))
+        self.assertFalse(any(r.reason == "groove_family_change_requires_boundary"
+                             for r in result.rejections))
+
     def setUp(self):
         self.style = StyleConfig(
             allowed_meters=("4/4", "5/4", "7/4"),
