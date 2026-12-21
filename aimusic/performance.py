@@ -37,7 +37,7 @@ def realize_performance(
     tick = 0
     for i, (state, p) in enumerate(zip(path[:-1], pulses, strict=True)):
         name = motif_for(state, p, vocab)
-        cell = CELLS[name]
+        cell = p.cell or CELLS[name]
         pc = _head(state, vocab, harmony, i, edo)
         center = round((68 + 12 * p.tension) * edo / 12)
         anchor = min(range(low + (pc - low) % edo, high + 1, edo),
@@ -81,8 +81,8 @@ def audit_performance(score, path, vocab, form, harmony, edo=12):
     tick = cursor = 0
     previous_end = 0
     for i, (state, pulse) in enumerate(zip(path[:-1], form.pulses, strict=True)):
-        motif = motif_for(state, pulse, vocab)
-        cell = CELLS[motif]
+        motif = pulse.realized_motif or motif_for(state, pulse, vocab)
+        cell = pulse.cell or CELLS[motif]
         stop = tick + pulse.ticks
         begin = cursor
         while cursor < len(notes) and notes[cursor].ton < stop:
@@ -112,7 +112,11 @@ def audit_performance(score, path, vocab, form, harmony, edo=12):
                          tension=pulse.tension, energy=pulse.energy, density=pulse.density,
                          planned=len(cell.onsets), actual=len(actual), matched=fits))
         tick = stop
-    return dict(genre=form.genre, planned_attacks=sum(r["planned"] for r in rows), actual_attacks=len(notes),
+    phrases = [dict(pulse=i, bars=p.phrase_bars, function=p.phrase_function, motif=p.phrase_motif,
+                    transform=p.transformation, riff=p.riff)
+               for i, p in enumerate(form.pulses) if p.phrase_bars]
+    return dict(genre=form.genre, **({"phrases": phrases, "phrase_iterations": form.phrase_iterations}
+                                  if phrases else {}), planned_attacks=sum(r["planned"] for r in rows), actual_attacks=len(notes),
                 heads=heads, matched_heads=matches, rests=rests, preserved_rests=spaces,
                 exact_pulses=exact, total_pulses=len(rows), extra_attacks=len(notes)-cursor,
                 motifs=dict(Counter(r["motif"] for r in rows)), pulses=rows)

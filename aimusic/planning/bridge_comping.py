@@ -73,6 +73,31 @@ def _figures(width, prog, entry, last):
             and all(0 < length <= width-pos for pos, length in v)}
 
 
+def _groove_figure(width, prog, pattern, sync, entry):
+    """One complementary attack figure, local to this chord span."""
+    if width < 6:
+        return {}
+    if pattern in ("half-time", "half-time pedal"):
+        pos = 0 if entry else width // 2
+        return {"late pad": ((pos, width - pos),)}
+    displaced = sync or pattern in ("broken funk", "displaced accents")
+    first = 0 if entry else 1 if displaced else 2
+    last = width - (3 if displaced else 2)
+    if last <= first + 1:
+        return {}
+    return {"riff reply" if prog else "pocket reply": ((first, 2), (last, 2))}
+
+
+def _groove_score(cell, function, sync, pattern):
+    reply = cell.rhythm in ("riff reply", "pocket reply", "late pad")
+    offbeat = any(pos % 2 for pos, _ in cell.attacks)
+    sparse = len(cell.pitches) <= 3
+    busy = sync or pattern in ("driving sixteenths", "sixteenth funk", "broken funk", "displaced accents")
+    return (1.1 * reply + .75 * (offbeat == sync) + .8 * (sparse == busy)
+            + .9 * (function == "call" and cell.rhythm == "answer")
+            + .85 * (function == "resolve" and len(cell.attacks) == 1))
+
+
 def _motion(a, b, edo):
     """Symmetric closest-voice distance handles changes in chord size."""
     def distance(x, y):
@@ -120,7 +145,7 @@ def _sustain(cell, ensemble, edo):
 
 def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularies,
                    form: Performance, harmony: tuple[HarmonyChord, ...], key: RNGKey,
-                   *, edo: int = 12) -> tuple[Score, dict]:
+                   *, edo: int = 12, groove_plan: dict | None = None) -> tuple[Score, dict]:
     """One layer per sounding chord span, splitting bars at every chart change."""
     count = len(form.pulses)
     if not count or len(path) != count+1 or (harmony and len(harmony) != count):
@@ -140,8 +165,13 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
     edges: list[tuple[Edge, ...]] = []
     spans: list[tuple[int, int, int, str, float]] = []
     sustained = []
+    patterns = [row["pattern"] for row in (groove_plan or {}).get("phrases", ()) for _ in range(row["bars"])]
+    bar = -1
+    contexts = []
     fallback = {"maj": (4, 11, 2, 7), "min": (3, 10, 2, 7), "7": (4, 10, 9, 2), "dim": (3, 9, 6, 0)}
     for i, j in zip(cuts, cuts[1:]):
+        if i == 0 or path[i].beat_in_bar == 0:
+            bar += 1
         start, stop = starts[i], starts[j]
         if stop <= original[0].ton:
             continue  # retain the opening keyboard rest
@@ -155,7 +185,15 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
         final = j == count
         if final:
             voices = [voices[0 if prog else 2]]
-        figures = _figures((stop-start)//slot, prog, form.pulses[i].entry or not spans, final)
+        entry = form.pulses[i].entry or not spans
+        width = (stop-start)//slot
+        figures = _figures(width, prog, entry, final)
+        function = form.pulses[i].phrase_function
+        pattern = patterns[bar] if patterns else ""
+        sync = any(vocab.grooves.token_for_id(s.groove_id).family == "syncopated" for s in path[i:j])
+        if function and not final:
+            figures.update(_groove_figure(width, prog, pattern, sync, entry))
+        contexts.append(dict(pattern=pattern, syncopated=sync, function=function) if function else {})
         options = tuple(Comp(state.meter_id, state.beat_in_bar, state.boundary_lvl, state.key_id,
                              state.chord_id, state.role_id, state.head_id, state.groove_id, name, pitches, rhythm, hits)
                         for name, pitches in voices for rhythm, hits in figures.items())
@@ -164,6 +202,9 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
         energy = mean(p.energy for p in form.pulses[i:j])
         tension = mean(p.tension for p in form.pulses[i:j])
         scores = {c: _local(c, group, energy, tension, prog, slot, edo) for c in options}
+        if function and not final:
+            for c in options:
+                scores[c] += _groove_score(c, function, sync, pattern)
         held = {}
         if form.ensemble_groove:
             for c in options:
@@ -182,7 +223,7 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
     if not solution.trace.converged:
         raise RuntimeError("Comping bridge failed to converge.")
     sample, _ = sample_bridge_path(solution.to_bridge(), key.derive("keyboard.bridge"))
-    rows = []
+    rows: list[dict] = []
     for (i, start, stop, label, energy), cell, held in zip(spans, sample.path[1:], sustained, strict=True):
         if not isinstance(cell, Comp):
             raise TypeError("Expected a comping state after the initial layer.")
@@ -201,7 +242,7 @@ def bridge_comping(score: Score, path: tuple[BeatState, ...], vocab: Vocabularie
                 velocity = round((65 if prog else 71) + 19*energy + 5*(pos == 0) - 3*v)
                 backing.append(NoteEvent(tick, end, pitch, velocity*gain/127, track="comping"))
         rows.append(dict(pulse=i, chord=label, voicing=cell.voicing, pitches=cell.pitches,
-                         rhythm=cell.rhythm, attacks=cell.attacks,
+                         rhythm=cell.rhythm, attacks=cell.attacks, **contexts[len(rows)],
                          **({"keys_level": level, "sustained": lower} if form.ensemble_groove else {})))
     return replace(score, note_events=tuple(sorted(backing, key=lambda n: (n.ton, n.track, n.h)))), {
         "iterations": solution.trace.iterations, "spans": rows,

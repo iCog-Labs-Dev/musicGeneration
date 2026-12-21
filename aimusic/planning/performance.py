@@ -54,6 +54,13 @@ class Pulse:
     hook: str = ""
     lead_level: float = 1.
     keys_level: float = 1.
+    cell: Cell | None = None
+    realized_motif: str = ""
+    phrase_function: str = ""
+    phrase_motif: str = ""
+    transformation: str = ""
+    riff: str = ""
+    phrase_bars: int = 0
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,7 @@ class Performance:
     genre: str
     pulses: tuple[Pulse, ...]
     ensemble_groove: bool = False
+    phrase_iterations: int = 0
 
     def sections(self) -> tuple[PlanningSection, ...]:
         """Expose default performance curves to the structural scoring terms too."""
