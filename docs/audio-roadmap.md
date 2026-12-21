@@ -15,7 +15,7 @@ unaccountable output and wastes paid calls.
 |-----------|--------------|----------------|---------------|
 | **M0 — Contract** | `render_package`, structure schema v1, DECISIONS, extras packaging, architecture tests, fixture path | `generate` emits valid RenderPackage; dependency-rule tests pass; core install has no torch | **PR1 (this)** |
 | **M1 — Deterministic spine** | `from_score`/`from_midi`/`reconcile`; groove spec+apply; fluidsynth/simple render; orchestrator+cache; CLI `expressivize` | Fixture MIDI → grooving stems; property tests on offsets; reconcile within tolerance | PR2–PR3 |
-| **M1.5 — Microtonal spine (B3)** | `theory.edo` scala/MTS helpers; `render/tuning.py`; tuning_check | 19-EDO stem f0s within ~5¢ of lattice | PR4 |
+| **M1.5 — Microtonal spine (B3)** | EDO-generic Scala/MTS interchange; `render/tuning.py`; controlled tuning check; fail-closed endpoint admission | Canonical interchange passes; native MTS rejects; controlled monophonic 19-EDO passes <=5¢ per tone and flattened control rejects | PR4 (verified) |
 | **M2A — Offline fidelity** | deterministic rhythm/monophonic notes/applicable tuning; corruption suite | Supported metrics degrade under known corruptions and enforce hard floors | PR4 |
 | **M2B — Perceptual scoring** | optional CLAP/FAD and ranking contract | Separately accepted learned-metric evidence | Later |
 | **M3 — One endpoint E2E** | RestyleEndpoint + Stable Audio; chunking on `boundary_lvl`; prompts; search+budget; vcrpy | Best candidate per stem without human input, inside budget, from fixtures | PR5 |
@@ -23,6 +23,11 @@ unaccountable output and wastes paid calls.
 | **M5 — Breadth** | Suno cover blend; MusicGen search branch; GrooVAE drums (flagged); inpaint | Cover blend improves objective on ≥1 fixture without breaching floors | Later |
 | **M6a — Single-ref seams** | host analysis; lattice re-quant; single_ref/mixfit scores; profile | Self-consistency fixture; lattice re-quant near no-op on aligned input | Later |
 | **Hardening** | Docs consolidation; CI budget; next-quarter B4/closed-loop scope | Fluidsynth-only E2E fixture under ~60s in CI | Later |
+
+M1.5 verification does not certify native MTS synthesis, general MPE,
+polyphonic f0, paid restyle, native Windows synthesis, or production quality.
+MUS-36 offline scorer orchestration is the next dependency; M3/MUS-37 remains
+blocked until that scorer work is complete.
 
 ## Deferred to next quarter
 

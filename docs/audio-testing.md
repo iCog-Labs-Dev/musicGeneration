@@ -1084,12 +1084,13 @@ an audition of every isolated stem, aesthetic groove improvement, full envelope
 decay, mastered quality, full rhythm/notes scores or CLAP/FAD. Mono reference
 measurements do not certify every polyphonic note.
 
-**Handoff:** MUS-34 completion **may be proposed** on this evidence; no Linear
-mutation is made. **MUS-35 remains partial**: Scala/MTS helpers and pre-endpoint
-diffusion gating are still outstanding. Polyphonic f0, later full scorers/CLAP/FAD
-(MUS-36), restyle (MUS-37), mastering/references/breadth (MUS-38), and B4 remain
-outside this milestone. **MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38** is unchanged;
-partial MUS-35 does not unblock later tickets. No push, PR, upload or archive.
+**Historical handoff:** At the 2026-11-02 demo checkpoint, MUS-35 was partial
+because Scala/MTS helpers and pre-endpoint diffusion gating were outstanding.
+Those bounded requirements are now implemented and verified by the later
+microtonal-integrity change documented above. Polyphonic f0, full offline
+rhythm/note scorer orchestration (MUS-36), restyle (MUS-37),
+mastering/references/breadth (MUS-38), and B4 remain outside this milestone.
+**MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38** is unchanged; MUS-36 is next.
 
 ### Documentation-only finalization checks
 

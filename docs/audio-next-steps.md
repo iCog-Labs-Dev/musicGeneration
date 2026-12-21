@@ -20,7 +20,8 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
   (`[audio-render]`): [all four embedded players worked; rough demos accepted](audio-listening-review.md).
   Human timing comparison is recorded (“No defects heard”); no aesthetic groove
   improvement claimed. [Final integration review is complete](audio-testing.md#final-acceptance-review-114)
-  (**42/42** demo tasks); MUS-35 remains partial and later dependencies are unchanged.
+  (**42/42** demo tasks). The subsequent bounded MUS-35 implementation is now
+  verified; MUS-36 remains the next dependency.
 - [ ] CI reconcile on fixtures
 
 ## P2 — Safe generative loop
@@ -31,9 +32,17 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
 
 ## P3 — B3 microtonal integrity
 
-- [ ] Enforce `allow_microtonal_diffusion` before endpoint calls
-- [ ] Hard-reject via `tuning_check` floors
-- [ ] 19-EDO fixture through render + tuning_check
+- [x] Enforce `allow_microtonal_diffusion` before endpoint calls through the
+  provider-neutral guarded callback seam; no provider is active
+- [x] Hard-reject missing, incomplete, unmeasured, or floor-failing controlled
+  `tuning_check` evidence
+- [x] Validate controlled monophonic `reference-19` evidence and reject the
+  flattened 12-TET control; polyphonic f0 remains unmeasured
+- [x] Add deterministic bounded Scala and MTS interchange while retaining native
+  MTS renderer rejection
+
+MUS-35 evidence is complete within these bounded claims. Do not begin MUS-37
+restyle work before MUS-36 offline scorer orchestration is complete.
 
 ## P4 — M4–M6 / B4
 
