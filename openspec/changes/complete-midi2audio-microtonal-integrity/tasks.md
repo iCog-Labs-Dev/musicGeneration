@@ -17,13 +17,13 @@
 
 ## 3. Fail-closed endpoint admission
 
-- [ ] 3.1 Add frozen policy inputs and structured admission/denial results for 12-EDO, controlled microtonal, MTS, MPE/event-only, and unmeasured material; verify exhaustive unit tests assert stable reason codes.
-- [ ] 3.2 Consume effective `allow_microtonal_diffusion` at the central admission boundary; verify absent/false denies microtonal material while established 12-EDO material is not denied by this policy alone.
-- [ ] 3.3 Require complete controlled `TuningReport` coverage when microtonal diffusion is enabled; verify passing `reference-19` evidence admits and missing, partial, low-confidence, non-finite, out-of-range, or floor-failing evidence denies.
-- [ ] 3.4 Reuse the flattened 12-TET calibration control and event-only `multitrack-19` evidence; verify the flattened control fails and polyphonic frequency accuracy remains unmeasured rather than admitted.
-- [ ] 3.5 Add the guarded endpoint callback seam without activating a provider; verify mocks prove denial occurs before endpoint invocation, budget mutation, cache/staging writes, or publication, and admission permits only subsequent policy processing.
-- [ ] 3.6 Add an architecture regression preventing optional provider paths from bypassing the admission seam where statically enforceable; verify core modules retain lazy audio imports and the core dependency test passes.
-- [ ] 3.7 Document endpoint ordering, denial reasons, tuning-evidence requirements, and bounded claims in the audio pipeline/testing docs; verify no text claims paid restyle, general MPE/MTS, polyphonic f0, native Windows synthesis, or production quality.
+- [x] 3.1 Add frozen policy inputs and structured admission/denial results for 12-EDO, controlled microtonal, MTS, MPE/event-only, and unmeasured material; verify exhaustive unit tests assert stable reason codes.
+- [x] 3.2 Consume effective `allow_microtonal_diffusion` at the central admission boundary; verify absent/false denies microtonal material while established 12-EDO material is not denied by this policy alone.
+- [x] 3.3 Require complete controlled `TuningReport` coverage when microtonal diffusion is enabled; verify passing `reference-19` evidence admits and missing, partial, low-confidence, non-finite, out-of-range, or floor-failing evidence denies.
+- [x] 3.4 Reuse the flattened 12-TET calibration control and event-only `multitrack-19` evidence; verify the flattened control fails and polyphonic frequency accuracy remains unmeasured rather than admitted.
+- [x] 3.5 Add the guarded endpoint callback seam without activating a provider; verify mocks prove denial occurs before endpoint invocation, budget mutation, cache/staging writes, or publication, and admission permits only subsequent policy processing.
+- [x] 3.6 Add an architecture regression preventing optional provider paths from bypassing the admission seam where statically enforceable; verify core modules retain lazy audio imports and the core dependency test passes.
+- [x] 3.7 Document endpoint ordering, denial reasons, tuning-evidence requirements, and bounded claims in the audio pipeline/testing docs; verify no text claims paid restyle, general MPE/MTS, polyphonic f0, native Windows synthesis, or production quality.
 
 ## 4. Integration and milestone reconciliation
 

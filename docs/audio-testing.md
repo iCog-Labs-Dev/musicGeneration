@@ -1055,6 +1055,29 @@ Only that checkbox changes in this finalization: **42/42 tasks complete**.
 | **Bounded tuning** (`audio-tuning-integrity`) | Proven channel-pitch subset only; MTS/conflicts/lossy fallback reject. Event pitch error <=1 cent; controlled mono coverage 1.0, every tone <=5 cents and mean/P95 <=15 cents; flattened original-target counterexample rejects. `test_audio_tuning.py`, `test_audio_tuning_check.py` and native original/groove/flat reports. Polyphonic f0 remains **unmeasured**. |
 | **Demo workflow** (`audio-demo-workflow`) | Lazy validation-first package/import CLI, optional-audio quarantine, four reproducible sources, separate asset-free/native lanes and portable deterministic embedded players. CLI/architecture/demo-source/docs/listening-review/wheel tests and retained native reports; [human rough-demo and timing acceptance](audio-listening-review.md) is recorded separately from automation. |
 
+### Fail-closed optional endpoint evidence
+
+`tests/test_audio_endpoint_admission.py` exercises the provider-neutral local
+callback seam; it does not activate or emulate a network provider. The policy
+defaults `allow_microtonal_diffusion` to false, leaves established 12-EDO to
+subsequent policies, and admits controlled microtonal material only when every
+declared monophonic target has complete, finite, in-range, confident evidence
+that passes the existing per-tone, mean, and P95 floors. The unchanged 19-EDO
+targets reject the flattened 12-TET control.
+
+Denial reason codes separately identify disabled diffusion, missing,
+incomplete, failed, or unmeasured tuning evidence, uncertified MTS rendering,
+and unmeasured MPE/event-only material. Ordering tests prove denial precedes the
+callback, budget mutation, and callback-owned cache, staging, or publication
+writes. Architecture coverage requires any future provider adapter under
+`aimusic.audio.restyle` to import the guarded seam.
+
+The `multitrack-19` evidence remains event-only: it verifies supported MIDI
+events, not polyphonic frequency accuracy. Likewise, Scala/MTS interchange does
+not certify a native renderer. There is no paid restyle, general MPE/MTS audio
+certification, polyphonic f0 result, native Windows synthesis result, or
+production-quality claim in this milestone.
+
 Test filenames above are under `tests/`; measured details and reproduction
 commands remain in the preceding sections. Human acceptance does **not** assert
 an audition of every isolated stem, aesthetic groove improvement, full envelope

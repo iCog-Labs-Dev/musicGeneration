@@ -83,6 +83,37 @@ Native `aimusic.audio` is the default product path
   boundaries; cache hits are bit-identical.
 - `RunManifest` is extended with audio stage records (prompts, seeds, costs, hashes).
 - Budget: `max_endpoint_calls` / `max_usd_estimate` consulted before every paid call.
+
+### Optional endpoint admission order
+
+No endpoint provider is active in the current pipeline. Future provider adapters
+must use `aimusic.audio.endpoint_admission.invoke_guarded_endpoint`; direct
+provider calls are prohibited. The required order is:
+
+1. derive an immutable admission decision without side effects;
+2. require admission;
+3. reserve budget;
+4. invoke the provider and only then perform cache/staging work; and
+5. publish only after downstream validation.
+
+Denial therefore occurs before endpoint invocation, budget mutation, endpoint
+cache creation, output staging, or publication. `allow_microtonal_diffusion` is
+false when absent and only opts material into consideration; it does not itself
+certify a renderer or satisfy any later endpoint policy. Established 12-EDO is
+not denied by this microtonal policy alone.
+
+Enabled controlled microtonal material additionally requires a complete
+controlled `TuningReport`: every declared pitched window must have finite,
+in-range, sufficiently confident frequency evidence and all per-tone, mean, and
+P95 floors must pass. Stable denials distinguish disabled policy, missing or
+incomplete/failed evidence, uncertified MTS rendering, and unmeasured MPE,
+event-only, or other material.
+
+These are bounded admission claims. Current evidence covers controlled
+monophonic 19-EDO only. Scala/MTS interchange validity does not certify native
+MTS synthesis; channel-pitch events do not establish polyphonic f0 accuracy;
+and this seam does not claim paid restyle, general MPE, native Windows synthesis,
+or aesthetic/production quality.
 - MIDI-GPT (CC-BY-NC) stays behind a config flag defaulting **off**.
 
 ## Current capability note

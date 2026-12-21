@@ -39,6 +39,40 @@ def _imported_modules(tree: ast.AST) -> set[str]:
     return names
 
 
+def _calls_guarded_endpoint(tree: ast.AST) -> bool:
+    """Recognize direct or module-qualified use; an unused import is insufficient."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name) and node.func.id == "invoke_guarded_endpoint":
+            return True
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "invoke_guarded_endpoint":
+            return True
+    return False
+
+
+def _unguarded_endpoint_entries(tree: ast.Module) -> list[str]:
+    """Return public adapter entries and import-time calls lacking the seam."""
+    violations: list[str] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not node.name.startswith("_") and not _calls_guarded_endpoint(node):
+                violations.append(node.name)
+        elif isinstance(node, ast.ClassDef):
+            for member in node.body:
+                if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                is_entry = not member.name.startswith("_") or member.name == "__call__"
+                if is_entry and not _calls_guarded_endpoint(member):
+                    violations.append(f"{node.name}.{member.name}")
+        elif not isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+                continue  # module docstring
+            if any(isinstance(child, ast.Call) for child in ast.walk(node)):
+                violations.append("<module>")
+    return violations
+
+
 class TestArchitectureGuardrails(unittest.TestCase):
     def test_package_sources_exist_so_scan_cannot_pass_vacuously(self) -> None:
         self.assertTrue((AIMUSIC / 'core').is_dir())
@@ -97,6 +131,30 @@ class TestArchitectureGuardrails(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("ok", proc.stdout)
+
+    def test_optional_endpoint_adapters_use_the_guarded_seam(self) -> None:
+        """Provider adapters cannot become a second, unguarded call path."""
+        seam = AIMUSIC / "audio" / "endpoint_admission.py"
+        self.assertTrue(seam.is_file(), "the fail-closed endpoint seam must exist")
+        direct = ast.parse("from aimusic.audio import endpoint_admission\nprovider.call()")
+        guarded = ast.parse("endpoint_admission.invoke_guarded_endpoint(decision, budget=b, endpoint=call)")
+        self.assertFalse(_calls_guarded_endpoint(direct), "unused imports must not satisfy the guard")
+        self.assertTrue(_calls_guarded_endpoint(guarded))
+        mixed = ast.parse(
+            "def guarded():\n"
+            "    return invoke_guarded_endpoint(decision, budget=b, endpoint=call)\n"
+            "def bypass():\n"
+            "    return provider.call()\n"
+        )
+        self.assertEqual(_unguarded_endpoint_entries(mixed), ["bypass"])
+        self.assertEqual(_unguarded_endpoint_entries(direct), ["<module>"])
+        provider_root = AIMUSIC / "audio" / "restyle"
+        for path in _iter_py_files(provider_root) if provider_root.is_dir() else ():
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            self.assertEqual(
+                _unguarded_endpoint_entries(tree), [],
+                msg=f"{path.relative_to(AIMUSIC)} has unguarded endpoint entries",
+            )
 
 
 if __name__ == "__main__":
