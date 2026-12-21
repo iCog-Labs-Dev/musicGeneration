@@ -149,6 +149,29 @@ _render_config = _fields({
     'release_tail_sec': _nonnegative, 'mix_peak': _number(0, .95, positive=True),
 }, {'headroom_dbfs': _num, 'duration_sec': _nonnegative,
     'allow_environment_soundfont': _bool})
+# These are effective identities, not loader inputs: required fields are never
+# defaulted. Retain the old closed shape separately so mixed shapes cannot pass.
+_legacy_scoring = _fields({'weights': _map(_nonnegative), 'floors': _map(_nonnegative),
+                           'role_overrides': _map(_map(_nonnegative))})
+_fidelity_scoring = _fields({
+    'name': _text,
+    'weights': _fields({}, {key: _nonnegative for key in ('rhythm', 'notes', 'tuning')}),
+    'floors': _fields({'rhythm_f': _unit, 'notes_f1': _unit, 'tuning_cents_p95': _number(1e-12)}),
+    'tolerances': _fields({'onset_tolerance_sec': _number(1e-12), 'pitch_tolerance_cents': _number(1e-12),
+                           'activity_tolerance_sec': _nonnegative, 'numeric_epsilon': _nonnegative}),
+    'max_polyphony': _number(1, integer=True),
+}, {'enabled': _bool})
+
+
+def _scoring(value: Any) -> None:
+    if isinstance(value, Mapping) and 'role_overrides' in value:
+        _legacy_scoring(value)
+    else:
+        _fidelity_scoring(value)
+        if value.get('enabled', True):
+            _number(positive=True)(sum(value['weights'].values()))
+
+
 _stages = _fields({key: _bool for key in ('analysis', 'expressivization', 'render', 'prompts', 'restyle', 'scoring', 'mixmaster')})
 _config = _fields({'render': _render_config, 'stages': _stages, 'paths': _fields({}, {'reference_corpus': _array(_text)})}, {
     'version': _number(1, integer=True), 'mode': _enum('corpus', 'single_ref'), 'code_version': _text,
@@ -161,8 +184,7 @@ _config = _fields({'render': _render_config, 'stages': _stages, 'paths': _fields
     'restyle': _fields({'endpoints': _array(_text), 'strength_base': _map(_unit),
                         'microtonal_penalty': _unit, 'tension_gain': _num,
                         'chunk': _fields({'overlap_bars': _count, 'seam_on_boundary_lvl': _count})}),
-    'scoring': _fields({'weights': _map(_nonnegative), 'floors': _map(_nonnegative),
-                       'role_overrides': _map(_map(_nonnegative))}),
+    'scoring': _scoring,
     'search': _fields({'strength_grid': _array(_unit), 'prompt_variants': _count, 'seeds': _count,
                       'successive_halving': _bool}),
     'budget': _fields({'max_endpoint_calls': _count, 'max_usd_estimate': _nonnegative}),
@@ -205,6 +227,11 @@ def validate_render_identity(config: Any, application: Any, runtime: Any, render
             check(value)
         except ValueError as exc:
             raise ValueError(f'{label}: {exc}') from exc
+    scoring = config.get('scoring', {})
+    if 'enabled' in scoring and scoring['enabled'] is not config['stages']['scoring']:
+        raise ValueError('effective_config: scoring: enabled flag contradicts scoring stage')
+    if 'role_overrides' in scoring and config['stages']['scoring']:
+        raise ValueError('effective_config: scoring: legacy profile cannot enable fidelity scoring')
     _selection(application)
     if config['stages']['render'] is not True:
         raise ValueError('render identity requires an enabled render stage')

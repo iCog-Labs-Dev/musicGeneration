@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import re
 import unittest
+from typing import Any
 
 from aimusic.audio.scoring.fidelity_model import (
     AggregateResult,
@@ -79,7 +80,8 @@ class TestFidelityContracts(unittest.TestCase):
         with self.assertRaises((AttributeError, TypeError)):
             row.observations["counts"]["bins"].append(4)
         self.assertEqual(row.to_dict()["observations"], {"counts": {"bins": [1, 2]}})
-        for invalid in (None, 1, []):
+        invalid_values: tuple[Any, ...] = (None, 1, [])
+        for invalid in invalid_values:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 MetricResult("rhythm", "passed", "onsets", True, 1.0, 0.85,
                              True, invalid, None)
@@ -217,7 +219,7 @@ class TestFidelityDocumentation(unittest.TestCase):
         text = (Path(__file__).parents[1] / "docs" / "audio-fidelity-scoring.md").read_text(
             encoding="utf-8")
         match = re.search(r"complete metric-state vocabulary is: ([^.]+)\.", text)
-        self.assertIsNotNone(match)
+        assert match is not None
         documented = set(re.findall(r"`([^`]+)`", match.group(1)))
         self.assertEqual(documented, set(STATES))
 
