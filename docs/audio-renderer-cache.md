@@ -71,6 +71,21 @@ old asset digest. These checks do not lock a SoundFont against a writer that
 changes and restores it between checks. No SoundFont is needed for the default
 preview.
 
+## Interchange is not native capability
+
+| Tuning data | Core interchange | Native MTS rendering |
+|---|---|---|
+| Scala subset | Supported symbolic interchange | Does not certify a renderer |
+| MTS bulk tuning | Supported symbolic interchange | Unsupported |
+
+The pure [Scala/MTS helpers](microtonal-interchange.md) validate descriptions,
+not synthesis. Successful MTS decoding never changes `RendererCapabilities`.
+MTS remains rejected without pitch flattening, channel-pitch substitution,
+fallback rendering, cache entry or successful publication. Raw-MIDI preflight
+now precedes even analysis-cache access; metadata-aware and post-groove checks
+remain in place. `tests/test_audio_mts_rejection.py` exercises valid bulk dumps
+against simple, portable and mocked FluidSynth with fallback both on and off.
+
 ## Identity and provenance
 
 `render.json` at the run root (also in `stems/`) records:

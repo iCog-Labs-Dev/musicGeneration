@@ -46,7 +46,7 @@ never a reverse import from audio into planning.
 aimusic/
 ├── core/render_package.py     # contract producer (landed in M0)
 ├── render/package.py          # thin re-export
-├── theory/edo.py              # + scala/MTS helpers (M1.5)
+├── theory/edo.py              # pitch math; pure scala.py / mts.py interchange
 ├── app/cli.py                 # + render-audio / expressivize / audit (later)
 └── audio/                     # optional quarantine (stub in M0)
     ├── analysis/ groove/ render/ restyle/ prompts/
@@ -121,6 +121,11 @@ or aesthetic/production quality.
 Symbolic Method A, multi-track decode, and 12/19-EDO MIDI (including MPE/MTS paths)
 are already on fork `main`. Audio work still develops against a **fixture corpus**
 so DSP never blocks on symbolic changes. The contract is the decoupler.
+
+Pure [Scala/MTS interchange](microtonal-interchange.md) is reusable by symbolic
+export without audio dependencies. **MTS native rendering remains unsupported**:
+valid tuning data is not renderer certification, and unsupported native routes
+fail before caches, transformations or successful publication.
 
 ## Related docs
 

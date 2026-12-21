@@ -57,3 +57,44 @@ Scala interchange does not change MIDI rendering, imply synthesizer support,
 or certify native MTS, general MPE, polyphonic frequency accuracy, or production
 quality. The [audio renderer capability contract](audio-renderer-cache.md)
 remains authoritative for native rendering.
+
+## MTS bulk tuning subset
+
+`aimusic.theory.mts` is the reusable source of symbolic MTS bytes:
+
+- Frozen `MTSFrequency(semitone, fraction)` stores a 7-bit semitone and a 14-bit
+  fraction. `midi_pitch` and `frequency_hz` expose the quantized intended pitch.
+  `from_midi_pitch(pitch)` requires a finite pitch in `[0,128)` and uses the
+  exporter's established round-half-even quantization.
+- Frozen `MTSBulkDump(device_id, program, name, entries)` requires exactly 128
+  entries, 7-bit device/program values, and at most 16 printable ASCII name
+  characters. An entry of `None` is the `7F 7F 7F` **no-change** sentinel, never
+  a frequency measurement. Names are NUL-padded to 16 bytes.
+- `edo_mts_bulk_dump(n, base_tuning)` preserves the symbolic key mapping:
+  `anchor = floor(base_tuning + 0.5)`, then key `k` targets
+  `base_tuning + (k - anchor) * 12/n`. Out-of-range targets use no-change.
+- `encode_mts_bulk_dump(dump)` returns exactly **406 SysEx data bytes**, without
+  `F0`/`F7` framing: `7E device 08 01 program`, 16 name bytes, 128 three-byte
+  entries, and the XOR checksum. These are suitable as `mido` SysEx `data`.
+- `decode_mts_bulk_dump(data)` validates the entire length, envelope, 7-bit
+  fields, name, entries and checksum before returning a table.
+  `validate_mts_bulk_dump(data)` performs the same checks and returns `None`
+  on success. Both raise `ValueError` on corrupt or unsupported input.
+
+Only the existing non-real-time, program-based bulk dump is supported: no
+banked dumps, real-time single-note changes, tuning requests, or framed SysEx
+parsing. Quantization carries a full fraction into the next semitone; rounding
+beyond key 127 produces no-change. The otherwise reserved maximum word is
+reduced by one fraction step to preserve the old export bytes. Full MIDI
+byte fixtures cover 12/19-EDO, integer/fractional anchors, and single/multitrack
+export (`tests/test_mts_midi_compatibility.py`). XOR detects corruption; it is
+not authentication and does not prove a renderer honored the table.
+
+Native MTS audio rendering is still **unsupported**, including valid payloads.
+Do not flatten MTS to 12-TET or replace it with a channel-pitch route. Native
+preflight rejects before analysis caching for raw MIDI and before any stage
+cache for validated contexts; no groove, synthesis, render-cache entry or
+successful artifact publication follows. Private custody scratch and empty
+cache/output directories may exist. The asset-free rejection regression covers
+fallback on/off for simple, portable and mocked FluidSynth. Separate exact-route
+capability and measured tuning evidence would be required to change this status.

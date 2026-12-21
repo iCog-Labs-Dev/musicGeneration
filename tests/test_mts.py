@@ -123,3 +123,16 @@ class TestMTSCorruption(unittest.TestCase):
                 '"soundfile", "pretty_midi"} or n.startswith("aimusic.audio") for n in sys.modules)')
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestMTSFeatureDocumentation(unittest.TestCase):
+    def test_interchange_docs_keep_native_capability_unsupported(self):
+        from pathlib import Path
+        docs = Path(__file__).parents[1] / 'docs'
+        interchange = (docs / 'microtonal-interchange.md').read_text(encoding='utf-8')
+        capabilities = (docs / 'audio-renderer-cache.md').read_text(encoding='utf-8')
+        self.assertIn('decode_mts_bulk_dump', interchange)
+        self.assertIn('406', interchange)
+        self.assertIn('no-change', interchange)
+        self.assertIn('| MTS bulk tuning | Supported symbolic interchange | Unsupported |', capabilities)
+        self.assertIn('MTS native rendering remains unsupported', (docs / 'audio-pipeline.md').read_text(encoding='utf-8'))
