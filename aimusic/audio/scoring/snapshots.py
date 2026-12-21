@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import wave
 
 from aimusic.audio.inputs import InputSnapshot, MAX_INPUT_BYTES, plan_inputs
 from aimusic.audio.publication import pin_output, validate_names
+from aimusic.audio.scoring.pcm import PCMLimits, inspect_pcm
 
 
 MAX_SCORING_INPUTS = 66
@@ -100,14 +100,9 @@ class ScoringSnapshot:
 
 
 def _verify_wave_duration(path: Path, maximum: float) -> None:
-    try:
-        with wave.open(str(path), "rb") as stream:
-            rate = stream.getframerate()
-            frames = stream.getnframes()
-            if rate <= 0 or frames < 0 or frames / rate > maximum:
-                raise ValueError("candidate audio duration outside bounded range")
-    except (EOFError, wave.Error) as exc:
-        raise ValueError("candidate audio is not bounded readable PCM WAV") from exc
+    metadata = inspect_pcm(path, limits=PCMLimits(max_duration_sec=maximum))
+    if metadata.duration_sec > maximum:
+        raise ValueError("candidate audio duration outside bounded range")
 
 
 def publish_scoring_outputs(

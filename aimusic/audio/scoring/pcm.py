@@ -67,6 +67,18 @@ class PCM:
         return len(self.samples) / self.sample_rate
 
 
+@dataclass(frozen=True)
+class PCMMetadata:
+    sample_rate: int
+    channels: int
+    frames: int
+    subtype: str
+
+    @property
+    def duration_sec(self) -> float:
+        return self.frames / self.sample_rate
+
+
 def _wave_container(data: bytes) -> int:
     # libsndfile may tolerate truncated RIFF lengths; a scorer must not silently
     # accept a short decode. Require complete chunks before touching the decoder.
@@ -91,6 +103,38 @@ def _wave_container(data: bytes) -> int:
     return data_size
 
 
+def _read_bounded(source: bytes | Path | str, limits: PCMLimits) -> bytes:
+    if isinstance(source, bytes):
+        data = source
+    else:
+        with Path(source).open('rb') as stream:
+            data = stream.read(limits.max_bytes + 1)
+    if len(data) > limits.max_bytes:
+        raise ValueError('PCM encoded byte budget exceeded')
+    return data
+
+
+def inspect_pcm(source: bytes | Path | str, *, limits: PCMLimits = PCMLimits()) -> PCMMetadata:
+    """Validate bounded WAV structure and return metadata without decoding PCM."""
+    import soundfile as sf
+
+    limits.__post_init__()
+    data = _read_bounded(source, limits)
+    data_size = _wave_container(data)
+    try:
+        with sf.SoundFile(io.BytesIO(data)) as stream:
+            _metadata(stream.samplerate, stream.channels, stream.frames, limits)
+            widths = {'PCM_U8': 1, 'PCM_16': 2, 'PCM_24': 3, 'PCM_32': 4,
+                      'FLOAT': 4, 'DOUBLE': 8}
+            if stream.format not in ('WAV', 'WAVEX') or stream.subtype not in widths:
+                raise ValueError('candidate must be uncompressed PCM WAV')
+            if data_size != stream.frames * stream.channels * widths[stream.subtype]:
+                raise ValueError('PCM data chunk contains an incomplete frame')
+            return PCMMetadata(stream.samplerate, stream.channels, stream.frames, stream.subtype)
+    except (RuntimeError, OSError) as exc:
+        raise ValueError(f'candidate is not readable PCM WAV: {exc}') from exc
+
+
 def load_pcm(source: bytes | Path | str, *, limits: PCMLimits = PCMLimits()) -> PCM:
     """Decode admitted PCM WAV bytes/path with bounds checked before allocation.
 
@@ -100,32 +144,18 @@ def load_pcm(source: bytes | Path | str, *, limits: PCMLimits = PCMLimits()) -> 
     import soundfile as sf
 
     limits.__post_init__()
-    if isinstance(source, bytes):
-        data = source
-    else:
-        with Path(source).open('rb') as stream:
-            data = stream.read(limits.max_bytes + 1)
-    if len(data) > limits.max_bytes:
-        raise ValueError('PCM encoded byte budget exceeded')
-    data_size = _wave_container(data)
+    data = _read_bounded(source, limits)
+    metadata = inspect_pcm(data, limits=limits)
     try:
         with sf.SoundFile(io.BytesIO(data)) as stream:
-            _metadata(stream.samplerate, stream.channels, stream.frames, limits)
-            if stream.format not in ('WAV', 'WAVEX') or stream.subtype not in (
-                    'PCM_U8', 'PCM_16', 'PCM_24', 'PCM_32', 'FLOAT', 'DOUBLE'):
-                raise ValueError('candidate must be uncompressed PCM WAV')
-            width = {'PCM_U8': 1, 'PCM_16': 2, 'PCM_24': 3, 'PCM_32': 4,
-                     'FLOAT': 4, 'DOUBLE': 8}[stream.subtype]
-            if data_size != stream.frames * stream.channels * width:
-                raise ValueError('PCM data chunk contains an incomplete frame')
             samples = stream.read(dtype='float64', always_2d=True)
-            if len(samples) != stream.frames:
+            if len(samples) != metadata.frames:
                 raise ValueError('incomplete PCM decode')
             if not np.all(np.isfinite(samples)) or (np.any(samples < -1.0) or np.any(samples > 1.0)):
                 raise ValueError('PCM samples must be finite normalized values in [-1, 1]')
             # Fixed left-to-right arithmetic mean. Reject bad channels *before*
             # mixing; cancellation must not conceal nonfinite or clipped input.
-            mono = samples[:, 0] if stream.channels == 1 else (samples[:, 0] + samples[:, 1]) * 0.5
-            return PCM(mono, stream.samplerate, stream.channels)
+            mono = samples[:, 0] if metadata.channels == 1 else (samples[:, 0] + samples[:, 1]) * 0.5
+            return PCM(mono, metadata.sample_rate, metadata.channels)
     except (RuntimeError, OSError) as exc:
         raise ValueError(f'candidate is not readable PCM WAV: {exc}') from exc

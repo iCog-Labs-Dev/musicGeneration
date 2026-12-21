@@ -6,12 +6,15 @@ import tempfile
 import unittest
 import wave
 
+import numpy as np
+
 from aimusic.audio.scoring.snapshots import (
     MAX_SCORING_INPUTS,
     ScoringInput,
     ScoringSnapshot,
     publish_scoring_outputs,
 )
+from aimusic.audio.render.util import write_float_wav
 
 
 def write_wave(path: Path, seconds: float, rate: int = 8000) -> None:
@@ -45,6 +48,14 @@ class TestScoringSnapshots(unittest.TestCase):
         self.wav.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed since snapshot"):
             snapshot.verify()
+
+    def test_capture_accepts_native_renderer_float_wav(self) -> None:
+        native = self.root / "native.wav"
+        write_float_wav(native, np.zeros(800, dtype=np.float32), 8000)
+        snapshot = ScoringSnapshot.capture((ScoringInput(self.midi, "midi"),
+                                            ScoringInput(native, "audio")),
+                                           self.root / "native-snapshot", output=self.output)
+        snapshot.verify()
 
     def test_aliases_and_unsafe_files_are_rejected(self) -> None:
         alias = self.root / "alias.mid"
