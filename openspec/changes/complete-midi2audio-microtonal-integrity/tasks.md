@@ -2,7 +2,7 @@
 
 ## 1. Deterministic Scala interchange
 
-- [ ] 1.1 Add frozen, EDO-generic scale/interchange values under `aimusic.theory` and verify unit tests cover equality, ordering, finite/range invariants, and core-only imports.
+- [x] 1.1 Add frozen, EDO-generic scale/interchange values under `aimusic.theory` and verify unit tests cover equality, ordering, finite/range invariants, and core-only imports.
 - [ ] 1.2 Implement the bounded Scala parser with explicit input-size, count, syntax, ordering, period, and numeric validation; verify malformed and unsupported fixtures fail without a partial result.
 - [ ] 1.3 Implement canonical Scala writing and add deterministic 12-EDO and 19-EDO fixtures; verify parse/write/parse semantic equality and byte-stable repeated output.
 - [ ] 1.4 Document the supported Scala subset and its intentional formatting/compatibility limits; verify examples parse through the public helper and make no renderer-certification claim.
