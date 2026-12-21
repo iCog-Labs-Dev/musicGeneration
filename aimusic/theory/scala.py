@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 
 MAX_SCALE_PITCHES = 256
 MIN_INTERVAL_CENTS = 0.000001
@@ -58,3 +59,66 @@ def edo_scale(n: int) -> ScalaScale:
     if type(n) is not int or not 1 <= n <= MAX_SCALE_PITCHES:
         raise ValueError(f'EDO division count must be an integer in 1..{MAX_SCALE_PITCHES}')
     return ScalaScale(f'{n}-EDO', tuple(1200.0 * i / n for i in range(1, n + 1)))
+
+
+MAX_INPUT_BYTES = 65536
+MAX_INPUT_LINES = 1024
+MAX_NUMERIC_CHARS = 64
+MAX_RATIO_COMPONENT = 10**12
+
+
+def _parse_interval(token: str, line: int) -> float:
+    if len(token) > MAX_NUMERIC_CHARS:
+        raise ValueError(f'Scala line {line}: interval token exceeds {MAX_NUMERIC_CHARS} characters')
+    if re.fullmatch(r'[0-9]+\.[0-9]*', token):
+        return float(token)
+    if re.fullmatch(r'[0-9]+(?:/[0-9]+)?', token):
+        numerator, _, denominator = token.partition('/')
+        top, bottom = int(numerator), int(denominator or '1')
+        if not 1 <= top <= MAX_RATIO_COMPONENT or not 1 <= bottom <= MAX_RATIO_COMPONENT:
+            raise ValueError(f'Scala line {line}: ratio components must be 1..{MAX_RATIO_COMPONENT}')
+        return 1200.0 * math.log2(top / bottom)
+    raise ValueError(f'Scala line {line}: unsupported interval syntax; use decimal cents or integer ratio')
+
+
+def parse_scala(source: str | bytes) -> ScalaScale:
+    """Parse bounded UTF-8 Scala text or bytes, or raise ``ValueError``.
+
+    Blank lines and ! comments are ignored. Integers mean ratios, not cents.
+    Only decimal-point cents and positive integer ratios are supported.
+    No partial value is returned on count, ordering, range or syntax failure.
+    """
+    if len(source) > MAX_INPUT_BYTES:
+        raise ValueError(f'Scala input exceeds {MAX_INPUT_BYTES} bytes')
+    try:
+        raw = source.encode('utf-8') if isinstance(source, str) else source
+        text = raw.decode('utf-8')
+    except UnicodeError as exc:
+        raise ValueError('Scala input must be valid UTF-8') from exc
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError(f'Scala input exceeds {MAX_INPUT_BYTES} bytes')
+    if '\ufeff' in text or any(ord(c) < 32 and c not in '\t\r\n' for c in text):
+        raise ValueError('Scala input contains unsupported BOM or control characters')
+    lines = text.split('\n')
+    if len(lines) > MAX_INPUT_LINES:
+        raise ValueError(f'Scala input exceeds {MAX_INPUT_LINES} lines')
+    significant: list[tuple[int, str]] = []
+    for number, line in enumerate(lines, 1):
+        line = line.removesuffix('\r')
+        if len(line) > MAX_LINE_CHARS:
+            raise ValueError(f'Scala line {number} exceeds {MAX_LINE_CHARS} characters')
+        if '\r' in line:
+            raise ValueError(f'Scala line {number}: use LF or CRLF line endings')
+        content = line.partition('!')[0].strip()
+        if content:
+            significant.append((number, content))
+    if len(significant) < 2:
+        raise ValueError('Scala input needs a description and pitch count')
+    count_text = significant[1][1]
+    if not re.fullmatch(r'[0-9]{1,3}', count_text) or not 1 <= int(count_text) <= MAX_SCALE_PITCHES:
+        raise ValueError(f'Scala pitch count must be an integer in 1..{MAX_SCALE_PITCHES}')
+    count = int(count_text)
+    if len(significant) != count + 2:
+        raise ValueError(f'Scala pitch count declares {count}, found {len(significant) - 2} intervals')
+    intervals = tuple(_parse_interval(token, line) for line, token in significant[2:])
+    return ScalaScale(significant[0][1], intervals)

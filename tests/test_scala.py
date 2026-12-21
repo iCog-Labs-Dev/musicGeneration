@@ -44,3 +44,31 @@ class TestScalaValues(unittest.TestCase):
                 '"soundfile", "pretty_midi"} or n.startswith("aimusic.audio") for n in sys.modules)')
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestScalaParser(unittest.TestCase):
+    def test_comments_ratios_cents_and_utf8(self):
+        from aimusic.theory.scala import parse_scala
+        text = '! source\r\n Échelle \r\n3 ! count\r\n100.0\r\n3/2 ! fifth\r\n2\r\n'
+        result = parse_scala(text.encode('utf-8'))
+        self.assertEqual(result.description, 'Échelle')
+        self.assertEqual(result.intervals_cents[0], 100.0)
+        self.assertAlmostEqual(result.intervals_cents[1], 701.9550008653874)
+        self.assertEqual(result.period_cents, 1200.0)
+        self.assertEqual(result, parse_scala(text))
+
+    def test_malformed_and_unsupported_have_no_result(self):
+        from aimusic.theory.scala import parse_scala
+        cases = (b'\xff', '\ud800', '\ufefftest\n1\n2', '', '! comments only',
+                 'test\n0\n', 'test\n257\n', 'test\n-1\n', 'test\n1.0\n2',
+                 'test\n2\n2', 'test\n1\n2\n3', 'test\n1\nnan', 'test\n1\ninf',
+                 'test\n1\n1e3', 'test\n1\n1e3.0', 'test\n1\n+100.0',
+                 'test\n1\n-100.0', 'test\n1\n0.0', 'test\n1\n1/0', 'test\n1\n1/1',
+                 'test\n1\n1/2', 'test\n1\n3 / 2', 'test\n1\n2 annotation',
+                 'test\n1\n192001.0', 'test\n1\n0.00000001', 'test\n1\n1000000000001/1',
+                 'test\n2\n200.0\n100.0', 'test\n2\n100.0\n100.0',
+                 'test\n1\n' + '9' * 65, 'x' * 1025 + '\n1\n2',
+                 '!\n' * 1025, '!' + 'x' * 65536)
+        for text in cases:
+            with self.subTest(text=repr(text)[:80]), self.assertRaises(ValueError):
+                parse_scala(text)
