@@ -98,8 +98,11 @@ remain opt-in rather than enabled by a profile.
 
 ## Offline fidelity scoring profile
 
-The packaged M2A profile is `fidelity-v1`. Scoring remains disabled by default.
-This complete overlay is accepted by `load_audio_config`:
+The packaged and repository defaults both declare `fidelity-v1` and retain
+`stages.scoring: false`. Implemented contracts validate configuration and target
+records. Rhythm/note DSP acceptance is pending; enabling this flag is not proof
+that scoring commands or native orchestration are available. The following is
+a loader-validation example, not an executable scoring recipe:
 
 ```yaml
 stages:
@@ -116,16 +119,16 @@ scoring:
   max_polyphony: 1
 ```
 
-Hard floors decide admission before any future weighted ranking. `rhythm_f` is
-an onset-match F-score; `notes_f1` measures bounded monophonic note activity;
+The contract requires hard floors before admission or any future ranking.
+`rhythm_f` denotes onset-match F-score; `notes_f1` denotes bounded monophonic note activity;
 and `tuning_cents_p95` is an upper bound on absolute cents error for separately
-established controlled tuning evidence. `fidelity-v1` does not currently emit
-a scalar weighted ranking.
+established controlled tuning evidence. `fidelity-v1` forbids scalar weighted
+ranking. The table describes the intended measurement domain, not accepted DSP:
 
 | Candidate domain | Rhythm | Notes | Tuning |
 | --- | --- | --- | --- |
 | drums | required | not applicable | not applicable |
-| monophonic bass/lead | required | required | unmeasured unless controlled tuning evidence exists |
+| monophonic bass/lead | required | required | not applicable without controlled intent; required with supported controlled intent; otherwise unmeasured |
 | polyphonic comping | required | unmeasured | unmeasured |
 | rough mix | required | unmeasured unless derived from complete bound stem reports | unmeasured unless derived from complete bound stem reports |
 
@@ -136,7 +139,8 @@ are never silently renormalized.
 
 Older disabled configurations containing aspirational `clap` or `fad` weights
 remain loadable while `stages.scoring: false`. To enable scoring, migrate to the
-explicit profile above: remove unsupported weights, provide the three floor and
+explicit profile above: remove unsupported weights and legacy `role_overrides`,
+provide the three floor and
 four tolerance values (or inherit packaged defaults), and keep only
 `rhythm`, `notes`, and `tuning` weights. An enabled profile with an unknown
 metric, a positive unsupported weight, a non-finite value, or an invalid range

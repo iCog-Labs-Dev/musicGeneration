@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from aimusic.audio.scoring.profile import FidelityProfile, load_fidelity_profile
+from aimusic.audio.scoring.profile import FidelityProfile, SUPPORTED_METRICS, load_fidelity_profile
 
 
 STATES = ("passed", "failed", "unmeasured", "not_applicable")
@@ -140,8 +140,8 @@ class MetricResult:
             raise ValueError("measured states require values and unmeasured states forbid them")
         if not measured and not self.reason:
             raise ValueError("unmeasured/not-applicable metric requires a reason")
-        if self.required and not measured:
-            raise ValueError("required metric cannot be unmeasured or not applicable")
+        if self.required and self.state == "not_applicable":
+            raise ValueError("required metric cannot be not applicable")
         if measured:
             value, floor = self.value, self.floor
             if value is None or floor is None:
@@ -238,6 +238,12 @@ class ScoringRequest:
         object.__setattr__(self, "output_names", tuple(self.output_names))
         if not self.candidates:
             raise ValueError("scoring requires at least one candidate")
+        if self.reference.kind != "midi" or self.render_manifest.kind != "render_manifest":
+            raise ValueError("request requires renderer MIDI and render manifest identities")
+        if any(candidate.kind != "audio" for candidate in self.candidates):
+            raise ValueError("request candidates must be audio identities")
+        if not self.profile.enabled or self.profile.name != "fidelity-v1":
+            raise ValueError("request requires an enabled fidelity-v1 profile")
         paths = [self.reference.path, self.render_manifest.path, *(c.path for c in self.candidates)]
         if len(paths) != len(set(paths)):
             raise ValueError("scoring inputs must be distinct")
@@ -287,6 +293,37 @@ class FidelityReport:
         object.__setattr__(self, "runtime", _frozen(self.runtime))
         if not self.inputs or not self.artifacts or not self.limitations:
             raise ValueError("report inputs, artifacts and limitations must be nonempty")
+        if not self.profile.enabled or self.profile.name != "fidelity-v1":
+            raise ValueError("report requires an enabled fidelity-v1 profile")
+        if self.aggregate.ranking is not None:
+            raise ValueError("fidelity-v1 ranking must be absent")
+        if not self.scorer or not self.runtime:
+            raise ValueError("report scorer and runtime identities must be nonempty")
+        paths = [row.path for row in self.inputs]
+        if len(paths) != len(set(paths)):
+            raise ValueError("report input paths must be unique")
+        kinds = [row.kind for row in self.inputs]
+        if kinds.count("midi") != 1 or kinds.count("render_manifest") != 1:
+            raise ValueError("report requires exactly one renderer MIDI and render manifest")
+        if set(kinds) - {"midi", "render_manifest", "audio"}:
+            raise ValueError("report contains unsupported input kinds")
+        candidates = {row.path: row for row in self.inputs if row.kind == "audio"}
+        artifact_paths = [row.path for row in self.artifacts]
+        if len(artifact_paths) != len(set(artifact_paths)) or set(artifact_paths) != set(candidates):
+            raise ValueError("report artifacts must cover every candidate exactly once")
+        for artifact in self.artifacts:
+            if candidates[artifact.path].role != artifact.role:
+                raise ValueError("artifact role contradicts candidate identity")
+            if {metric.name for metric in artifact.metrics} != set(SUPPORTED_METRICS):
+                raise ValueError("artifact must declare every fidelity-v1 metric state")
+            requirements = self.profile.domain_for(artifact.role)
+            for metric in artifact.metrics:
+                if requirements[metric.name] == "required" and not metric.required:
+                    raise ValueError("artifact omits a profile-required metric")
+                if requirements[metric.name] == "not_applicable" and artifact.role == "drums":
+                    if metric.state != "not_applicable":
+                        raise ValueError("percussion cannot claim pitched measurements")
+                _validate_profile_metric(metric, self.profile)
         metric_rows = [m for a in self.artifacts for m in a.metrics]
         required = [m for m in metric_rows if m.required]
         passed = bool(required) and all(m.state == "passed" for m in required)
@@ -294,6 +331,22 @@ class FidelityReport:
             raise ValueError("aggregate state contradicts required metrics")
         if set(self.aggregate.required_metrics) != {m.name for m in required}:
             raise ValueError("aggregate required metric list contradicts artifacts")
+
+    def validate_bindings(self, request: ScoringRequest, targets: bytes) -> None:
+        """Check external identities; this does not rerun target derivation or DSP."""
+        if self.request_sha256 != request.sha256 or self.profile != request.profile:
+            raise ValueError("report request/profile binding mismatch")
+        expected = (request.reference, *request.candidates, request.render_manifest)
+        if {row.path: row for row in self.inputs} != {row.path: row for row in expected}:
+            raise ValueError("report input identities contradict the full request")
+        if hashlib.sha256(targets).hexdigest() != self.targets_sha256:
+            raise ValueError("report target digest mismatch")
+        data = _json_object(targets)
+        if data.get("schema") != "aimusic.audio-fidelity-targets/1":
+            raise ValueError("invalid target schema")
+        renderer = data.get("renderer_input")
+        if not isinstance(renderer, Mapping) or InputRef.from_dict(renderer) != request.reference:
+            raise ValueError("target renderer-input identity contradicts request")
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema": "aimusic.audio-fidelity-report/1",
@@ -320,11 +373,52 @@ class FidelityReport:
                    data["limitations"])
 
 
-def load_report(data: bytes) -> FidelityReport:
+def _validate_profile_metric(metric: MetricResult, profile: FidelityProfile) -> None:
+    floor_name = {"rhythm": "rhythm_f", "notes": "notes_f1", "tuning": "tuning_cents_p95"}[metric.name]
+    if metric.floor != profile.floors[floor_name] or metric.higher_is_better != (metric.name != "tuning"):
+        raise ValueError("metric threshold contradicts profile")
+    if metric.value is None:
+        return
+    if metric.name == "tuning":
+        if metric.value < 0:
+            raise ValueError("absolute tuning error must be nonnegative")
+        return
+    if not 0 <= metric.value <= 1:
+        raise ValueError("fidelity F-score must be in [0, 1]")
+    counts = metric.observations
+    if any(type(counts.get(key)) is not int or counts[key] < 0 for key in ("tp", "fp", "fn")):
+        raise ValueError("measured fidelity requires nonnegative integer tp/fp/fn counts")
+    tp, fp, fn = (counts[key] for key in ("tp", "fp", "fn"))
+    denominator = 2 * tp + fp + fn
+    f_score = 2 * tp / denominator if denominator else 0.0
+    # Count consistency is a serialization invariant, not a tunable DSP tolerance.
+    if abs(metric.value - f_score) > 1e-9:
+        raise ValueError("metric value contradicts match counts")
+    for key, expected in (("precision", tp / (tp + fp) if tp + fp else 0.0),
+                          ("recall", tp / (tp + fn) if tp + fn else 0.0)):
+        if key in counts and abs(_finite(counts[key], key) - expected) > 1e-9:
+            raise ValueError(f"{key} contradicts match counts")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _json_object(data: bytes) -> dict[str, Any]:
     try:
-        value = json.loads(data.decode("utf-8"), parse_constant=lambda token: (_ for _ in ()).throw(ValueError(token)))
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object,
+                           parse_constant=lambda token: (_ for _ in ()).throw(ValueError(token)))
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise ValueError(f"invalid fidelity report JSON: {exc}") from exc
+        raise ValueError(f"invalid fidelity JSON: {exc}") from exc
     if not isinstance(value, dict):
-        raise ValueError("fidelity report must be a JSON object")
-    return FidelityReport.from_dict(value)
+        raise ValueError("fidelity evidence must be a JSON object")
+    return value
+
+
+def load_report(data: bytes) -> FidelityReport:
+    return FidelityReport.from_dict(_json_object(data))

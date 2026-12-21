@@ -28,11 +28,11 @@ restyle:
   tension_gain: 0.10
   chunk: {overlap_bars: 2, seam_on_boundary_lvl: 3}
 scoring:
-  weights: {rhythm: 0.30, notes: 0.25, tuning: 0.10, clap: 0.15, fad: 0.20}
+  name: fidelity-v1
+  weights: {rhythm: 0.45, notes: 0.45, tuning: 0.10}
   floors: {rhythm_f: 0.85, notes_f1: 0.70, tuning_cents_p95: 15.0}
-  role_overrides:
-    drums: {rhythm: 0.50, notes: 0.10}
-    lead: {notes: 0.40}
+  tolerances: {onset_tolerance_sec: 0.05, pitch_tolerance_cents: 50.0, activity_tolerance_sec: 0.08, numeric_epsilon: 1.0e-9}
+  max_polyphony: 1
 search:
   strength_grid: [0.6, 0.7, 0.8, 0.9]
   prompt_variants: 3

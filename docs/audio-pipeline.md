@@ -15,9 +15,12 @@ No aesthetic groove improvement is claimed. [Final integration review is complet
 This repository is a **symbolic composer**: configs → GTTM energies → sparse graph →
 Schrödinger Bridge → `BeatState` trajectory → multi-track `Score` → MIDI.
 
-The optional audio producer turns that MIDI into production audio:
-analysis → symbolic expressivization → deterministic stems → generative restyle →
-automated scoring → mix/master.
+The implemented optional audio spine provides analysis, symbolic
+expressivization, and deterministic stems. Its longer-term design adds
+generative restyle → automated scoring → mix/master; those stages are not
+production-quality claims. Offline scoring currently has contracts, targets,
+and safe input/publication helpers; rhythm/note DSP acceptance and integrated
+scoring remain pending ([status](audio-fidelity-scoring.md)).
 
 The systems meet at exactly one artifact: a **RenderPackage** directory
 (`run_<hash>/`). Integration is a **file contract**, not shared in-memory objects.

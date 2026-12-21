@@ -37,6 +37,28 @@ class TestAudioConfig(unittest.TestCase):
                 self.assertEqual(raw["scoring"]["floors"]["tuning_cents_p95"], 15.0)
                 self.assertEqual(set(raw["scoring"]["weights"]), {"rhythm", "notes", "tuning"})
 
+    def test_repository_and_packaged_scoring_profiles_match_through_loader(self) -> None:
+        packaged = load_audio_config()
+        repository = load_audio_config(Path(__file__).parents[1] / "config/audio.default.yaml")
+        self.assertFalse(packaged.stages.scoring)
+        self.assertFalse(repository.stages.scoring)
+        self.assertEqual(packaged.to_dict()["scoring"], repository.to_dict()["scoring"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "enabled.yaml"
+            for config in (packaged, repository):
+                raw = config.to_dict()
+                raw["stages"]["scoring"] = True
+                path.write_text(yaml.safe_dump(raw))
+                enabled = load_audio_config(path)
+                self.assertEqual(enabled.raw["scoring"]["name"], "fidelity-v1")
+                for unsupported in ("clap", "fad"):
+                    changed = config.to_dict()
+                    changed["stages"]["scoring"] = True
+                    changed["scoring"]["weights"][unsupported] = 0.2
+                    path.write_text(yaml.safe_dump(changed))
+                    with self.subTest(metric=unsupported), self.assertRaises(ValueError):
+                        load_audio_config(path)
+
     def test_enabled_scoring_profile_is_validated_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scoring.yaml"

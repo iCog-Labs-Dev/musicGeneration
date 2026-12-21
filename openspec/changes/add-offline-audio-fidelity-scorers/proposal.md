@@ -1,5 +1,11 @@
 # Proposal
 
+> Supersession (2026-12-21): unfinished work continues in
+> `complete-midi2audio-offline-fidelity-scorers`. Retained contracts/profile,
+> targets, and safe snapshots/publication are mapped in
+> [baseline-reconciliation.md](baseline-reconciliation.md). This partial change
+> is not complete and does not establish executable rhythm/note DSP acceptance.
+
 ## Why
 
 The audio pipeline can render, preserve provenance, and measure a controlled monophonic tuning fixture, but it cannot yet quantify whether a rendered candidate preserves the reference rhythm and note activity. The configured M2 scoring stage and hard floors are therefore non-functional, which blocks accountable candidate selection and must be resolved before any generative restyle work.

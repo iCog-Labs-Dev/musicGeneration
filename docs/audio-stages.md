@@ -41,9 +41,11 @@ for non-4/4 prog sections.
 
 ## STAGE 5 — Scoring, selection, search
 
-M2A `fidelity-v1` covers deterministic offline rhythmic adherence, bounded
-monophonic note fidelity, and applicable controlled tuning preservation. Hard
-floors precede admission; unsupported required evidence fails closed. CLAP/FAD,
+M2A `fidelity-v1` contracts and canonical targets are implemented.
+Rhythm/note DSP acceptance is pending, as are complete report production,
+commands, and post-render integration. The intended domain is offline onset
+fidelity, bounded monophonic notes, and applicable controlled tuning; hard floors
+must precede admission. Unsupported required evidence must fail closed. CLAP/FAD,
 learned transcription, scalar ranking, restyle selection, and paid search are
 deferred to separate changes. See [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile).
 

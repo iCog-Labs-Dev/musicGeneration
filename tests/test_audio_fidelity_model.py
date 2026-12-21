@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -32,7 +33,7 @@ def metric(name: str, state: str = "passed", value: float | None = 1.0) -> Metri
         domain="monophonic" if name != "rhythm" else "onsets",
         required=True,
         value=value,
-        floor=0.7,
+        floor=0.85 if name == "rhythm" else 0.7,
         higher_is_better=True,
         observations={"tp": 2, "fp": 0, "fn": 0},
         reason=None,
@@ -51,18 +52,116 @@ class TestFidelityContracts(unittest.TestCase):
 
     def report(self) -> FidelityReport:
         request = self.request()
-        artifact = ArtifactResult("lead.wav", "lead", "monophonic", (metric("rhythm"), metric("notes")))
+        artifact = ArtifactResult("lead.wav", "lead", "monophonic", (
+            metric("rhythm"), metric("notes"),
+            MetricResult("tuning", "not_applicable", "uncontrolled", False, None,
+                         15.0, False, {}, "no controlled tuning intent")))
         return FidelityReport(
             request_sha256=request.sha256,
             inputs=(request.reference, *request.candidates, request.render_manifest),
             profile=request.profile,
             targets_sha256="4" * 64,
             artifacts=(artifact,),
-            aggregate=AggregateResult("passed", 0.9, ("rhythm", "notes")),
+            aggregate=AggregateResult("passed", None, ("rhythm", "notes")),
             scorer={"name": "fidelity-v1", "version": 1},
             runtime={"numpy": "test", "python": "test"},
             limitations=("reference_fidelity_only",),
         )
+
+    def test_required_unmeasured_is_only_valid_in_failed_diagnostics(self) -> None:
+        report = self.report()
+        missing = replace(report.artifacts[0].metrics[1], state="unmeasured", value=None,
+                          observations={}, reason="unsupported polyphony")
+        artifact = replace(report.artifacts[0], metrics=(metric("rhythm"), missing,
+                                                       report.artifacts[0].metrics[2]))
+        diagnostic = replace(report, artifacts=(artifact,),
+                             aggregate=AggregateResult("failed", None, ("rhythm", "notes")))
+        self.assertEqual(load_report(canonical_bytes(diagnostic.to_dict())), diagnostic)
+        with self.assertRaises(ValueError):
+            replace(diagnostic, aggregate=report.aggregate)
+        with self.assertRaises(ValueError):
+            replace(missing, state="not_applicable")
+
+    def test_fidelity_v1_forbids_scalar_ranking(self) -> None:
+        with self.assertRaisesRegex(ValueError, "ranking"):
+            replace(self.report(), aggregate=AggregateResult("passed", 0.9, ("rhythm", "notes")))
+
+    def test_report_identity_and_profile_relationships_fail_closed(self) -> None:
+        report = self.report()
+        change: dict[str, Any]
+        for change in (
+            {"inputs": report.inputs + (report.inputs[0],)},
+            {"inputs": report.inputs[:-1]},
+            {"inputs": (report.inputs[0], report.inputs[-1])},
+            {"artifacts": report.artifacts * 2},
+            {"artifacts": (replace(report.artifacts[0], path="other.wav"),)},
+            {"artifacts": (replace(report.artifacts[0], role="bass"),)},
+            {"profile": replace(report.profile, enabled=False)},
+            {"profile": replace(report.profile, name="unknown")},
+            {"scorer": {}}, {"runtime": {}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(report, **change)
+        for change in (
+            {"floor": 0.1}, {"higher_is_better": False, "value": 0.0},
+            {"required": False}, {"value": 1.1},
+            {"observations": {"tp": 2, "fp": 1, "fn": 0}},
+            {"observations": {"tp": True, "fp": 0, "fn": 0}},
+            {"observations": {"tp": -1, "fp": 0, "fn": 0}},
+            {"observations": {"tp": 2.0, "fp": 0, "fn": 0}},
+            {"observations": {"tp": 2, "fp": 0}},
+            {"observations": {"tp": 2, "fp": 0, "fn": 0, "precision": 0.5}},
+            {"observations": {"tp": 2, "fp": 0, "fn": 0, "recall": 0.5}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                row = replace(report.artifacts[0].metrics[0], **change)
+                replace(report, artifacts=(replace(report.artifacts[0], metrics=(
+                    row, *report.artifacts[0].metrics[1:])),))
+        with self.assertRaises(ValueError):
+            replace(report, artifacts=(replace(report.artifacts[0], metrics=(metric("rhythm"),)),))
+
+    def test_full_request_and_target_bindings_are_verified(self) -> None:
+        request = self.request()
+        targets = canonical_bytes({"schema": "aimusic.audio-fidelity-targets/1",
+                                   "renderer_input": request.reference.to_dict()})
+        report = replace(self.report(), targets_sha256=hashlib.sha256(targets).hexdigest())
+        report.validate_bindings(request, targets)
+        for changed in (
+            replace(request, output_names=("different.targets.json", "score.report.json")),
+            replace(request, candidates=(replace(request.candidates[0], size=85),)),
+            replace(request, profile=replace(request.profile, weights={"rhythm": 1.0})),
+        ):
+            with self.subTest(request=changed), self.assertRaises(ValueError):
+                report.validate_bindings(changed, targets)
+        with self.assertRaises(ValueError):
+            report.validate_bindings(request, targets + b" ")
+        wrong_target = canonical_bytes({"schema": "aimusic.audio-fidelity-targets/1",
+                                       "renderer_input": replace(request.reference, size=43).to_dict()})
+        forged = replace(report, targets_sha256=hashlib.sha256(wrong_target).hexdigest())
+        with self.assertRaises(ValueError):
+            forged.validate_bindings(request, wrong_target)
+        # Matching the request hash alone does not bind the report's input records.
+        changed_inputs = tuple(replace(row, size=85) if row.kind == "audio" else row
+                               for row in report.inputs)
+        with self.assertRaises(ValueError):
+            replace(report, inputs=changed_inputs).validate_bindings(request, targets)
+
+    def test_request_input_kinds_are_not_interchangeable(self) -> None:
+        request = self.request()
+        for change in (
+            {"reference": replace(request.reference, kind="audio")},
+            {"render_manifest": replace(request.render_manifest, kind="midi")},
+            {"candidates": (replace(request.candidates[0], kind="midi"),)},
+            {"profile": replace(request.profile, enabled=False)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(request, **change)
+
+    def test_duplicate_json_keys_do_not_hide_contradictions(self) -> None:
+        payload = canonical_bytes(self.report().to_dict())
+        payload = payload.replace(b'"ranking":null', b'"ranking":0.9,"ranking":null')
+        with self.assertRaises(ValueError):
+            load_report(payload)
 
     def test_records_are_frozen_and_canonical(self) -> None:
         report = self.report()
@@ -124,13 +223,18 @@ class TestFidelityContracts(unittest.TestCase):
 
     def test_contradictory_aggregate_is_rejected(self) -> None:
         report = self.report()
-        failed = ArtifactResult("lead.wav", "lead", "monophonic",
-                                (metric("rhythm", "failed", 0.2), metric("notes")))
+        failed_rhythm = replace(metric("rhythm", "failed", 0.2),
+                                observations={"tp": 1, "fp": 4, "fn": 4})
+        failed = replace(report.artifacts[0], metrics=(
+            failed_rhythm, *report.artifacts[0].metrics[1:]))
+        diagnostic = replace(report, artifacts=(failed,),
+                             aggregate=AggregateResult("failed", None, ("rhythm", "notes")))
+        self.assertEqual(load_report(canonical_bytes(diagnostic.to_dict())), diagnostic)
         with self.assertRaises(ValueError):
             FidelityReport(report.request_sha256, report.inputs, report.profile,
                            report.targets_sha256, (failed,), report.aggregate,
                            report.scorer, report.runtime, report.limitations)
-        incomplete = AggregateResult("passed", 0.9, ("rhythm",))
+        incomplete = AggregateResult("passed", None, ("rhythm",))
         with self.assertRaises(ValueError):
             FidelityReport(report.request_sha256, report.inputs, report.profile,
                            report.targets_sha256, report.artifacts, incomplete,
@@ -141,7 +245,7 @@ class TestFidelityContracts(unittest.TestCase):
         payload["unexpected"] = True
         with self.assertRaises(ValueError):
             load_report(json.dumps(payload).encode())
-        raw = canonical_bytes(self.report().to_dict()).replace(b'0.9', b'NaN')
+        raw = canonical_bytes(self.report().to_dict()).replace(b'0.85', b'NaN')
         with self.assertRaises(ValueError):
             load_report(raw)
 
@@ -215,6 +319,14 @@ class TestFidelityProfile(unittest.TestCase):
 
 
 class TestFidelityDocumentation(unittest.TestCase):
+    def test_docs_distinguish_contracts_from_pending_dsp_acceptance(self) -> None:
+        root = Path(__file__).parents[1] / "docs"
+        for name in ("audio-fidelity-scoring.md", "audio-config-skeleton.md", "audio-stages.md"):
+            with self.subTest(document=name):
+                text = (root / name).read_text(encoding="utf-8")
+                self.assertIn("Rhythm/note DSP acceptance is pending", text)
+                self.assertIn("contracts", text)
+
     def test_documented_metric_state_vocabulary_matches_validator(self) -> None:
         text = (Path(__file__).parents[1] / "docs" / "audio-fidelity-scoring.md").read_text(
             encoding="utf-8")

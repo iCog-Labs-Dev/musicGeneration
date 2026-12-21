@@ -2,31 +2,31 @@
 
 ## 1. Reconcile and lock the partial baseline
 
-- [ ] 1.1 Audit the completed contracts/profile, target-derivation, snapshot, publication-helper, tests, and docs from `add-offline-audio-fidelity-scorers`; map each retained artifact to this change and verify focused baseline tests pass before new work.
-- [ ] 1.2 Reconcile the stale partial ledger for its implemented target tasks and add only missing failing edge tests for renderer MIDI, provenance, roles, percussion, or channel-pitch evidence; verify existing canonical target bytes remain stable unless a documented defect requires a versioned change.
+- [x] 1.1 Audit the completed contracts/profile, target-derivation, snapshot, publication-helper, tests, and docs from `add-offline-audio-fidelity-scorers`; map each retained artifact to this change and verify focused baseline tests pass before new work.
+- [x] 1.2 Reconcile the stale partial ledger for its implemented target tasks and add only missing failing edge tests for renderer MIDI, provenance, roles, percussion, or channel-pitch evidence; verify existing canonical target bytes remain stable unless a documented defect requires a versioned change.
 - [ ] 1.3 Resolve baseline contract contradictions with tests: permit required `unmeasured` evidence only in failed diagnostics, require absent scalar ranking for `fidelity-v1`, and strengthen full request/artifact/target/count validation; verify malformed or contradictory reports fail closed.
-- [ ] 1.4 Reconcile packaged and repository default profiles through the production loader while retaining `stages.scoring: false`; verify aspirational CLAP/FAD weights cannot enter enabled `fidelity-v1` accidentally.
-- [ ] 1.5 Correct present-tense scoring documentation to distinguish implemented contracts/targets from unavailable DSP, and add a supersession note to the partial change; verify no document claims executable rhythm/note scoring before measured acceptance.
+- [x] 1.4 Reconcile packaged and repository default profiles through the production loader while retaining `stages.scoring: false`; verify aspirational CLAP/FAD weights cannot enter enabled `fidelity-v1` accidentally.
+- [x] 1.5 Correct present-tense scoring documentation to distinguish implemented contracts/targets from unavailable DSP, and add a supersession note to the partial change; verify no document claims executable rhythm/note scoring before measured acceptance.
 
 ## 2. Deterministic rhythm fidelity
 
-- [ ] 2.1 Add failing unit/property tests for bounded finite PCM loading, deterministic mono analysis, fixed spectral-flux onset extraction, one-to-one minimum-distance matching, tolerance edges, duplicate candidates, and empty references/candidates; verify exact expected states and counts.
-- [ ] 2.2 Implement fixed-parameter NumPy rhythm analysis and canonical precision/recall/F-score records with explicit numerical identity; verify repeat runs produce identical supported-runtime records.
-- [ ] 2.3 Add deterministic shift, deletion, insertion, silence, and truncation controls; verify each targeted corruption cannot improve rhythm F-score beyond epsilon and truncation inside the required activity horizon is rejected independently of an otherwise-passing rhythm floor.
-- [ ] 2.4 Document rhythm evidence as reference onset fidelity rather than groove aesthetics or production quality, and verify claim terms match validator-supported vocabulary.
+- [x] 2.1 Add failing unit/property tests for bounded finite PCM loading, deterministic mono analysis, fixed spectral-flux onset extraction, one-to-one minimum-distance matching, tolerance edges, duplicate candidates, and empty references/candidates; verify exact expected states and counts.
+- [x] 2.2 Implement fixed-parameter NumPy rhythm analysis and canonical precision/recall/F-score records with explicit numerical identity; verify repeat runs produce identical supported-runtime records.
+- [x] 2.3 Add deterministic shift, deletion, insertion, silence, and truncation controls; verify each targeted corruption cannot improve rhythm F-score beyond epsilon and truncation inside the required activity horizon is rejected independently of an otherwise-passing rhythm floor.
+- [x] 2.4 Document rhythm evidence as reference onset fidelity rather than groove aesthetics or production quality, and verify claim terms match validator-supported vocabulary.
 
 ## 3. Bounded monophonic note fidelity
 
-- [ ] 3.1 Add failing tests for reference-domain classification, simultaneous-note rejection, fixed spectral peaks, harmonic-aware fundamental choice, temporal segmentation, pitch/onset/activity matching, unmatched candidates, and frequency boundaries; verify unsupported polyphony cannot receive a measured pass.
-- [ ] 3.2 Implement deterministic NumPy monophonic candidate extraction and one-to-one note matching with confidence and edge diagnostics; verify supported clean synthetic envelopes and declared timbre variants pass within tolerance.
-- [ ] 3.3 Add deletion, insertion, pitch-substitution, silence, and truncation controls plus an independent test oracle where useful; verify targeted defects degrade note F1 and a near-end truncation with otherwise-passing F1 still fails activity coverage, without adding a product runtime dependency.
-- [ ] 3.4 Implement source-track identity and same-role raw-count aggregation, plus mix behavior based only on complete digest-bound stem reports; verify aggregation precedes F1 and unsupported mix note evidence stays `unmeasured`.
-- [ ] 3.5 Document the monophonic-only domain, timbre sensitivity, unsupported polyphony, and distinction between note fidelity and recognizability; verify examples state both metric state and domain.
+- [x] 3.1 Add failing tests for reference-domain classification, simultaneous-note rejection, fixed spectral peaks, harmonic-aware fundamental choice, temporal segmentation, pitch/onset/activity matching, unmatched candidates, and frequency boundaries; verify unsupported polyphony cannot receive a measured pass.
+- [x] 3.2 Implement deterministic NumPy monophonic candidate extraction and one-to-one note matching with confidence and edge diagnostics; verify supported clean synthetic envelopes and declared timbre variants pass within tolerance.
+- [x] 3.3 Add deletion, insertion, pitch-substitution, silence, and truncation controls plus an independent test oracle where useful; verify targeted defects degrade note F1 and a near-end truncation with otherwise-passing F1 still fails activity coverage, without adding a product runtime dependency.
+- [x] 3.4 Implement source-track identity and same-role raw-count aggregation, plus mix behavior based only on complete digest-bound stem reports; verify aggregation precedes F1 and unsupported mix note evidence stays `unmeasured`.
+- [x] 3.5 Document the monophonic-only domain, timbre sensitivity, unsupported polyphony, and distinction between note fidelity and recognizability; verify examples state both metric state and domain.
 
 ## 4. Tuning adapter, admission, and canonical reports
 
-- [ ] 4.1 Add failing tests for independently derived controlled tone windows, complete monophonic coverage, unchanged tuning floors, flattened controls, percussion exclusion, and refusal to promote monophonic evidence to polyphonic stems or mixes.
-- [ ] 4.2 Adapt validated `tuning_check` output into the scoring graph without duplicating f0 logic; verify controlled reference audio passes, original-target flattened audio fails, and unsupported polyphonic tuning remains `unmeasured`.
+- [x] 4.1 Add failing tests for independently derived controlled tone windows, complete monophonic coverage, unchanged tuning floors, flattened controls, percussion exclusion, and refusal to promote monophonic evidence to polyphonic stems or mixes.
+- [x] 4.2 Adapt validated `tuning_check` output into the scoring graph without duplicating f0 logic; verify controlled reference audio passes, original-target flattened audio fails, and unsupported polyphonic tuning remains `unmeasured`.
 - [ ] 4.3 Implement the independent reference-activity coverage gate from canonical target boundaries and declared tolerance, excluding optional release tail; verify a candidate truncated before late required activity fails even when rhythm/note floors still pass.
 - [ ] 4.4 Implement per-role and candidate admission as the conjunction of coverage and required measured floors with no `fidelity-v1` scalar ranking; verify failed, unmeasured, not-applicable, malformed, and unsupported positive-weight cases cannot be hidden.
 - [ ] 4.5 Complete root-report generation and independent validation for canonical `score.targets.json` and `score.report.json`; verify input/profile/scorer/runtime/numerical/coverage/limitation bindings, cold/warm byte equality, and rejection of tampering or contradictory outcomes.

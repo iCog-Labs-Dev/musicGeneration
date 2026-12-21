@@ -169,6 +169,16 @@ class TestFidelityTargets(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'channel_pitch'):
             derive_targets(reference(midi))
 
+    def test_retained_type_zero_and_one_canonical_target_hashes(self):
+        # Captured before baseline reconciliation; no target schema/bytes migration.
+        for kind, track, expected in (
+            (0, 0, '4e22929b640424f09ef4c82d1dd26e43d810c49a39ea1cd44deec22bcdf86d9f'),
+            (1, 1, '1e64005ee8d85ba450be543751b4455b6fe0c5c8d5721a4374cde1d74ea19df8'),
+        ):
+            with self.subTest(midi_type=kind):
+                self.assertEqual(derive_targets(reference(fixture(kind)), roles={track: 'lead'}).sha256,
+                                 expected)
+
     def test_deterministic_frozen_bytes_and_candidate_independence(self):
         source = reference(fixture())
         roles = {1: 'lead'}

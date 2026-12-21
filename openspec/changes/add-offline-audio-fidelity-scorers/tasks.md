@@ -1,5 +1,14 @@
 # Tasks
 
+## Supersession and baseline reconciliation (2026-12-21)
+
+Unfinished scope is superseded by `complete-midi2audio-offline-fidelity-scorers`.
+This ledger is retained as historical attribution, not a second implementation
+queue. No task checkboxes are changed in this reconciliation. Existing unchecked
+target tasks 2.1, 2.2, and 2.4 are implemented in code/tests/docs; see
+[the artifact and evidence map](baseline-reconciliation.md). This note does not
+close MUS-36 or claim DSP acceptance.
+
 ## 1. Scoring contracts and profile
 
 - [x] 1.1 Add failing tests for frozen request/input identities, metric states, support domains, hard floors, weight validation, canonical serialization, and contradictory report rejection; verify the focused contract tests fail for the intended missing behavior.

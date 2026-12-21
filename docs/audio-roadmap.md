@@ -26,8 +26,10 @@ unaccountable output and wastes paid calls.
 
 M1.5 verification does not certify native MTS synthesis, general MPE,
 polyphonic f0, paid restyle, native Windows synthesis, or production quality.
-MUS-36 offline scorer orchestration is the next dependency; M3/MUS-37 remains
-blocked until that scorer work is complete.
+MUS-36 retains implemented scoring contracts/profile, canonical targets, and
+snapshot/publication helpers. Rhythm/note DSP acceptance, commands, and scorer
+orchestration remain pending under `complete-midi2audio-offline-fidelity-scorers`;
+M3/MUS-37 remains blocked until that work is complete. M2B is separate.
 
 ## Deferred to next quarter
 

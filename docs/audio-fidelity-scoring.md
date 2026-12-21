@@ -1,8 +1,12 @@
 # Offline audio fidelity scoring
 
-`fidelity-v1` provides deterministic, offline, reference-aligned evidence for
-supported MIDI-to-audio candidates. It is an admission check, not a general
-audio-quality or musical-taste score. See
+`fidelity-v1` defines contracts for deterministic, offline, reference-aligned
+admission, not general audio quality or musical taste. Implemented baseline:
+frozen records/profile validation, canonical MIDI targets, bounded snapshots,
+and create-only publication helpers. Rhythm/note DSP acceptance is pending;
+these contracts are not executable rhythm/note scoring or an integrated scoring
+stage. The existing controlled monophonic `tuning_check` is separate and does
+not certify notes, rhythm, or polyphonic f0. See
 [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile)
 for its disabled-by-default profile and support matrix.
 
@@ -53,11 +57,21 @@ The complete metric-state vocabulary is: `passed`, `failed`, `unmeasured`, and
 
 Required evidence that is absent, malformed, non-finite, `unmeasured`, or
 `not_applicable` cannot be admitted. A weighted value never changes that
-decision.
+decision. A required `unmeasured` record is permitted only in a failed diagnostic
+report; a required `not_applicable` record is invalid. `fidelity-v1` requires
+`ranking: null` (no scalar ranking).
 
-## Rhythm evidence means onset fidelity
+Report records check complete candidate coverage, input roles, all three metric
+states, profile floors/directions, and nonnegative integer match counts. Count
+ratios must agree within a fixed serialization tolerance of `1e-9`, independent
+of configurable DSP epsilon. `FidelityReport.validate_bindings(request, targets)`
+also checks the full request/profile/input identities, exact target bytes, and
+target renderer-input identity. It does not rerun target derivation or DSP;
+complete independent target/coverage/report verification remains completion work.
 
-The rhythm metric compares independently detected candidate-audio onset times
+## Planned rhythm evidence means onset fidelity
+
+The planned rhythm metric will compare independently detected candidate-audio onset times
 with onset groups derived from the exact MIDI sent to the renderer. Matching is
 one-to-one within the configured onset tolerance. Its precision, recall, and
 F-score therefore answer only whether expected attacks occurred at the expected
@@ -70,7 +84,7 @@ polyphonic transcription, or aesthetics. Silence and truncated media cannot be
 promoted to passing evidence, and unsupported analysis remains explicitly
 `unmeasured`.
 
-The report binds the onset tolerance, numerical epsilon, analysis identity,
+The completed report must bind the onset tolerance, numerical epsilon, analysis identity,
 raw true-positive/false-positive/false-negative counts, hard floor, metric
 state, and input digests. Those fields—not prose or a listening impression—are
-the authoritative rhythm-fidelity evidence.
+the required rhythm-fidelity evidence, not a claim that DSP acceptance has passed.
