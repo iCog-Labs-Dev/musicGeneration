@@ -1,4 +1,4 @@
-"""Lead and ensemble decisions in the primary Method A bridge.
+"""Lead and ensemble decisions in structural bridges.
 
 Expand only retained structural candidates, after prior scoring. The model still
 sees its original eight tokens. Endpoints stay unchanged for marginal checks.
@@ -267,31 +267,47 @@ def _transition(left: str, right: str, p: Pulse, changed: bool) -> float:
     return .25 if right == "anchor" else 0.
 
 
-def expand_performance(graph: SparseGraph, form: Performance, vocab: Vocabularies) -> SparseGraph:
-    """Joint structural/motif state graph, with the same opening and terminal marginals."""
-    if len(form.pulses) != len(graph.layers) - 1:
-        raise ValueError("Performance form and bridge horizon disagree.")
+def expand_performance(
+    graph: SparseGraph, form: Performance, vocab: Vocabularies, *, offset: int | None = None,
+) -> SparseGraph:
+    """Lift a whole graph or one Method B leg into the global performance form.
+
+    Structural endpoints retain their exact marginal support. Both legs read the
+    shared state's anchor or silence from the same pulse via motif_for. The
+    arriving edge owns that choice's score. Only the final endpoint is silent
+    by construction, since it lies beyond the last sounding pulse.
+    """
+    horizon = len(graph.layers) - 1
+    if offset is None:
+        if len(form.pulses) != horizon:
+            raise ValueError("Performance form and bridge horizon disagree.")
+        offset = 0
+    if offset < 0 or offset + horizon > len(form.pulses):
+        raise ValueError("Bridge leg lies outside the performance form.")
     layers = [graph.layers[0]]
     edges, diagnostics = [], []
     previous: dict[BeatState, tuple[tuple[BeatState, float], ...]] = {s: ((s, 0.),) for s in layers[0]}
     for t, (base_edges, rows) in enumerate(zip(graph.edges_by_time, graph.edge_diagnostics_by_time, strict=True)):
-        terminal = t + 1 == len(form.pulses)
+        index = offset + t
+        p = form.pulses[index + 1] if index + 1 < len(form.pulses) else None
         layer = graph.layers[t + 1]
         current: dict[BeatState, tuple[tuple[BeatState, float], ...]]
-        if terminal:
+        if p is None:
             current = {s: ((s, 0.),) for s in layer}
+        elif t + 1 == horizon:
+            current = {s: ((s, dict(_choices(s, p, form.genre, vocab))[motif_for(s, p, vocab)]),)
+                       for s in layer}
         else:
-            p = form.pulses[t + 1]
             current = {s: tuple((PlayingState(**vars(s), motif=m), cost)
                                 for m, cost in _choices(s, p, form.genre, vocab)) for s in layer}
         layers.append(Layer(t + 1, tuple(s for choices in current.values() for s, _ in choices)))
         lifted, details = [], []
         for edge, row in zip(base_edges, rows, strict=True):
             for source, _ in previous[edge.source]:
-                left = motif_for(source, form.pulses[t], vocab)
+                left = motif_for(source, form.pulses[index], vocab)
                 for target, cost in current[edge.target]:
-                    delta = 0. if terminal else cost + _transition(
-                        left, motif_for(target, form.pulses[t + 1], vocab), form.pulses[t + 1], source.chord_id != target.chord_id)
+                    delta = 0. if p is None else cost + _transition(
+                        left, motif_for(target, p, vocab), p, source.chord_id != target.chord_id)
                     weight = edge.log_weight + delta
                     lifted.append(Edge(t, source, target, weight))
                     details.append(replace(row, source=source, target=target, final_log_weight=weight,

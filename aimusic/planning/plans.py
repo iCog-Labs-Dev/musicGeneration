@@ -1046,6 +1046,7 @@ def _build_endpoint_distribution(
     sections: Optional[Sequence[PlanningSection]] = None,
     timeline: Optional[SectionTimeline] = None,
     edo: Optional[int] = None,
+    form_meter_id: int | None = None,
 ) -> EndpointDistribution:
     resolved_edo = run_config.edo if edo is None else edo
     plan_config = run_config.plan_config
@@ -1117,6 +1118,9 @@ def _build_endpoint_distribution(
         ]
         if sec_meters:
             allowed_meter_ids = tuple(dict.fromkeys(sec_meters + list(allowed_meter_ids)))
+
+    if form_meter_id is not None:
+        allowed_meter_ids = (form_meter_id,)
 
     for meter_id in allowed_meter_ids:
         beat_in_bar = beat_in_bar_by_meter[meter_id]
@@ -1780,10 +1784,82 @@ def run_method_a(
     ), next_key
 
 
+@dataclass(frozen=True)
+class _LoopForm:
+    """Global pulse coordinates, independent of the two solver windows."""
+
+    meter_form: tuple[tuple[str, int], ...]
+    harmony_form: tuple[tuple[int, str], ...]
+    performance: Performance | None
+    targets: tuple[PlanningSection, ...] | None
+
+
+def _loop_schedule(
+    form: _LoopForm, config: MethodARunConfig, vocab: Vocabularies, midpoint: int,
+) -> tuple[tuple[int, ...], tuple[int, ...], frozenset[int], int]:
+    meters: list[int] = []
+    downbeats: list[int] = []
+    joins: set[int] = set()
+    for label, count in form.meter_form:
+        if label not in config.style_config.allowed_meters or label not in vocab.meters.label_map:
+            raise ValueError(f"Unsupported Method B meter {label!r}.")
+        meter = vocab.meters.token_for_label(label)
+        if count <= 0 or count % meter.beats_per_bar:
+            raise ValueError("Method B requires whole bars of an allowed meter in each form segment.")
+        downbeats.extend(range(len(meters), len(meters) + count, meter.beats_per_bar))
+        meters.extend([meter.id] * count)
+        joins.add(len(meters))
+    if len(meters) != config.total_beats:
+        raise ValueError("Method B meter form must cover every sounding pulse.")
+    if midpoint not in downbeats:
+        raise ValueError("Genre Method B midpoint must be a downbeat in native pulses.")
+    for target in form.targets or ():
+        if target.start_time not in downbeats:
+            raise ValueError(f"Section {target.name!r} must start on a downbeat.")
+    chords: tuple[int, ...] = ()
+    if form.harmony_form:
+        if len(form.harmony_form) != config.total_beats:
+            raise ValueError("Harmony form must cover every sounding pulse.")
+        chord_ids = {(token.root_pc, token.quality): token.id for token in vocab.chords}
+        try:
+            chords = tuple(chord_ids[chord] for chord in form.harmony_form)
+        except KeyError as exc:
+            raise ValueError(f"Missing Method B chord in vocabulary: {exc}") from exc
+    return (*meters, meters[0]), chords, frozenset(joins), downbeats.index(midpoint)
+
+
+def _loop_boundary(
+    pulse: int, config: MethodARunConfig, vocab: Vocabularies, timeline: SectionTimeline,
+    meters: tuple[int, ...], chords: tuple[int, ...], joins: frozenset[int],
+) -> EndpointDistribution:
+    """Choose on the destination downbeat, before truncating the candidate set."""
+    def side(start: bool) -> EndpointDistribution:
+        distribution = _build_endpoint_distribution(
+            time_index=config.total_beats if not start and pulse == 0 else pulse,
+            beat_in_bar_by_meter={meters[pulse]: 0}, form_meter_id=meters[pulse],
+            is_start=start, run_config=config, vocabularies=vocab, timeline=timeline,
+        )
+        if chords:
+            distribution = _with_endpoint_chord(distribution, chords[pulse])
+        return distribution
+
+    left = side(False)
+    states = left.layer.states
+    if pulse == 0 or pulse in joins:
+        level = vocab.boundaries.token_for_label("section").id
+        states = tuple(replace(state, boundary_lvl=level) for state in states)
+    left = replace(left, layer=Layer(time_index=pulse, states=states))
+    return shared_boundary_distribution(left, side(True), config.plan_config.stitching, vocab, config.edo)
+
+
 def run_method_b(
     run_config: MethodBRunConfig, *, key: RNGKey, prior: Optional[Prior] = None,
     vocabularies: Optional[Vocabularies] = None, tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
+    meter_form: tuple[tuple[str, int], ...] = (),
+    harmony_form: tuple[tuple[int, str], ...] = (),
+    performance: Performance | None = None,
+    section_targets: tuple[PlanningSection, ...] | None = None,
 ) -> tuple[SectionWisePlanResult, RNGKey]:
     """Compose two solved kernels. Only singleton mode pins the exact return state."""
     if not isinstance(run_config, MethodBRunConfig):
@@ -1800,9 +1876,21 @@ def run_method_b(
                                loop_midpoint=None, sectioning_strategy=SectioningStrategy.SECTION_WISE,
                                section_names=("leg1", "leg2")),
     })
+    form = None
+    if meter_form or harmony_form or performance is not None or section_targets is not None:
+        if performance is not None:
+            if len(performance.pulses) != run_config.total_beats:
+                raise ValueError("Performance form and bridge horizon disagree.")
+            if section_targets is None:
+                section_targets = performance.sections()
+        if not meter_form:
+            if len(config.style_config.allowed_meters) != 1:
+                raise ValueError("Mixed-meter Method B requires an explicit meter form.")
+            meter_form = ((config.style_config.allowed_meters[0], config.total_beats),)
+        form = _LoopForm(meter_form, harmony_form, performance, section_targets)
     result, next_key = run_section_wise(
         config, key=key, prior=prior, vocabularies=vocabularies,
-        tonal_metric=tonal_metric, candidate_generator=candidate_generator, _loop=True,
+        tonal_metric=tonal_metric, candidate_generator=candidate_generator, _loop=True, _form=form,
     )
     return replace(result, run_config=run_config), next_key
 
@@ -1816,6 +1904,7 @@ def run_section_wise(
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
     _loop: bool = False,
+    _form: _LoopForm | None = None,
 ) -> tuple[SectionWisePlanResult, RNGKey]:
     """Solve once per section with shared multi-state boundary marginals."""
     if not isinstance(key, RNGKey):
@@ -1827,8 +1916,13 @@ def run_section_wise(
         if run_config.sections is not None
         else build_section_plan(run_config)
     )
+    target_sections = _form.targets if _form and _form.targets is not None else sections
+    meters: tuple[int, ...] = ()
+    chords: tuple[int, ...] = ()
+    joins_at: frozenset[int] = frozenset()
+    midpoint_bar = 0
     timeline = SectionTimeline(
-        sections=sections,
+        sections=target_sections,
         total_beats=run_config.total_beats,
         edo=run_config.edo,
         multi_meter=len(run_config.style_config.allowed_meters) > 1,
@@ -1842,15 +1936,26 @@ def run_section_wise(
         for message in validation_messages:
             _logger.warning(message)
     sb_config = _resolved_sb_config(run_config)
-    endpoints = generate_method_a_endpoints(
-        run_config,
-        vocabularies=vocabs,
-        sections=sections,
-        timeline=timeline,
-        edo=run_config.edo,
-    )
-    assert isinstance(endpoints, MethodAEndpoints)
-    if _loop:
+    if _form:
+        meters, chords, joins_at, midpoint_bar = _loop_schedule(
+            _form, run_config, vocabs, sections[0].end_time,
+        )
+        seam = _loop_boundary(0, run_config, vocabs, timeline, meters, chords, joins_at)
+        endpoints = MethodAEndpoints(
+            pi0=seam, piT=replace(seam, layer=replace(seam.layer, time_index=run_config.total_beats)),
+            sections=target_sections,
+        )
+    else:
+        generated = generate_method_a_endpoints(
+            run_config,
+            vocabularies=vocabs,
+            sections=sections,
+            timeline=timeline,
+            edo=run_config.edo,
+        )
+        assert isinstance(generated, MethodAEndpoints)
+        endpoints = generated
+    if _loop and not _form:
         # A start-only hold cannot legally close a phrase. Use legal arrival
         # candidates weighted by departure preferences at the loop seam.
         start = shared_boundary_distribution(
@@ -1884,6 +1989,10 @@ def run_section_wise(
     boundaries = [_sorted_endpoint_distribution(start_endpoint)]
     for index, section in enumerate(sections[:-1]):
         try:
+            if _form:
+                midpoint = _loop_boundary(section.end_time, run_config, vocabs, timeline, meters, chords, joins_at)
+                boundaries.append(_sorted_endpoint_distribution(midpoint))
+                continue
             # Use cumulative time for metrical phase, even though solves use local time.
             boundary_run = replace(
                 run_config, total_beats=section.end_time, sb_config=None,
@@ -1950,6 +2059,11 @@ def run_section_wise(
                 prior=prior, weights=run_config.prior_weights, edo=run_config.edo,
                 key=key.derive(stream_id).derive("candidate_proposal"), d_max=local_sb.d_max,
                 timeline=timeline,
+                bar_offset=midpoint_bar if index else 0,
+                meter_schedule=meters[section.start_time:section.end_time + 1],
+                chord_schedule=chords[section.start_time:section.end_time],
+                section_starts=frozenset(t - section.start_time for t in joins_at
+                                         if section.start_time < t <= section.end_time),
                 time_offset=section.start_time,
                 section_guided_proposals=(
                     run_config.plan_config.section_guided_proposals
@@ -1961,6 +2075,8 @@ def run_section_wise(
                                           run_config.edo, edge_times),
                 preserve_start_support=True,
             )
+            if _form and _form.performance is not None:
+                graph = expand_performance(graph, _form.performance, vocabs, offset=section.start_time)
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:
             raise SectionPlanningError(index, section, stage, exc) from exc
@@ -2180,6 +2296,7 @@ def run_section_wise(
                 section_style_energy=float(edge_diag.section_style_energy),
                 section_style_contribution=float(edge_diag.section_style_contribution),
                 stitch_cost=float(getattr(edge_diag, "stitch_cost", 0.0)),
+                performance_contribution=edge_diag.performance_contribution,
                 groove_energy_contribution=edge_diag.groove_energy_contribution,
                 target_groove_energy=edge_diag.target_groove_energy,
                 realized_groove_energy=edge_diag.realized_groove_energy,
@@ -2195,8 +2312,8 @@ def run_section_wise(
             trans_diags.append(diag)
 
     diagnostics = MethodAPlanDiagnostics(
-        section_tags=tuple(section.name for section in sections),
-        target_tension_arcs=tuple(section.target_tension_arc for section in sections),
+        section_tags=tuple(section.name for section in target_sections),
+        target_tension_arcs=tuple(section.target_tension_arc for section in target_sections),
         chosen_start_state=None if start_choice is None else start_choice.state,
         chosen_end_state=None if end_choice is None else end_choice.state,
         endpoint_selection_mode=(
