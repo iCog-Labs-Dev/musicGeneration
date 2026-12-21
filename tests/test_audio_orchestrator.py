@@ -381,6 +381,52 @@ class TestVerifiedCache(unittest.TestCase):
         self.assertEqual(snapshot(cold), snapshot(warm))
         self.assertTrue((warm / 'render.json').is_file())
 
+    def test_portable_stereo_cold_and_warm_runs_keep_private_scratch_and_environment_gate(self):
+        import os
+        import soundfile as sf
+        from unittest.mock import patch
+        from aimusic.audio.config import load_audio_config
+        from aimusic.audio.orchestrator import Orchestrator
+        from aimusic.audio.render import stems
+
+        config = load_audio_config('portable-preview').to_dict()
+        config['stages']['analysis'] = False
+        config['render']['allow_environment_soundfont'] = False
+        scratch = self.root / 'private-scratch'
+        scratch.mkdir()
+        snapshot = None
+        real_temporary_directory = tempfile.TemporaryDirectory
+        for label in ('cold', 'warm'):
+            orch = Orchestrator(config, self.root / 'cache')
+            with patch.dict(os.environ, {'AIMUSIC_SOUNDFONT': str(self.root / 'missing.sf2')}), \
+                    patch('tempfile.TemporaryDirectory', wraps=real_temporary_directory) as temporary, \
+                    patch.object(stems, 'rough_mix', wraps=stems.rough_mix) as mix:
+                out = orch.run(self.source, output_dir=self.root / label, scratch_parent=scratch)
+            prefixes = {call.kwargs['prefix'] for call in temporary.call_args_list}
+            self.assertIn('.audio-run-', prefixes)
+            self.assertIn('.restore-', prefixes)
+            for call in temporary.call_args_list:
+                parent = Path(call.kwargs['dir']).resolve()
+                expected = self.root / 'cache' if call.kwargs['prefix'] == '.pending-' else scratch
+                self.assertTrue(parent.is_relative_to(expected.resolve()))
+            self.assertEqual(list(scratch.iterdir()), [])
+            samples, rate = sf.read(out / 'stems' / 'rough_mix.wav')
+            self.assertEqual(samples.ndim, 2)
+            self.assertEqual(samples.shape[1], 2)
+            self.assertEqual(rate, 44100)
+            current = {p.relative_to(out): p.read_bytes() for p in out.rglob('*') if p.is_file()}
+            if label == 'cold':
+                self.assertEqual(orch.cache_misses.get('render'), 1)
+                mix.assert_called_once()
+                self.assertIs(mix.call_args.kwargs['stereo'], True)
+                self.assertTrue(mix.call_args.kwargs['scratch_parent'].is_relative_to(scratch.resolve()))
+                self.assertIn('aimusic-mix-', prefixes)
+                snapshot = current
+            else:
+                self.assertEqual(orch.cache_hits.get('render'), 1)
+                mix.assert_not_called()
+                self.assertEqual(current, snapshot)
+
     def test_output_and_asset_display_paths_do_not_invalidate(self):
         from copy import deepcopy
         asset = self.root / 'one.sf2'

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from aimusic.audio import require_audio_extra
 from aimusic.audio.config import AudioConfig, load_audio_config, resolve_soundfont
 from aimusic.audio.from_score import AudioPackageContext, ValidationReport, from_score, validate_package
 from aimusic.audio.from_midi import ImportedMidiContext, from_midi
+from aimusic.core.render_package import load_render_package
 
 
 def _format_validation_report(report: ValidationReport, config: AudioConfig) -> str:
@@ -109,6 +113,34 @@ def render_midi(
     return 0
 
 
+def render_generated_headless(package_root: Path, profile: Path | str, output_dir: Path) -> Path:
+    """Render a verified package's MIDI via the native stereo preview pipeline."""
+    from aimusic.audio.drum_retriggers import prepare_drum_retriggers
+
+    require_audio_extra()
+    config = load_audio_config(profile)
+    if config.render.backend not in ("headless", "portable") or not config.raw["render"].get("stereo_mix"):
+        raise ValueError("The default genre mix requires a headless or portable stereo profile.")
+    if config.stages.expressivization:
+        raise ValueError("The default genre mix must preserve the generated MIDI timing.")
+    cfg = _render_config(config, None)
+    package = load_render_package(package_root)
+    midi_path = package.midi_path
+    original_sha256 = hashlib.sha256(midi_path.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix=".genre-preview-") as temp:
+        prepared = Path(temp).resolve() / midi_path.name
+        adjusted = prepare_drum_retriggers(midi_path, prepared)
+        context = from_midi(prepared if adjusted else midi_path)
+        cfg["generated_preview"] = {
+            "package_hash": package.content_hash,
+            "original_midi_sha256": original_sha256,
+            "drum_releases_shortened": adjusted,
+        }
+        rendered = _run_native(context, cfg, output_dir)
+    _print_audio_result(rendered, "native")
+    return rendered / "stems" / "rough_mix.wav"
+
+
 def _render_config(config: AudioConfig, soundfont: Path | str | None) -> dict[str, Any]:
     cfg = config.to_dict()
     asset = resolve_soundfont(config, explicit=soundfont)
@@ -130,3 +162,8 @@ def _print_audio_result(audio_out: Path, backend: str) -> None:
     print(f"  output: {audio_out}")
     if mix.is_file():
         print(f"  rough_mix: {mix}")
+    evidence = stems / "render.json"
+    if backend == "native" and evidence.is_file():
+        for renderer in json.loads(evidence.read_text(encoding="utf-8")).get("renderers", ()):
+            if reason := renderer.get("fallback_reason"):
+                print(f"  {renderer['role']}: {renderer['effective_backend']} fallback ({reason})")

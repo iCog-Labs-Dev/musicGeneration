@@ -13,7 +13,7 @@ from typing import Any
 
 from aimusic.audio import require_audio_extra
 
-_PROFILES = {"preview", "listening"}
+_PROFILES = {"preview", "listening", "portable-preview"}
 
 
 @dataclass(frozen=True)
@@ -213,6 +213,14 @@ def load_audio_config(profile: Path | str | None = None) -> AudioConfig:
         from aimusic.audio.scoring.profile import load_fidelity_profile
         scoring = _require_mapping("scoring", raw.get("scoring", {}))
         raw["scoring"] = load_fidelity_profile(scoring, enabled=True).to_dict()
+    palette = render.get("headless_palette")
+    if palette is not None:
+        if not isinstance(palette, str) or not palette.strip():
+            raise ValueError("render.headless_palette must name a local JSON file")
+        origin = config_path.parent if config_path is not None else Path.cwd()
+        render["headless_palette"] = str(_absolute_path(palette, origin))
+    if type(render.get("stereo_mix", False)) is not bool:
+        raise ValueError("render.stereo_mix must be a boolean")
     soundfont = paths.get("soundfont")
     if soundfont is not None:
         if not isinstance(soundfont, str) or not soundfont.strip():

@@ -1,0 +1,7 @@
+stages:
+  expressivization: false
+render:
+  backend: portable
+  sample_rate: 44100
+  release_tail_sec: 3.0
+  stereo_mix: true

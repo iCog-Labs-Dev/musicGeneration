@@ -9,6 +9,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from aimusic.audio.config import load_audio_config
+from aimusic.audio.scoring.profile import FidelityProfile, load_fidelity_profile
 from aimusic.audio.review_bundle import (
     AssignmentReference, ExternalFindingReference, FileRef, Metric, Panel,
     PresentationNode, PrivateBlindMap, RenderNode, ReviewBundle, SourceNode,
@@ -205,6 +207,107 @@ class TestRenderIdentityValidation(unittest.TestCase):
                     replace(self.render, effective_config=doc['effective_config'],
                             application_backend=doc['application_backend'], runtime=doc['runtime'],
                             renderers=tuple(doc['renderers']))
+
+    def test_shipped_and_normalized_effective_scoring_round_trip_without_mutation(self):
+        config = load_audio_config('preview').to_dict()
+        # Mirror the provenance boundary: local display paths are not identity.
+        config.pop('source_path', None)
+        config['paths'] = {}
+        config['groove'].pop('spec_file', None)
+        config['groove']['spec'] = {}
+        shipped = deepcopy(config['scoring'])
+        normalized = load_fidelity_profile(shipped, enabled=True).to_dict()
+        disabled = load_fidelity_profile({}, enabled=False).to_dict()
+        legacy = {'weights': {'rhythm': .3, 'notes': .25, 'tuning': .1, 'clap': .15, 'fad': .2},
+                  'floors': {'rhythm_f': .85, 'notes_f1': .7, 'tuning_cents_p95': 15.0},
+                  'role_overrides': {'drums': {'rhythm': .5}, 'lead': {'notes': .4}}}
+        for scoring, enabled in ((shipped, False), (normalized, True), (disabled, False), (legacy, False)):
+            with self.subTest(scoring=scoring, enabled=enabled):
+                config['scoring'] = scoring
+                config['stages']['scoring'] = enabled
+                before = deepcopy(config)
+                render = replace(self.render, effective_config=config)
+                parsed = RenderNode.from_bytes(canonical_bytes(render.to_dict()))
+                self.assertEqual(parsed, render)
+                self.assertEqual(parsed.to_dict()['effective_config'], before)
+                self.assertEqual(config, before)
+
+    def test_fidelity_scoring_rejects_missing_unknown_and_mixed_shapes(self):
+        base = FidelityProfile.defaults().to_dict()
+        for section in (None, 'floors', 'tolerances'):
+            original = base if section is None else base[section]
+            for field in (*original, 'unknown', 'role_overrides'):
+                if section is None and field == 'enabled':
+                    continue  # Only normalized profiles have this optional field.
+                scoring = deepcopy(base)
+                target = scoring if section is None else scoring[section]
+                if field in target:
+                    del target[field]
+                else:
+                    target[field] = {}
+                doc = deepcopy(self.doc)
+                doc['effective_config']['stages']['scoring'] = True
+                doc['effective_config']['scoring'] = scoring
+                with self.subTest(section=section, field=field):
+                    self.assert_invalid(doc)
+        for enabled in (False, True):
+            for field in ('clap', 'fad', 'unknown'):
+                doc = deepcopy(self.doc)
+                doc['effective_config']['stages']['scoring'] = enabled
+                doc['effective_config']['scoring'] = deepcopy(base)
+                doc['effective_config']['scoring']['enabled'] = enabled
+                doc['effective_config']['scoring']['weights'][field] = 0
+                with self.subTest(enabled=enabled, field=field):
+                    self.assert_invalid(doc)
+
+    def test_fidelity_scoring_rejects_malformed_values_and_contradictory_enablement(self):
+        base = FidelityProfile.defaults().to_dict()
+        cases = [
+            (('name',), ''), (('name',), True), (('name',), 'bad\nname'),
+            (('max_polyphony',), 0), (('max_polyphony',), True), (('max_polyphony',), 1.5),
+            (('enabled',), 'true'), (('enabled',), 1), (('enabled',), False),
+            (('weights',), {}), (('weights',), {'rhythm': 0}),
+            (('floors', 'rhythm_f'), 1.01), (('floors', 'notes_f1'), -1),
+            (('floors', 'tuning_cents_p95'), 0),
+            (('tolerances', 'onset_tolerance_sec'), 0),
+            (('tolerances', 'pitch_tolerance_cents'), 0),
+            (('tolerances', 'activity_tolerance_sec'), -1),
+            (('tolerances', 'numeric_epsilon'), -1),
+        ]
+        for section in ('weights', 'floors', 'tolerances'):
+            cases.extend(((section,), value) for value in (None, True, [], 'map'))
+            for key in base[section]:
+                cases.extend(((section, key), value) for value in
+                             (True, '0.5', None, float('nan'), float('inf'), -1, 10 ** 1000))
+        for path, value in cases:
+            doc = deepcopy(self.doc)
+            doc['effective_config']['stages']['scoring'] = True
+            doc['effective_config']['scoring'] = deepcopy(base)
+            target = doc['effective_config']['scoring']
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = value
+            with self.subTest(path=path, value=value):
+                self.assert_invalid(doc)
+        doc = deepcopy(self.doc)
+        doc['effective_config']['scoring'] = base
+        self.assert_invalid(doc)  # enabled profile contradicts disabled scoring stage.
+
+    def test_legacy_scoring_remains_exact_and_cannot_claim_enabled_fidelity(self):
+        legacy = {'weights': {'clap': .15, 'fad': .2}, 'floors': {}, 'role_overrides': {}}
+        for field in (*legacy, 'unknown', 'name'):
+            doc = deepcopy(self.doc)
+            doc['effective_config']['scoring'] = deepcopy(legacy)
+            if field in legacy:
+                del doc['effective_config']['scoring'][field]
+            else:
+                doc['effective_config']['scoring'][field] = 'fidelity-v1'
+            with self.subTest(field=field):
+                self.assert_invalid(doc)
+        doc = deepcopy(self.doc)
+        doc['effective_config']['scoring'] = legacy
+        doc['effective_config']['stages']['scoring'] = True
+        self.assert_invalid(doc)
 
     def test_required_identity_objects_cannot_be_junk_truthy_or_null(self):
         paths = [('effective_config',), ('application_backend',), ('runtime',), ('renderers', 0),

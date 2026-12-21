@@ -72,7 +72,7 @@ class TestRegisteredContextInventory(unittest.TestCase):
                 if spec.context_requirement
                 is FeatureContextRequirement.PREVIOUS_CURRENT_RIGHT
             },
-            {"grouping_boundary_resolution"},
+            {"grouping_boundary_resolution", "head_motion"},
         )
 
 
