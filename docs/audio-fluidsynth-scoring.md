@@ -1,6 +1,6 @@
 # Optional FluidSynth scorer acceptance (OpenSpec 7.3)
 
-**Procedure implemented; real scorer execution remains unmeasured.** The earlier
+**Procedure implemented; completion does not imply a passing quality gate.** The earlier
 renderer/listening tests do not enable scoring and are not acceptance for
 `complete-midi2audio-offline-fidelity-scorers` task 7.3. This separate procedure
 leaves that lane unchanged. Providing prerequisites is not a promise that an
@@ -52,7 +52,18 @@ requires explicit opt-in. After opt-in, absent/mismatched manifest, approval,
 asset hash, binding/native runtime, incompatible profile/domain, or failed gates
 are **errors, never skips or simple-backend fallback**. Native Windows is not
 admitted by this procedure. Preflight failure exits nonzero before creating an
-evidence directory; later failures retain `summary.json` with `status: failed`.
+evidence directory; later setup/runtime/procedure failures retain `summary.json`
+with `status: failed` and `procedure_complete: false`. A verified quality-gate
+failure instead continues through all three runs; it never becomes an admitted
+public output.
+
+The executable exits **0** only for `status: passed`; **2** means all three runs,
+cache checks and comparisons completed with `status: quality_failed` and
+`procedure_complete: true`; **1** means a setup/runtime/procedure error (or a
+nondeterministic comparison). Exit 2 is retained negative quality evidence, not
+an acceptance pass. With `set -e`, either nonzero result stops the shell command;
+inspect the printed root's summary. The optional unittest also runs all three
+cases before failing its final acceptance assertion for `quality_failed`.
 
 ## Fixed bounded workload and profile
 
@@ -86,27 +97,44 @@ The fresh `fluidsynth-scoring-*` directory retains:
 - `asset.json`: approved manifest fields; `manifest.sha256`: digest of the exact
   supplied manifest bytes; `config.json`: actual requested settings;
   `source.mid`: the bounded deterministic reference.
-- `cold/`, `cold-repeat/`, `warm/`: original/isolated MIDI, WAVs, render manifest
-  and role index, **`score.targets.json`**, **`score.report.json`**, and
-  **`audio.run.json`**; `cache-a/` and `cache-b/` retain separate stage caches.
-- `diagnostics/<cold-run>/score.{targets,report}.json`: independently validated
-  producer bytes, retained **before** the unchanged orchestration admission
-  gate. A failed report here is diagnostic only, never an admitted run. Warm
-  cache reuse does not rerun DSP or manufacture another diagnostic report.
+- On passing admission, `cold/`, `cold-repeat/`, `warm/` contain original/isolated
+  MIDI, WAVs, render manifest and role index, **`score.targets.json`**,
+  **`score.report.json`**, and **`audio.run.json`**. Each failed admission leaves
+  that public run directory empty. A completed `quality_failed` procedure creates
+  no success receipt anywhere.
+  `cache-a/` and `cache-b/` retain separate production render/scoring caches.
+- `diagnostics/<run>/`: exact captured inputs, canonical targets/report and native
+  render provenance, independently reverified against the supplied source. These
+  are **unadmitted diagnostic snapshots**, not public successful runs. Cold and
+  cold-repeat compute their reports independently. Warm successful production
+  cache reuse creates no new diagnostic snapshot; warm failed-report reuse does
+  retain a snapshot of the restored report and current inputs, without DSP.
+- `cache-{a,b}/failed-scoring-diagnostics/<key>/`: a harness-only cache for **failed**
+  reports, marked `admitted: false`, schema `aimusic.unadmitted-scoring-cache/1`.
+  It is separate from the production `scoring/` cache and cannot publish a run.
+  Its identity binds the request, targets, scorer/runtime, source-track mapping,
+  tuning intents and every captured input digest. Exact inventory, envelope,
+  canonical report, target semantics and current input bindings are validated on
+  every restore. Corrupt entries abort rather than recompute or repair.
 - `summary.json`: canonical JSON schema
-  **`aimusic.fluidsynth-scoring-evidence/1`**. Top-level fields include `status`,
-  `execution_kind`, `limitations`, `profile`, `runtime`, `asset`,
-  `source_sha256`, `runs`, and `comparisons`; failures add `failure` with bounded
-  exception type/message. Runtime records Python build/executable, OS/machine
-  and queried native versions. Successful run entries record elapsed seconds,
-  cache hit/miss maps, all three artifact digests, candidate digests, scorer
+  **`aimusic.fluidsynth-scoring-evidence/2`**. Top-level fields include `status`,
+  `execution_kind`, `procedure_complete`, `limitations`, `profile`, `runtime`,
+  `asset`, `source_sha256`, `runs`, and `comparisons`; procedure failures add
+  `failure` with bounded exception type/message. Runtime records Python
+  build/executable, OS/machine and queried native versions. Verified run entries
+  record elapsed seconds, cache hit/miss maps, artifact digests (three on passed
+  admission, targets/report only on failed admission), candidate digests, scorer
   source identity/numerical runtime, and per-artifact role/domain and metric
-  `state`, `value`, `floor`, `required`, and `reason`. Failed producer diagnostics
-  retain metric states and target/report/candidate digests when available;
-  unavailable measurements are not filled with invented values.
+  `state`, `value`, `floor`, `required`, and `reason`. Each entry includes its
+  `gate_state`, relative `evidence_directory` and a separate `scoring_cache`
+  `{scope, hit, miss}` record. Scope is `production` on admitted runs or
+  `unadmitted_diagnostic` on failed runs. Production counter maps remain unchanged:
+  a failed scoring gate has **no successful production scoring hit/miss or entry**.
+  Failed diagnostics still record their separately measured diagnostic scoring
+  hit/miss. Unavailable measurements are not filled with invented values.
 
-Each admitted run binds its published `source.mid` **byte-for-byte to the
-separately supplied reference**, not a path selected by a report. With expression
+Each retained public or diagnostic snapshot binds its `source.mid`
+**byte-for-byte to the separately supplied reference**, not a path selected by a report. With expression
 disabled, those same external bytes are both original and renderer input.
 Production `native_inputs.admit_render` revalidates the render envelope's complete
 flag, version, key, fingerprint and output digests, exact isolated MIDI against
@@ -121,29 +149,41 @@ request is reconstructed from admitted candidate files and the configured profil
 not trusted report paths. The **independent serialized verifier** then checks the
 report against that request, those expected targets and actual local bytes,
 including PCM metadata. Report source-track bindings must equal the production-
-admitted mapping. The receipt is canonical, has the requested stage/profile
-settings, and binds the independently admitted render identity plus the verified
-target/report bytes. Supplied asset/runtime and no-fallback checks still apply.
+admitted mapping. On passed admission the receipt is canonical, has the requested
+stage/profile settings, and binds the independently admitted render identity plus
+the verified target/report bytes. Failed diagnostics instead require its absence. Supplied asset/runtime and no-fallback checks still apply.
 This is structural, matching and byte verification; it does not repeat waveform
 feature extraction.
 
-Success requires:
+Procedure completion requires:
 
 1. Cold and independent-repeat render/scoring **misses**; warm render/scoring
-   **hits**, matching both the runner and current-run receipt.
+   **hits**. Render counters are always production counters. Scoring counters
+   use the explicitly recorded scope: successful production cache or unadmitted
+   diagnostic cache. Receipts agree with the runner only where admission passed.
 2. Exact canonical target/report bytes (and thus digests) equal across all three
    runs; candidate digests equal on this machine.
-3. Cold receipt bytes equal; warm receipt equal **except** its intentionally
-   different hit/miss maps. All receipt digests are still recorded.
-4. `summary.status == "passed"` and all five `comparisons` true:
-   `targets_bytes_equal`, `report_bytes_equal`, `candidate_bytes_equal`,
-   `cold_receipt_bytes_equal`, `warm_receipt_semantics_equal`.
+3. If admission passed, cold receipt bytes equal and warm receipt equal **except**
+   its intentionally different hit/miss maps. All receipt digests are recorded.
+   If admission failed, receipts are absent; both receipt comparisons are JSON
+   `null` (not applicable), not invented equal receipts.
+4. All three gate states agree; every retained snapshot is reverified after the
+   sequence. `procedure_complete` is true only after every required check.
 
-A required metric failure aborts the sequence and exits nonzero. It retains
-bounded diagnostic states and no successful receipt/report in that failed run's
-public output. Partial prior runs do not make a failed summary acceptable.
-Malformed diagnostics or verification errors also fail closed. Inspection of
-`summary.json` is required; presence of WAVs or a diagnostic is not success.
+`status: passed` additionally requires successful admission and all five
+comparisons true: `targets_bytes_equal`, `report_bytes_equal`,
+`candidate_bytes_equal`, `cold_receipt_bytes_equal`, `warm_receipt_semantics_equal`.
+`status: quality_failed` requires three verified failed admissions, true target,
+report and candidate comparisons, null receipt comparisons, and no public
+success outputs. It exits 2 and preserves all measured failures; floors and
+profile settings are unchanged.
+
+Only the exact production quality-gate rejection following an independently
+verified failed report is handled as bounded negative evidence. Missing inputs,
+malformed diagnostics, cache tamper, runtime errors, unexpected publication, or
+comparison failures abort with exit 1 and `status: failed`; partial prior runs
+are not a completed procedure. Inspect `summary.json`; WAVs, diagnostic reports
+or `procedure_complete: true` alone are not quality acceptance.
 
 There is **no** cross-platform PCM claim, broader note/timbre guarantee,
 controlled-tuning acceptance, native Windows evidence, CLAP/FAD, recognizability,
@@ -161,8 +201,9 @@ retrieved. Contract tests use temporary, cleaned-up simple-backend data and
 mocked prerequisites; they label their output `synthetic_contract_only`, not
 native evidence. Tests cover setup refusal, manifest approval/hash/version
 checks, unsupported domains, canonical output/candidate tampering, and retained
-silent-render failures with no admitted receipt. Separate regressions corrupt
-published source MIDI, isolated MIDI, WAV sidecars, the render envelope and its
+silent-render cold/repeat/warm failures with no admitted receipt, exact failed
+warm-cache validation without DSP, cache tamper refusal and distinct exit codes.
+Separate regressions corrupt published source MIDI, isolated MIDI, WAV sidecars, the render envelope and its
 manifest copy (including envelope-resigned substitutions). Parent tests cover
 portable canonicalization, external aliases, checkout-alias rejection, and the
 standard unresolved macOS `/var` alias where available. They invoke actual

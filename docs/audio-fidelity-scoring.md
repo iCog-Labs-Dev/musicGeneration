@@ -181,7 +181,8 @@ rollback](audio-renderer-cache.md#native-post-render-scoring-cache).
 Default positive tuning weight cannot turn unmeasured mix tuning into a pass;
 unsupported domains require a deliberately compatible configuration, not silent
 weight renormalization. Synthetic simple-render tests demonstrate integration
-mechanics only. The optional FluidSynth attempt stopped at bounded prerequisite validation before
-audio/scoring, and native Windows scorer acceptance is `unmeasured`; simulated
-Windows handle tests are not native certification. See the
+mechanics only. The approved same-machine FluidSynth cold/repeat/warm procedure
+completed with deterministic `quality_failed` evidence and no admitted success.
+Native Windows scorer acceptance remains `unmeasured`; simulated Windows handle
+tests are not native certification. See the
 [dated acceptance record](audio-m2a-acceptance-2026-12-21.md).

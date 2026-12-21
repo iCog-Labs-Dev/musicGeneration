@@ -46,7 +46,7 @@ class ScorerEvidenceContracts(unittest.TestCase):
     def test_simple_backend_exercises_complete_output_contract_and_tamper_refusal(self):
         config = evidence.scoring_config(None, backend='simple')
         summary = evidence.run_series(self.root, config, expected_backend='simple')
-        self.assertEqual(summary['schema'], 'aimusic.fluidsynth-scoring-evidence/1')
+        self.assertEqual(summary['schema'], 'aimusic.fluidsynth-scoring-evidence/2')
         self.assertEqual(summary['status'], 'passed')
         self.assertEqual(set(summary['runs']), {'cold', 'cold-repeat', 'warm'})
         self.assertEqual(summary['comparisons'], {
@@ -69,20 +69,79 @@ class ScorerEvidenceContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             evidence.verify_run(out, self.root / 'source.mid', config, expected_backend='simple')
 
-    def test_silent_supported_render_retains_failed_metrics_without_success(self):
+    def test_silent_supported_render_completes_all_three_without_admission(self):
         config = evidence.scoring_config(None, backend='simple')
-        with patch('aimusic.audio.render.simple_r.peak_normalize', side_effect=lambda pcm, peak: pcm * 0):
-            with self.assertRaisesRegex(ValueError, 'required native scoring gate failed'):
-                evidence.run_series(self.root, config, expected_backend='simple')
+        real_produce = evidence.graph.produce_report
+        with patch('aimusic.audio.render.simple_r.peak_normalize', side_effect=lambda pcm, peak: pcm * 0), \
+                patch.object(evidence.graph, 'produce_report', wraps=real_produce) as produce:
+            summary = evidence.run_series(self.root, config, expected_backend='simple')
+        self.assertEqual(produce.call_count, 2, 'warm failed-report validation must not rerun DSP')
+        self.assertEqual(summary['status'], 'quality_failed')
+        self.assertTrue(summary['procedure_complete'])
+        self.assertEqual(set(summary['runs']), {'cold', 'cold-repeat', 'warm'})
+        self.assertEqual(summary['comparisons'], {
+            'targets_bytes_equal': True, 'report_bytes_equal': True, 'candidate_bytes_equal': True,
+            'cold_receipt_bytes_equal': None, 'warm_receipt_semantics_equal': None})
+        for name, row in summary['runs'].items():
+            self.assertEqual(row['gate_state'], 'failed')
+            self.assertEqual(row['scoring_cache'], {'scope': 'unadmitted_diagnostic',
+                                                  'hit': int(name == 'warm'), 'miss': int(name != 'warm')})
+            self.assertEqual(row['cache_hits'].get('render', 0), int(name == 'warm'))
+            self.assertEqual(row['cache_misses'].get('render', 0), int(name != 'warm'))
+            self.assertNotIn('scoring', row['cache_hits'])
+            self.assertNotIn('scoring', row['cache_misses'])
+            self.assertEqual(set(row['artifact_sha256']), {'score.targets.json', 'score.report.json'})
+            self.assertTrue((self.root / 'diagnostics' / name / 'score.report.json').is_file())
+            for public in ('audio.run.json', 'score.report.json', 'render.json'):
+                self.assertFalse((self.root / name / public).exists())
+            self.assertTrue(any(r['metrics']['notes']['state'] == 'failed' for r in row['metrics']))
+        self.assertFalse(list(self.root.rglob('audio.run.json')))
+        self.assertFalse(list((self.root / 'cache-a/scoring').glob('*/cache_manifest.json')))
+
+    def test_failed_warm_cache_tamper_never_recomputes_or_completes(self):
+        real_cached = evidence.diagnostic_report
+        real_produce = evidence.graph.produce_report
+        calls = 0
+        def changed(directory, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                path = next(directory.glob('*/score.report.json'))
+                path.write_bytes(path.read_bytes() + b' ')
+                # Re-sign the hash: independent canonical/semantic validation is still mandatory.
+                manifest = path.parent / 'cache_manifest.json'
+                value = json.loads(manifest.read_bytes())
+                value['outputs']['score.report.json'] = evidence.digest(path.read_bytes())
+                manifest.write_bytes(evidence.canonical_bytes(value))
+            return real_cached(directory, *args, **kwargs)
+        with patch('aimusic.audio.render.simple_r.peak_normalize', side_effect=lambda pcm, peak: pcm * 0), \
+                patch.object(evidence, 'diagnostic_report', changed), \
+                patch.object(evidence.graph, 'produce_report', wraps=real_produce) as produce:
+            with self.assertRaises(ValueError):
+                evidence.run_series(self.root, evidence.scoring_config(None, backend='simple'), expected_backend='simple')
+        self.assertEqual(produce.call_count, 2)
         summary = json.loads((self.root / 'summary.json').read_bytes())
         self.assertEqual(summary['status'], 'failed')
-        self.assertEqual(summary['runs']['cold']['diagnostic_state'], 'failed')
-        self.assertEqual(summary['comparisons'], {})
-        self.assertTrue((self.root / 'diagnostics/cold/score.report.json').is_file())
-        self.assertFalse((self.root / 'cold/audio.run.json').exists())
-        self.assertFalse((self.root / 'cold/score.report.json').exists())
-        self.assertTrue(any(row['metrics']['notes']['state'] == 'failed'
-                            for row in summary['runs']['cold']['metrics']))
+        self.assertFalse(summary['procedure_complete'])
+        self.assertFalse(list(self.root.rglob('audio.run.json')))
+        self.assertFalse((self.root / 'diagnostics/warm/score.report.json').exists())
+
+    def test_executable_exit_codes_distinguish_quality_from_procedure_failure(self):
+        for status, code in [('passed', 0), ('quality_failed', 2), ('failed', 1)]:
+            (self.root / 'summary.json').write_text(json.dumps({'status': status}))
+            with self.subTest(status=status), patch.object(evidence, 'run_native', return_value=self.root):
+                self.assertEqual(evidence.main(), code)
+        with patch.object(evidence, 'run_native', side_effect=ValueError('missing prerequisite')):
+            self.assertEqual(evidence.main(), 1)
+
+    def test_gate_message_without_verified_diagnostic_is_procedure_failure(self):
+        with patch.object(evidence.graph, 'produce_report', side_effect=ValueError(evidence.GATE_FAILURE)):
+            with self.assertRaises(ValueError):
+                evidence.run_series(self.root, evidence.scoring_config(None, backend='simple'), expected_backend='simple')
+        summary = json.loads((self.root / 'summary.json').read_bytes())
+        self.assertFalse(summary['procedure_complete'])
+        self.assertEqual(summary['status'], 'failed')
+        self.assertFalse((self.root / 'cold-repeat').exists())
 
     def test_reference_domain_change_is_not_skipped(self):
         from dataclasses import replace
@@ -129,7 +188,9 @@ class ScorerEvidenceContracts(unittest.TestCase):
                      'opt in with AIMUSIC_RUN_FLUIDSYNTH_SCORING=1; docs/audio-fluidsynth-scoring.md')
 class FluidSynthScoringAcceptance(unittest.TestCase):
     def test_cold_repeat_warm_monophonic_scoring(self):
-        evidence.run_native()
+        root = evidence.run_native()
+        self.assertEqual(json.loads((root / 'summary.json').read_bytes())['status'], 'passed',
+                         f'Procedure completed with failed quality gate; inspect {root}')
 
 
 class IndependentRunVerification(unittest.TestCase):

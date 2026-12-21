@@ -2,12 +2,13 @@
 
 ## Supersession and baseline reconciliation (2026-12-21)
 
-Unfinished scope is superseded by `complete-midi2audio-offline-fidelity-scorers`.
-This ledger is retained as historical attribution, not a second implementation
-queue. No task checkboxes are changed in this reconciliation. Existing unchecked
-target tasks 2.1, 2.2, and 2.4 are implemented in code/tests/docs; see
-[the artifact and evidence map](baseline-reconciliation.md). This note does not
-close MUS-36 or claim DSP acceptance.
+Unfinished scope was superseded and completed by
+`complete-midi2audio-offline-fidelity-scorers`. This ledger is retained as
+historical attribution, not a second implementation queue. Its checkboxes remain
+an accurate snapshot of where the original partial change stopped; they are not
+an active backlog and are not rewritten as duplicate completion claims. See
+[the artifact, evidence, and final reconciliation map](baseline-reconciliation.md).
+MUS-36 closure belongs to the completion change, not this ledger.
 
 ## 1. Scoring contracts and profile
 

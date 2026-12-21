@@ -45,8 +45,9 @@ M2A `fidelity-v1` contracts, canonical targets, offline rhythm and monophonic-no
 DSP, controlled-tuning adaptation, complete reports, direct commands, and native
 post-render integration are implemented and focused-accepted with synthetic
 metrics. The domain is reference-onset fidelity, bounded monophonic notes, and
-applicable controlled tuning; hard floors precede admission. Optional FluidSynth
-scorer acceptance remains `unmeasured`; see the
+applicable controlled tuning; hard floors precede admission. Approved
+same-machine FluidSynth cold/repeat/warm evidence completed with
+`quality_failed` at unchanged floors and no admitted success; see the
 [dated evidence](audio-m2a-acceptance-2026-12-21.md). Unsupported required
 evidence must fail closed. CLAP/FAD,
 learned transcription, scalar ranking, restyle selection, and paid search are

@@ -646,14 +646,14 @@ are recorded below; human listening was still pending at this checkpoint.
 The current bounded result is recorded in
 [audio-m2a-acceptance-2026-12-21.md](audio-m2a-acceptance-2026-12-21.md): focused
 asset-free macOS acceptance is **429 passed, 1 PowerShell-unavailable skip, 763
-subtests**; `flake8`/`mypy` are clean across **362 source files**. The first full
-unittest run was **1,878 tests, 63 skipped** with one stale recovery expectation
-that has been corrected, but the final rerun is pending. The optional FluidSynth
-lane refused missing approved asset/binding prerequisites before audio/scoring, so
-native scorer metrics and digests remain `unmeasured`. The separate
-[scorer-specific opt-in procedure](audio-fluidsynth-scoring.md) now supplies an
-exact scoring-enabled cold/repeat/warm command; implementing that procedure is
-not a real native pass. This is M2A evidence only,
+subtests**; `flake8`/`mypy` are clean across **364 source files**. The final full
+unittest run passed **1,878 tests with 63 skipped**. The approved same-machine
+[scorer-specific opt-in procedure](audio-fluidsynth-scoring.md) completed cold,
+independent cold-repeat, and warm measurement with identical targets, reports,
+and candidate digests. It recorded `quality_failed`: bass note F1 **0.50**, mix
+note F1 **0.64**, and mix rhythm F-score **0.7273** failed unchanged floors. No
+public run artifact or `audio.run.json` was admitted. This is completed bounded
+M2A evidence, not a passing native quality gate and
 not M2B/MUS-37, native Windows, polyphonic f0/transcription, mastering, aesthetics,
 production quality, or B4 acceptance.
 

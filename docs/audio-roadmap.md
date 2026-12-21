@@ -29,10 +29,11 @@ polyphonic f0, paid restyle, native Windows synthesis, or production quality.
 M2A now has focused asset-free acceptance for its offline rhythm, monophonic-note,
 and controlled-tuning graph, direct commands, native post-render gate, stage-owned
 cache, receipt, and atomic publication. The [dated evidence](audio-m2a-acceptance-2026-12-21.md)
-records **429 passed, 1 PowerShell-unavailable skip, and 763 subtests**; final
-full-suite rerun and optional FluidSynth scorer acceptance remain pending, so this
-document does not declare MUS-36 complete. M2B perceptual scoring and MUS-37/M3
-remain separate work.
+records **429 passed, 1 PowerShell-unavailable skip, and 763 subtests**. The final
+full suite passed **1,878 tests with 63 skipped**. The approved same-machine
+FluidSynth cold/repeat/warm procedure completed deterministically with bounded
+negative evidence (`quality_failed`) and no false success publication. MUS-36/M2A
+is complete; M2B perceptual scoring and MUS-37/M3 remain separate work.
 
 ## Deferred to next quarter
 

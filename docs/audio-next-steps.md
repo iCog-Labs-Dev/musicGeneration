@@ -21,8 +21,9 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
   Human timing comparison is recorded (“No defects heard”); no aesthetic groove
   improvement claimed. [Final integration review is complete](audio-testing.md#final-acceptance-review-114)
   (**42/42** demo tasks). The subsequent bounded MUS-35 implementation is
-  verified. MUS-36/M2A now has focused asset-free scorer acceptance, while its
-  final full-suite rerun and optional FluidSynth scorer evidence remain pending.
+  verified. MUS-36/M2A now has complete synthetic acceptance plus bounded
+  same-machine FluidSynth cold/repeat/warm evidence. The native quality gate
+  failed honestly at unchanged floors and published no success receipt.
 - [ ] CI reconcile on fixtures
 
 ## P2 — Safe generative loop
@@ -42,11 +43,10 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
 - [x] Add deterministic bounded Scala and MTS interchange while retaining native
   MTS renderer rejection
 
-MUS-35 evidence is complete within these bounded claims. M2A offline scorer
-orchestration is implemented and focused-accepted; see the
-[dated acceptance record](audio-m2a-acceptance-2026-12-21.md). Do not merge that
-bounded result into M2B or begin MUS-37 restyle work before MUS-36's remaining
-acceptance/reconciliation gates are complete.
+MUS-35 and MUS-36/M2A are complete within their bounded claims. See the
+[dated M2A acceptance record](audio-m2a-acceptance-2026-12-21.md). M2B remains
+separate; MUS-37/M3 is the next work and must not inherit unsupported quality,
+polyphonic, or perceptual claims from M2A.
 
 ## P4 — M4–M6 / B4
 

@@ -1,8 +1,22 @@
 # Retained baseline and supersession — 2026-12-21
 
-Only unfinished scope moves to `complete-midi2audio-offline-fidelity-scorers`.
-This records evidence for completion tasks 1.1–1.5 without changing either task
-ledger's checkboxes. It is not MUS-36 closure or DSP acceptance.
+Only unfinished scope moved to `complete-midi2audio-offline-fidelity-scorers`.
+The original baseline reconciliation recorded evidence for completion tasks
+1.1–1.5 without rewriting this historical ledger.
+
+## Final reconciliation — 2026-12-21
+
+The completion change subsequently delivered and accepted the remaining bounded
+M2A implementation. The original unchecked boxes below remain historical state,
+not unfinished work and not duplicate completion claims. MUS-36 is closed by the
+completion change; MUS-29 remains in progress, while M2B and MUS-37/M3 remain
+separate next work. This partial change is intentionally not archived here.
+
+Final evidence is recorded in `docs/audio-m2a-acceptance-2026-12-21.md`. It
+includes deterministic synthetic acceptance and bounded same-machine FluidSynth
+negative evidence at unchanged floors. CLAP/FAD, ranking, general polyphonic
+note/f0, mastering, aesthetics, production quality, native Windows synthesis,
+paid providers, and B4 remain excluded or `unmeasured`.
 
 ## Artifact map
 
