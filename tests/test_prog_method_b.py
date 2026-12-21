@@ -96,3 +96,34 @@ def test_prog_humanization_respects_meter_retriggers_and_breaks(amount):
     assert all(a.toff <= b.ton for a, b in zip(kicks, kicks[1:]))
     assert {0, 480, 960, 1680, 4080} <= {n.ton for n in kicks}
     assert report["voices"]["kick"]["max_abs_shift_ms"] <= 2.1
+
+
+@pytest.mark.parametrize("method,fills", [("a", "current"), ("b", "autonomous")])
+def test_cli_keeps_composer_drum_timing(monkeypatch, tmp_path, short_form, method, fills):
+    """A second export-time pass would invalidate both the MIDI pocket and the pulse audit."""
+    import json
+    import sys
+    from aimusic.app import cli
+
+    composed = []
+
+    def capture(*args, **kwargs):
+        result = compose_progressive_rock(*args, **kwargs)
+        composed.append(result)
+        return result
+
+    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(cli, "compose_progressive_rock", capture)
+    monkeypatch.setattr(sys, "argv", [
+        "aimusic", "generate", "--arrangement", "progressive-rock", "--method", method,
+        "--beats", str(short_form), "--seed", "73", "--drum-humanize", "0.85",
+        "--no-rough-mix", "--no-prior", "--out", str(tmp_path),
+        "--prog-rhythm", "responsive", "--fill-mode", fills, "--harmony", PROG_HARMONY,
+    ])
+    cli.main()
+    (direct,) = composed
+    config = json.loads(next(tmp_path.glob("*_manifest.json")).read_text())["config"]
+    exported = json.loads(next(tmp_path.glob("*_score.json")).read_text())
+    assert config["drum_humanize"] == direct.drum_humanize_report
+    assert config["drum_humanize"]["profile"] == "progressive-rock"
+    assert exported == direct.score.to_dict()

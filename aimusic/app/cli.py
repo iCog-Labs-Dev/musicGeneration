@@ -29,6 +29,8 @@ from aimusic.core.vocab import (
     DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies,
 )
 from aimusic.performance import audit_performance
+from aimusic.planning.endpoint_feasibility import EndpointMode
+from aimusic.planning.genre_timing import genre_midpoint, midpoint_report
 from aimusic.planning.performance import Performance, performance_form
 from aimusic.fusion_prog import FUSION_BASS_KICK_MODES, arrange_fusion_prog, fusion_track_mix
 from aimusic.planning.plans import MethodARunConfig, MethodBRunConfig, PlanningSection, run_method_a, run_method_b
@@ -303,7 +305,11 @@ def _generate_progressive_rock(
             lead_density=args.lead_density, joint_rhythm=getattr(args, "joint_rhythm", None),
             bridge_comping=getattr(args, "bridge_comping", False), harmony_mode=mode,
             groove_mode=getattr(args, "groove_mode", "current"),
-            fill_mode=getattr(args, "fill_mode", "current"), fill_humanize=getattr(args, "drum_humanize", 0.),
+            fill_mode=getattr(args, "fill_mode", "current"), drum_humanize=args.drum_humanize,
+            method=getattr(args, "method", "a"), loop_midpoint=getattr(args, "loop_midpoint", None),
+            endpoint_mode=EndpointMode(getattr(args, "endpoint_mode", "distribution")),
+            sample_path=getattr(args, "sample_path", None) is not False,
+            strict_phrase_grid=getattr(args, "strict_phrase_grid", False),
             ensemble_groove=getattr(args, "ensemble_groove", False),
             tension_phrasing=getattr(args, "prog_tension_phrasing", None),
         )
@@ -337,9 +343,17 @@ def _generate_progressive_rock(
             tick += pulse_ticks
             pulse += 1
     mix = _override_mix(MIX, _build_track_instruments(args))
+    config = arrangement.plan.run_config
+    timing = {}
+    if isinstance(config, MethodBRunConfig):
+        timing = midpoint_report(score.sections, config.loop_midpoint, score.ticks_per_beat, tempo)
     manifest = RunManifest(
         seed=args.seed,
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
+                                 "run_config": config,
+                                 **({"loop_midpoint": timing} if timing else {}),
+                                 **({"drum_humanize": arrangement.drum_humanize_report}
+                                    if arrangement.drum_humanize_report is not None else {}),
                                  "beats": form_beats, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
                                  "prior_bundle": args.prior_bundle, "prior_type": "trained" if prior else "null",
@@ -361,7 +375,7 @@ def _generate_progressive_rock(
             chord_timeline=chord_timeline, groove_timeline=groove_timeline, boundaries=boundaries,
             transition_diagnostics=list(arrangement.transition_diagnostics),
         ),
-        sb_stats=SBDiagnostics.from_solution(arrangement.solution),
+        sb_stats=SBDiagnostics.from_plan(arrangement.plan),
     )
     _write_generation(args, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
 
@@ -380,9 +394,12 @@ def handle_generate(
     midpoint = getattr(args, "loop_midpoint", None)
     if midpoint is not None and not method_b:
         raise ValueError("--loop-midpoint requires --method b")
-    if method_b and (getattr(args, "sections", None) or getattr(args, "sections_file", None)
-                     or getattr(args, "arrangement", "default") != "default" or getattr(args, "harmony", None)):
-        raise ValueError("Method B defines its own form and requires the default arrangement")
+    if method_b and getattr(args, "sections", None):
+        raise ValueError("Method B selects two solver legs. Use --sections-file for genre targets.")
+    if method_b and getattr(args, "arrangement", "default") == "default" and (
+        getattr(args, "sections_file", None) or getattr(args, "harmony", None)
+    ):
+        raise ValueError("Method B requires a genre arrangement for section targets or charts.")
 
     if getattr(args, "drum_humanize", None) is None:
         args.drum_humanize = .85 if getattr(args, "arrangement", None) == "fusion-prog" else 0.
@@ -452,7 +469,7 @@ def handle_generate(
             print("Error: autonomous grooves or fills require joint rhythm.", file=sys.stderr)
             sys.exit(2)
         args.joint_rhythm = True
-    if getattr(args, "ensemble_groove", False):
+    if getattr(args, "ensemble_groove", False) or getattr(args, "groove_mode", None) == "autonomous":
         args.bridge_comping = True
     autonomous = getattr(args, "harmony_mode", "fixed") == "autonomous"
     if autonomous:
@@ -661,6 +678,8 @@ def handle_generate(
     sb_config = SBConfig(
         horizon_t=args.beats,
         k_max=24 if fusion_prog else SBConfig().k_max,
+        diverse_grooves=fusion_prog and getattr(args, "groove_mode", None) == "autonomous",
+        phrase_grooves=fusion_prog and getattr(args, "groove_mode", None) == "autonomous",
         proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
         max_horizon_per_solve=getattr(args, "max_horizon_per_solve", None),
         section_guided_proposals=bool(getattr(args, "section_guided_proposals", False)),
@@ -676,20 +695,25 @@ def handle_generate(
         lambda_groove_energy=getattr(args, "lambda_groove_energy", 0.0),
         sigma_tension=getattr(args, "sigma_tension", 0.1),
     )
+    fusion_grid: tuple[ScoreSection, ...] = ()
+    if method_b and fusion_prog:
+        fusion_grid = (ScoreSection("Fusion", beats_per_bar, 4, args.beats // beats_per_bar),)
+        midpoint = genre_midpoint(fusion_grid, midpoint)
     if method_b:
         plan_config = dataclasses.replace(plan_config, method=PlanMethod.METHOD_B,
                                           loop_midpoint=args.beats // 2 if midpoint is None else midpoint)
     run_config = (MethodBRunConfig if method_b else MethodARunConfig)(
         total_beats=args.beats,
         seed=args.seed,
-        use_sampling=args.sample_path,
+        use_sampling=bool(args.sample_path),
+        endpoint_mode=EndpointMode(getattr(args, "endpoint_mode", "distribution")),
         style_config=style_config,
         decode_config=decode_config,
         prior_weights=prior_weights,
         plan_config=plan_config,
         sb_config=sb_config,
         edo=args.edo,
-        sections=sections,
+        sections=None if method_b else sections,
     )
     prior_enabled = getattr(args, "prior", True)
     prior: Prior | None = NullPrior() if getattr(args, "null_prior", False) else None
@@ -762,6 +786,9 @@ def handle_generate(
         plan_result, next_key = run_method_b(
             run_config, key=RNGKey(args.seed), prior=prior, vocabularies=bundle_vocab,
             tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
+            meter_form=((args.meter, args.beats),) if fusion_prog else (),
+            harmony_form=tuple(chord.bridge_chord_in(args.edo) for chord in harmony),
+            performance=performance, section_targets=sections,
         )
     else:
         plan_result, next_key = run_method_a(
@@ -773,11 +800,14 @@ def handle_generate(
         plan_result.path,
         plan_result.vocabularies,
         edo=args.edo,
-        sections=plan_result.endpoints.sections,
+        sections=sections or plan_result.endpoints.sections,
         transition_diagnostics=plan_result.diagnostics.transition_diagnostics,
         tonal_metric=components.tonal_metric,
     )
     if fusion_prog:
+        if performance and getattr(args, "groove_mode", None) == "autonomous":
+            from aimusic.planning.phrases import plan_phrases
+            performance = plan_phrases(plan_result.path, performance, plan_result.vocabularies, RNGKey(args.seed))
         arrangement = arrange_fusion_prog(plan_result.path, plan_result.vocabularies, key=next_key,
                                           tempo_bpm=args.tempo_bpm, decode_config=decode_config,
                                           harmony=harmony, expressive_drums=expressive_drums, edo=args.edo,
@@ -799,6 +829,9 @@ def handle_generate(
         config_dump=_json_ready(
             {
                 "run_config": run_config,
+                **({"loop_midpoint": midpoint_report(fusion_grid, run_config.loop_midpoint,
+                                                     score.ticks_per_beat, args.tempo_bpm),
+                    "section_targets": sections} if fusion_grid and isinstance(run_config, MethodBRunConfig) else {}),
                 "meter": args.meter,
                 **({"meter_grouping": [3, 2]} if beats_per_bar == 5 else {}),
                 **({"ensemble_groove": True} if getattr(args, "ensemble_groove", False) else {}),
@@ -904,7 +937,8 @@ def _write_generation(
         if getattr(args, "bridge_comping", False):
             from aimusic.planning.bridge_comping import bridge_comping
             score, keys = bridge_comping(score, path, vocabularies, performance, harmony, RNGKey(args.seed),
-                                           edo=args.edo)
+                                           edo=args.edo, groove_plan=manifest.config_dump.get(
+                                               "joint_rhythm", {}).get("groove_plan"))
             manifest.config_dump.update(comping_mode="bridge", bridge_comping=keys)
         manifest.config_dump["performance"] = audit_performance(score, path, vocabularies, performance,
                                                                   harmony, args.edo)
@@ -1226,7 +1260,11 @@ def main() -> None:
     gen_parser.add_argument("--no-humanize", action="store_true")
     gen_parser.add_argument("--swing-ratio", type=float, default=0.64)
     gen_parser.add_argument("--method", choices=("a", "b"), default="a")
-    gen_parser.add_argument("--loop-midpoint", type=int, help="Method B midpoint (defaults to half the horizon)")
+    gen_parser.add_argument("--endpoint-mode", choices=("distribution", "singleton"), default="distribution",
+                            help="Match endpoint distributions or select one state at each boundary.")
+    gen_parser.add_argument("--loop-midpoint", type=int,
+                            help="Zero-based Method B pulse offset. Genres default to the downbeat nearest halfway. "
+                                 "Each 7/8 bar has seven pulses, each 4/4 bar four.")
     gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
@@ -1234,7 +1272,7 @@ def main() -> None:
     gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
-    gen_parser.add_argument("--sample-path", action="store_true")
+    gen_parser.add_argument("--sample-path", action=argparse.BooleanOptionalAction, default=None)
     gen_parser.add_argument("--arrangement", choices=("default", "fusion-prog", "progressive-rock"),
                             default="default", help="Choose a seeded fusion or progressive rock preset.")
     gen_parser.add_argument("--harmony-mode", choices=("fixed", "autonomous"), default="fixed",

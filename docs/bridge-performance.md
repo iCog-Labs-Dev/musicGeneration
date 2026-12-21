@@ -1,6 +1,6 @@
 # Bridge performance in fusion and progressive rock
 
-The two genre presets use a single Method A solve to choose the structural path,
+Both genres use Method A by default. Method B joins two solves. Both methods choose the structural path,
 lead entrances, rests, local note counts and short motifs. The arranger voices
 the backing, chooses octaves, applies the pocket and plays the selected cells.
 The chart and meter map remain constraints when supplied.
@@ -252,7 +252,22 @@ comparisons leave additional audio expressivization disabled.
 Add `--groove-mode autonomous` to a fusion or
 progressive-rock generation with unlocked rhythm. The default `current`
 retains the original joint planner. Autonomous mode requires the performance
-and joint rhythm bridges and preserves the structural and lead path.
+and joint rhythm bridges. It also enables two structural planning options
+in both genre presets for Methods A and B. The resulting path can affect
+the lead and the backing.
+
+* `SBConfig.diverse_grooves` protects the top half of each ranked beam.
+  Within the remaining slots, the best candidates for missing families
+  take priority, followed by missing subdivisions. This runs at the source
+  and layer cuts within the existing limits. Endpoint reserves, section
+  constraints and start lineage protections still take precedence.
+* `SBConfig.phrase_grooves` keeps the usual GTTM continuity scores inside
+  a phrase. At phrase or section downbeats and every four bars, a repeat
+  scores 0 and a change scores +1. The meter schedule supplies the arrival
+  bar when available. The trained prior and boundary legality still apply.
+
+Both flags default to false for direct solver configurations. Structural
+labels describe a preference. A switch need not change the arranged pattern.
 
 The groove solver samples phrases over the realized lead, meter, section
 targets and prog riff. It offers 2, 4 and 8 bars with short remainders at
@@ -267,6 +282,42 @@ variations. Fills can replace the last three snare and timekeeper slots.
 See config.joint_rhythm.groove_plan.phrases for the sampled spans and
 config.joint_rhythm.bars for bass and kick slots before humanization.
 The keyboard bridge can respond to changes in the rhythm tracks.
+
+### Motif and phrase planning
+
+For either genre, `--groove-mode autonomous` also enables a phrase bridge
+and the keyboard bridge. This works with both Methods A and B. The default
+`current` path keeps the previous performance behavior.
+
+The phrase graph uses a layer per native bar, with a split at an explicit
+section entry. A state contains an idea and its remaining length. A new
+idea may last two or four bars, with shorter or three-bar spans to fit the
+form. Continuation edges hold that idea until its last bar. Section and
+meter changes reopen the choice. Entry, energy, tension, syncopation,
+cadence and the preceding idea contribute to scoring. Sampling uses the
+dedicated `ensemble.phrases` RNG stream.
+
+Each idea combines a named interval and onset cell with a function (call,
+answer, build or resolve) and a transformation (repeat, invert, compress,
+delay or fragment). Structural rests, the first pitch of an attack and
+per-pulse note limits remain binding. For example, a three-note cell under
+a two-note cap plays only its first two notes. A phrase can include bars
+of silence. The trained prior scores the upstream structural path. The
+phrase vocabulary and transition preferences are authored.
+
+Prog ideas also choose a pedal, climb or answer riff. The renderer adapts
+its eighth-note positions to the meter, maps degrees onto the current
+chord and anchors chart changes. The rhythm planner receives the resulting
+guitar attacks. Both keyboard planners use the selected rhythm pattern,
+structural syncopation, phrase function and sounding ensemble to score
+chord figures and voicings. The final span retains its resolution.
+
+The manifest records phrase starts as zero-based pulses in
+`config.performance.phrases`. Compare them with `config.performance.pulses`
+for the realized ornaments and audit results, and with
+`config.bridge_comping.spans` for the keyboard decisions. The motif label
+in `beatstates.jsonl` describes the original structural performance choice
+before the phrase transformation.
 
 ### Autonomous drum fills and breaks
 
@@ -290,3 +341,48 @@ the underlying groove before replacements. The base groove retains its
 original humanizer stream and the insertions use a separate stream.
 The base timing report includes replaced strokes. The fill timing report
 is under `fill_plan.fill_touch`.
+
+## Method B in both genres
+
+The commands below use the workspace prior bundles when configured. To select an installed
+bundle explicitly, add `--prior-bundle PATH`. Check `config.prior_type` for `trained`.
+With no configured bundle, the genre planner can run without trained scores.
+
+```sh
+python -m aimusic.app.cli generate --method b --arrangement fusion-prog \
+  --fusion-finale --meter 5/4 --fusion-groove-detail --beats 40 --sample-path \
+  --harmony-mode autonomous --ensemble-groove --groove-mode autonomous \
+  --fill-mode autonomous --seed 73 --no-rough-mix --out outputs/fusion-b
+
+python -m aimusic.app.cli generate --method b --arrangement progressive-rock \
+  --prog-rhythm responsive --prog-motif-lead --drum-humanize 0.60 --sample-path \
+  --harmony-mode autonomous --ensemble-groove --groove-mode autonomous \
+  --fill-mode autonomous --seed 73 --no-rough-mix --out outputs/prog-b
+```
+
+To hold harmony fixed, replace `--harmony-mode autonomous` with `--harmony major-ii-v-i`
+for fusion or `--harmony prog-e-minor` for prog. Use `--no-sample-path` for joint MAP.
+A supplied section target file describes the musical sections across both solver legs.
+The lead, joint rhythm, fills and comping are realized on the joined timeline.
+The shared midpoint carries an anchor or rest. Its incoming transition is scored once.
+The final boundary returns to the opening meter without an extra sounding beat.
+
+The default `--endpoint-mode distribution` matches the two outer distributions. A sampled
+path may end on a different member of the starting support. Use `--endpoint-mode singleton`
+for an exact structural return. Infeasible requests fail with leg diagnostics.
+
+### Timing and drums
+
+The genre midpoint defaults to the internal downbeat closest to half the total playing
+time, preferring the earlier bar in a tie. Override it with `--loop-midpoint` in native
+pulses from zero. Each 7/8 bar counts seven pulses. The standard prog form takes
+174 quarter notes and 244 pulses. Its cut is at bar 24, pulse 131, after 89 quarter notes.
+Check `config.loop_midpoint` for the actual pulse, bar, tick and time in seconds.
+The solver results and join are under `sb_stats.sections` and `sb_stats.joins`.
+
+Prog drum humanization defaults to zero. Set `--drum-humanize` from 0 to 1 for seeded
+timing and velocity changes after comping. The prog profile follows the 2+2+3 eighth
+grouping, keeps downbeats and accented kicks anchored, and respects fill windows.
+The CLI and composer share this pass. Fusion keeps its existing 0.85 default.
+On prog results, use `arrangement.plan.solutions` for both legs. The legacy
+`arrangement.solution` property remains available for Method A.

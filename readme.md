@@ -733,9 +733,9 @@ When developing this project, remember to:
 python -m aimusic.app.cli generate --method b --beats 8 --loop-midpoint 4 --meter 4/4 --seed 11 --decoder-style natural --out outputs
 ```
 
-Method B uses two solves with one shared midpoint distribution. A loop needs a whole
+Method B uses two solves with one shared midpoint distribution. A single-meter loop needs a whole
 number of bars in a starting meter. Closing candidates are weighted by opening
-preferences so both endpoints use the same legal marginal. The midpoint defaults
+preferences so both endpoints use the same legal marginal. For the default arrangement, the midpoint defaults
 to half the CLI horizon and may fall inside a bar. Infeasible shared mass fails
 with leg context. MAP uses a joint pass. With `--sample-path`, the second leg
 continues from the sampled midpoint. The terminal state may differ from the
@@ -745,7 +745,12 @@ opening state within the same support. For an exact return use
 section-wise API. Inspect `sb_stats.sections`, `joins` and `path_score` for
 endpoint resolutions and the joint log probability.
 
-Use the default arrangement without a chart or explicit sections. The optional
+For **jazz fusion and progressive rock**, add `--method b` to either genre command.
+The solver cut follows the meter map and both legs use the same chart and musical form.
+Use `--endpoint-mode singleton` for an exact structural return. See the
+[genre examples and midpoint units](docs/bridge-performance.md#method-b-in-both-genres).
+
+For the default arrangement, omit charts and explicit sections. The optional
 natural decoder uses the existing head vocabulary, phrase patterns, and independent
 track keys. Use `--no-humanize` to disable its timing and velocity jitter.
 The basic decoder remains the default.
