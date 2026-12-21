@@ -341,6 +341,7 @@ def _generate_progressive_rock(
             bridge_comping=getattr(args, "bridge_comping", False), harmony_mode=mode,
             groove_mode=getattr(args, "groove_mode", "current"),
             fill_mode=getattr(args, "fill_mode", "current"), fill_humanize=getattr(args, "drum_humanize", 0.),
+            rhythm_prior=getattr(args, "rhythm_hook", None),
             ensemble_groove=getattr(args, "ensemble_groove", False),
             tension_phrasing=getattr(args, "prog_tension_phrasing", None),
             memory_order=prior_memory_order,
@@ -493,6 +494,23 @@ def handle_generate(
         if getattr(args, "joint_rhythm", None) is False:
             print("Error: autonomous grooves or fills require joint rhythm.", file=sys.stderr)
             sys.exit(2)
+        args.joint_rhythm = True
+    if getattr(args, "rhythm_prior", None):
+        if getattr(args, "joint_rhythm", None) is False:
+            print("Error: --rhythm-prior steers joint rhythm; do not pass --no-joint-rhythm.", file=sys.stderr)
+            sys.exit(2)
+        if getattr(args, "arrangement", "default") not in ("fusion-prog", "progressive-rock"):
+            print("Error: --rhythm-prior requires the fusion-prog or progressive-rock arrangement.",
+                  file=sys.stderr)
+            sys.exit(2)
+        try:
+            from aimusic.rhythm.hook import RhythmHook
+            hook = RhythmHook.from_bundle(args.rhythm_prior, weight=getattr(args, "rhythm_weight", 1.0))
+            hook.require_genre(args.arrangement)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(2)
+        args.rhythm_hook = hook
         args.joint_rhythm = True
     if getattr(args, "ensemble_groove", False):
         args.bridge_comping = True
@@ -1001,7 +1019,8 @@ def _write_generation(
                                          funk=performance.ensemble_groove,
                                          groove_mode=getattr(args, "groove_mode", "current"),
                                          fill_mode=getattr(args, "fill_mode", "current"),
-                                         fill_humanize=getattr(args, "drum_humanize", 0.))
+                                         fill_humanize=getattr(args, "drum_humanize", 0.),
+                                         rhythm_prior=getattr(args, "rhythm_hook", None))
             manifest.config_dump["joint_rhythm"] = rhythm
         if getattr(args, "bridge_comping", False):
             from aimusic.planning.bridge_comping import bridge_comping
@@ -1402,6 +1421,11 @@ def main() -> None:
                             help="Plan meter-aware drum fills and breaks on the selected rhythm.")
     gen_parser.add_argument("--groove-mode", choices=("current", "autonomous"), default="current",
                             help="Choose multi-bar groove phrases before joint bass and drum planning.")
+    gen_parser.add_argument("--rhythm-prior", default=None, metavar="BUNDLE",
+                            help="Genre rhythm prior bundle (python -m aimusic.rhythm.cli train) that "
+                                 "adds a learned weight to the joint bass and drum bridge.")
+    gen_parser.add_argument("--rhythm-weight", type=float, default=1.0,
+                            help="Scale of the learned rhythm weight against the hand-tuned scores.")
     gen_parser.add_argument("--joint-rhythm", action=argparse.BooleanOptionalAction, default=None,
                             help="Plan bass and drums together with a bridge conditioned on the selected path.")
     gen_parser.add_argument("--bridge-performance", action=argparse.BooleanOptionalAction, default=None,

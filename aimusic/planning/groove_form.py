@@ -68,8 +68,12 @@ def _weight(bar, prev, pattern, start):
     return value
 
 
-def plan_grooves(bars, key):
-    """Hold each choice to its phrase end. Reopen at section and meter joins."""
+def plan_grooves(bars, key, rhythm=None):
+    """Hold each choice to its phrase end. Reopen at section and meter joins.
+
+    ``rhythm`` is an optional learned prior (``aimusic.rhythm.hook.RhythmHook``). It adds
+    a weight to the edges below and never changes which patterns are legal.
+    """
     if not bars:
         raise ValueError("Groove planning needs a complete bar.")
     origin = BeatState(0, 0, 0, 0, 0, 0, 0, 0)
@@ -95,6 +99,9 @@ def plan_grooves(bars, key):
             options = starts if start else (Groove(0, 0, 0, 0, 0, 0, 0, 0, left.pattern, left.remaining-1),)
             for right in options:
                 score = 0. if i == last else _weight(bar, left, right.pattern, start)
+                if rhythm is not None and i != last:
+                    before = left.pattern.name if isinstance(left, Groove) else None
+                    score += rhythm.groove_weight(bar.meter, before, right.pattern.name)
                 row.append(Edge(i, left, right, score - log(len(options))))
         edges.append(tuple(row))
         layers.append(Layer(i+1, tuple(dict.fromkeys(e.target for e in row))))
