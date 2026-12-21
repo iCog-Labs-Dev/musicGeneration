@@ -16,7 +16,7 @@ def publish_bundle(source: Path, output: Path, payloads: dict[str, bytes]) -> No
     names = list(validate_names(output.name + suffix for suffix in payloads))
     with pin_output(output.parent) as root:
         with tempfile.TemporaryDirectory(prefix='aimusic-groove-') as tmp:
-            staging = Path(tmp)
+            staging = Path(tmp).resolve(strict=True)
             for name, data in zip(names, payloads.values()):
                 (staging / name).write_bytes(data)
             root.publish(staging, names, replace=True, sources=(source,))

@@ -2,7 +2,7 @@
 
 Stages communicate only via files + JSON sidecars — never in-memory objects
 across the DAG boundary. Native scoring is an opt-in post-render gate;
-restyle and mixmaster remain gated off.
+restyle uses its own private M3 graph; mixmaster remains gated off.
 """
 
 from __future__ import annotations
@@ -75,6 +75,9 @@ class Orchestrator:
     cache_misses: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.config.get('stages', {}).get('restyle', False) or self.config.get('restyle', {}).get('mode') is not None:
+            from aimusic.audio.restyle_stage import preflight
+            preflight(self.config)
         self.cache_dir = Path(self.cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         budget_cfg = self.config.get("budget", {})
@@ -200,6 +203,9 @@ class Orchestrator:
         from aimusic.audio.midi_events import MidiEvents
         from aimusic.audio.render.stems import isolate_source_stems, stem_artifact_names
         stages = self.config.get('stages', {})
+        restyle_enabled = stages.get('restyle', False)
+        if restyle_enabled and not isinstance(context, AudioPackageContext):
+            raise ValueError('M3 requires a verified RenderPackage, not event-only imported MIDI')
         if stages.get('scoring', False):
             from aimusic.audio.scoring.profile import load_fidelity_profile
             load_fidelity_profile(self.config.get('scoring'), enabled=True)
@@ -218,16 +224,28 @@ class Orchestrator:
             names += ['render.json']
         if stages.get('scoring', False):
             names += ['score.targets.json', 'score.report.json', 'audio.run.json']
-        root = stack.enter_context(pin_output(out))
-        root.check_new_files(names)
+        if restyle_enabled:
+            names += ['restyle.json']
+        root = None
         stem_root = None
-        if stages.get('render', True):
-            metadata = ({'tracks': list(validation.reconciliation.tracks)} if validation else
-                        context.analysis_document() if context else None)
-            logical = isolate_source_stems(MidiEvents.load(midi_path), analysis=metadata)
-            stem_names = stem_artifact_names(logical) + ['render.json', MANIFEST]
-            stem_root = stack.enter_context(pin_output(out / 'stems'))
-            stem_root.check_new_files(stem_names)
+        restyle_root = None
+        if restyle_enabled:
+            # Read-only preflight: no public directory creation before private
+            # source scoring, complete graph admission and receipt validation.
+            from aimusic.audio.restyle_cache import _safe_directory
+            _safe_directory(out)
+            if out.exists() and any(out.iterdir()):
+                raise FileExistsError('M3 publication requires an empty destination')
+        else:
+            root = stack.enter_context(pin_output(out))
+            root.check_new_files(names)
+            if stages.get('render', True):
+                metadata = ({'tracks': list(validation.reconciliation.tracks)} if validation else
+                            context.analysis_document() if context else None)
+                logical = isolate_source_stems(MidiEvents.load(midi_path), analysis=metadata)
+                stem_names = stem_artifact_names(logical) + ['render.json', MANIFEST]
+                stem_root = stack.enter_context(pin_output(out / 'stems'))
+                stem_root.check_new_files(stem_names)
         evidence = self._run_stages(midi_path, scratch, context, validation, inputs.verify)
         scoring_evidence = None
         if stages.get('scoring', False):
@@ -235,12 +253,54 @@ class Orchestrator:
             if evidence is None:
                 raise ValueError('native scoring requires render evidence')
             scoring_evidence = run_scoring(self, midi_path, scratch, context, evidence, inputs.verify)
+        restyle_evidence = None
+        restyle_names = []
+        if restyle_enabled:
+            from aimusic.audio.restyle_stage import run_restyle
+            from aimusic.audio.restyle_receipt import prepare_receipt
+            if scoring_evidence is None or scoring_evidence.source_gate is None:
+                raise ValueError('M3 requires complete private source scoring')
+            assert isinstance(context, AudioPackageContext)
+            runtime = self.config.get('restyle_runtime', {})
+            if runtime.get('cassette_path'):
+                from aimusic.audio.restyle_cassette import cassette_context
+                from aimusic.audio.scoring.stage import _retain
+                cassette = _retain(Path(runtime['cassette_path']))
+                # Validate cassette exit before publication, retaining its exact identity
+                # through the final shared transaction scan.
+                with cassette_context(Path(runtime['cassette_path'])):
+                    restyled = run_restyle(self, scoring_evidence.source_gate, scratch, context.structure.to_dict())
+                cassette.verify()
+            else:
+                cassette = None
+                restyled = run_restyle(self, scoring_evidence.source_gate, scratch, context.structure.to_dict())
+            restyle_names = list(restyled.files)
         if evidence is not None:
             evidence.verify(scratch)
         inputs.verify()
-        if stem_root:
+        if stages.get('render', True):
             stem_names = sorted(p.name for p in (scratch / 'stems').iterdir() if p.name != MANIFEST) + [MANIFEST]
+            if stem_root:
+                stem_root.check_new_files(stem_names)
+        if restyle_enabled:
+            assert scoring_evidence is not None
+            def verify_restyle_inputs() -> None:
+                assert scoring_evidence is not None
+                scoring_evidence.verify_config()
+                if cassette is not None:
+                    cassette.verify()
+            restyle_evidence = prepare_receipt(self, scratch, names, stem_names, restyle_names,
+                                              verify_inputs=verify_restyle_inputs)
+        if restyle_enabled:
+            root = stack.enter_context(pin_output(out))
+            root.check_new_files(names)
+            if root.backend.entries():
+                raise FileExistsError('M3 publication destination changed during private work')
+            stem_root = stack.enter_context(pin_output(out / 'stems'))
             stem_root.check_new_files(stem_names)
+            restyle_root = stack.enter_context(pin_output(out / 'restyle'))
+            restyle_root.check_new_files(restyle_names)
+        assert root is not None
         with publication_group() as publications:
             owners = publications.enter_context(root.publication(scratch, names, replace=False))
             if stem_root:
@@ -252,6 +312,13 @@ class Orchestrator:
                     scoring_evidence.verify(scratch)
                     scoring_evidence.verify(root.path)
                     publication_check(lambda: scoring_evidence.verify_published(root, owners, stem_root, stem_owners))
+                if restyle_evidence is not None and restyle_root is not None:
+                    restyle_owners = publications.enter_context(restyle_root.publication(
+                        scratch / 'restyle', restyle_names, replace=False))
+                    restyle_evidence.verify(scratch)
+                    restyle_evidence.verify(root.path)
+                    publication_check(lambda: restyle_evidence.verify_published((
+                        ('', root, owners), ('stems/', stem_root, stem_owners), ('restyle/', restyle_root, restyle_owners))))
                 inputs.verify()
             else:
                 inputs.verify()

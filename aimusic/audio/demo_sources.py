@@ -211,7 +211,7 @@ def write_source(name: str, output: Path, *, seed: int = 11) -> Path:
     with pin_output(output) as pinned:
         pinned.check_new_files(list(payloads))
         with tempfile.TemporaryDirectory(prefix='aimusic-demo-') as tmp:
-            staging = Path(tmp)
+            staging = Path(tmp).resolve(strict=True)
             for filename, data in payloads.items():
                 (staging / filename).write_bytes(data)
             pinned.publish(staging, list(payloads), replace=False)

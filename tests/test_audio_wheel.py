@@ -99,18 +99,24 @@ class TestAudioWheel(unittest.TestCase):
                 assert Path(aimusic.__file__).is_relative_to(installed)
                 for profile, backend, fallback in (
                     (None, 'simple', True), ('preview', 'simple', True),
-                    ('listening', 'fluidsynth', False),
+                    ('listening', 'fluidsynth', False), ('m3', 'simple', True),
                 ):
                     config = load_audio_config(profile)
                     raw = config.to_dict()
                     assert config.source_path is None
                     assert raw['render']['backend'] == backend
                     assert raw['render']['allow_simple_fallback'] is fallback
+                    assert not raw['stages']['prompts']
+                    assert config.restyle.mode is None
                     assert not raw['stages']['restyle']
                     assert not raw['groove']['models']['midi_gpt']
                     assert raw['render']['routing']['comping']['default'] == backend
+                for mode in ('mock', 'replay', 'live'):
+                    config = load_audio_config('m3', restyle_mode=mode)
+                    assert config.restyle.mode == mode
+                    assert config.stages.prompts and config.stages.restyle and config.stages.scoring
                 assert not any(name in sys.modules for name in (
-                    'fluidsynth', 'pretty_midi', 'soundfile', 'torch',
+                    'fluidsynth', 'pretty_midi', 'soundfile', 'torch', 'httpx', 'vcr',
                 ))
                 # The report module works with stdlib only, from the installed
                 # wheel under -I -S (no audio/native dependencies or checkout).

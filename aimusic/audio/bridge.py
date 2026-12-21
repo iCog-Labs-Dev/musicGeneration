@@ -91,27 +91,31 @@ def render_audio_from_package(
     config: dict[str, Any] | None = None,
 ) -> Path:
     """Run the audio spine on a RenderPackage; return the audio output directory."""
-    require_audio_extra()
-    if not isinstance(package, RenderPackage):
-        package = load_render_package(package)
-
     cfg = _default_pipeline_config()
     if config is not None:
         cfg = deepcopy(config)
     else:
         cfg = _merge(cfg, _load_yaml_config(Path(config_path) if config_path else None))
         cfg = _merge(cfg, _load_yaml_config(Path(profile_path) if profile_path else None))
+    backend = resolve_backend()
+    configured_restyle = bool(cfg.get("stages", {}).get("restyle", False))
+    if backend == "m2a" and (enable_restyle or configured_restyle):
+        raise ValueError("restyle is supported only by the native audio orchestrator")
     if enable_restyle:
-        cfg.setdefault("stages", {})["prompts"] = True
-        cfg.setdefault("stages", {})["restyle"] = True
-        cfg.setdefault("stages", {})["scoring"] = True
+        raise ValueError(
+            "enable_restyle is insufficient without an explicit mode; use the native "
+            "M3 profile with mock, replay, or separately authorized live mode"
+        )
+
+    require_audio_extra()
+    if not isinstance(package, RenderPackage):
+        package = load_render_package(package)
 
     out = (
         Path(output_dir)
         if output_dir
         else Path(cfg.get("paths", {}).get("output_dir", "outputs/audio"))
     )
-    backend = resolve_backend()
     if backend == "native":
         from aimusic.audio.from_score import from_score
         from aimusic.audio.orchestrator import Orchestrator

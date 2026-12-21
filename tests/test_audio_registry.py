@@ -17,7 +17,7 @@ from aimusic.audio.render.registry import MissingRendererResource, get_renderer,
 class TestAudioRegistryCompatibility(unittest.TestCase):
     def load_config(self, render: dict[str, Any]) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "profile.yaml"
+            path = Path(tmp).resolve(strict=True) / "profile.yaml"
             path.write_text(yaml.safe_dump({"render": render}))
             return audio_config_to_dict(load_audio_config(path))
 
@@ -122,7 +122,7 @@ class TestVerifiedRendererContracts(unittest.TestCase):
         from aimusic.audio.render.stems import render_role_stems
         from tests.test_audio_stems import _make_two_pianos_one_bass_midi
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(tmp / 'source.mid')
             selected = registry.resolve_renderer('bass', config={})
             custom = replace(selected.backend, name='test-renderer', version='test-v1')
@@ -152,7 +152,7 @@ class TestVerifiedRendererContracts(unittest.TestCase):
                  ({}, mido.Message('sysex', data=(0x7e, 0x7f, 8, 2)))]
         for analysis, event in cases:
             with self.subTest(analysis=analysis, event=event), tempfile.TemporaryDirectory() as tmp_s:
-                tmp = Path(tmp_s)
+                tmp = Path(tmp_s).resolve(strict=True)
                 source = _make_two_pianos_one_bass_midi(tmp / 'source.mid')
                 if event:
                     midi = mido.MidiFile(source)
@@ -217,7 +217,7 @@ class TestVerifiedRendererContracts(unittest.TestCase):
         simple = registry.resolve_renderer('bass', config={}).backend
         for error in (registry.MissingRendererResource('resource lost at runtime'), RuntimeError('native defect')):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp_s:
-                tmp = Path(tmp_s)
+                tmp = Path(tmp_s).resolve(strict=True)
                 source = _make_two_pianos_one_bass_midi(tmp / 'source.mid')
 
                 def fail(request):
@@ -239,7 +239,7 @@ class TestVerifiedRendererContracts(unittest.TestCase):
         from tests.test_audio_stems import _make_two_pianos_one_bass_midi
         simple = registry.resolve_renderer('bass', config={}).backend
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(tmp / 'source.mid')
 
             def invalid(request):

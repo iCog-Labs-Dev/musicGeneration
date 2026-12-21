@@ -361,3 +361,20 @@ still require manual recovery. No durable multi-directory commit, automatic
 crash recovery, or unrestricted-writer atomicity is claimed. POSIX quarantine
 and Windows handle-disposal regressions exercise deterministic caught races;
 simulated Windows tests are not native platform certification.
+
+
+## Native M3 publication (2026-12-21)
+
+M3 extends the existing create-only `publication_group`; it does not introduce a
+parallel success path. A read-only destination check may reject an existing
+nonempty directory early. Actual root, `stems/` and `restyle/` pins are deferred
+until private source scoring, complete structural/material admission, candidate
+selection and receipt validation succeed. A second emptiness check rejects a
+competitor that appears during private work.
+
+All three participants retain ownership through exact-byte, input/configuration,
+cassette and final inventory scans. A participant failure or changed selected WAV
+rolls back only owned leaves; unrelated or substituted entries remain untouched.
+This is exception-transactional publication, not crash-atomic multi-file visibility.
+The root may retain empty directories after a publication-stage failure, but
+pre-admission rejection creates no public directory. See [M3 acceptance](audio-m3-acceptance-2026-12-21.md).

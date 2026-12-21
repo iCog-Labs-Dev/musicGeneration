@@ -62,7 +62,7 @@ class TestAudioOrchestrator(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cfg = self._m1_config(tmp)
             orch = Orchestrator(config=cfg, cache_dir=Path(cfg["paths"]["cache_dir"]))
             out1 = orch.run(QUANTIZED, output_dir=tmp / "out1")
@@ -141,7 +141,7 @@ class TestAudioOrchestratorCacheSidecars(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cfg = self._m1_config(tmp)
             orch = Orchestrator(config=cfg, cache_dir=Path(cfg["paths"]["cache_dir"]))
             out = orch.run(QUANTIZED, output_dir=tmp / "out1")
@@ -157,7 +157,7 @@ class TestAudioOrchestratorCacheSidecars(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cfg = self._m1_config(tmp)
 
             # Cold run to populate the cache.
@@ -188,7 +188,7 @@ class TestAudioOrchestratorCacheSidecars(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cfg = self._m1_config(tmp)
 
             out_cold = Orchestrator(
@@ -220,7 +220,7 @@ class TestCopyStageArtifactsHelper(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cache = tmp / "cache"
             dest_dir = tmp / "dest"
             dest_dir.mkdir()
@@ -248,7 +248,7 @@ class TestCopyStageArtifactsHelper(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             cache = tmp / "cache"
             dest_dir = tmp / "dest"
             dest_dir.mkdir()
@@ -279,7 +279,7 @@ class TestVerifiedCache(unittest.TestCase):
         from tests.test_audio_stems import _make_two_pianos_one_bass_midi
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = _make_two_pianos_one_bass_midi(self.root / 'source.mid')
         self.config = {'stages': {'analysis': False, 'expressivization': False},
                        'render': {'backend': 'simple', 'allow_simple_fallback': True}}

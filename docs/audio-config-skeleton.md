@@ -9,7 +9,7 @@ loading, preview tests or the wheel smoke test.
 Runtime defaults live in
 [`aimusic/audio/resources/audio.default.yaml`](../aimusic/audio/resources/audio.default.yaml),
 loaded via `importlib.resources`, not a checkout-relative path.
-`preview.yaml`, `listening.yaml`, and `portable-preview.yaml` in that directory
+`preview.yaml`, `listening.yaml`, `portable-preview.yaml`, and `m3.yaml` in that directory
 overlay the defaults:
 
 | Profile | Instrument renderer | Simple fallback |
@@ -17,6 +17,7 @@ overlay the defaults:
 | Unspecified / `preview` | `simple` | permitted for compatible input |
 | `listening` | `fluidsynth` | forbidden |
 | `portable-preview` | `portable` stereo synth | not needed (built-in renderer) |
+| `m3` | `simple`; restyle remains dormant | permitted for compatible input |
 
 All keep paid restyle and MIDI-GPT **off**. Renderer selection is separate
 from `AIMUSIC_AUDIO_BACKEND=native|m2a`, which selects the orchestrator.
@@ -36,7 +37,7 @@ settings = custom.to_dict()                    # detached effective settings
 
 An explicit YAML file overlays shipped defaults. Existing file-path profiles,
 including `config/audio.default.yaml`, remain accepted. Only bare string names
-`preview`, `listening`, and `portable-preview` select resources; use `Path("preview")` or
+`preview`, `listening`, `portable-preview`, and `m3` select resources; use `Path("preview")` or
 `"./preview"` for a file with that name. Missing files and non-mapping YAML fail.
 `AudioConfig.raw` is recursively read-only; conversions retain all settings
 and never reopen the original YAML. `source_path` is the resolved explicit
@@ -44,6 +45,10 @@ file path, or `None` for packaged profiles. Values must be JSON-like: null,
 strings, booleans, finite numbers, lists and string-keyed mappings. YAML sets,
 ordered maps/pairs, dates, binary values and recursive aliases are rejected
 with their field path rather than retained as shared mutable objects.
+
+For the frozen M3 profile, explicit mock/replay/live configuration and optional
+`[audio-restyle]` boundary, see [M3 restyle configuration](audio-restyle-config.md).
+Selecting `m3` alone never enables prompts/restyle or authorizes paid calls.
 
 ## Canonical routing and compatibility
 

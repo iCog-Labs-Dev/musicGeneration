@@ -38,7 +38,7 @@ class TestNativeReproductionDocs(unittest.TestCase):
         for key in ('SCRATCH', 'PYTHON', 'AIMUSIC_FLUIDSYNTH_MANIFEST'):
             self.assertIn(f': "${{{key}:?', block)
         with tempfile.TemporaryDirectory(prefix='audio docs ') as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             python = root / 'chosen python'
             python.write_text('#!/bin/sh\nprintf "%s\\n" "$AIMUSIC_FLUIDSYNTH_ARTIFACTS" '
                               '"$AIMUSIC_FLUIDSYNTH_MANIFEST" "$AIMUSIC_RUN_FLUIDSYNTH_TESTS" "$@"\n')

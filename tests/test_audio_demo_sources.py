@@ -159,7 +159,7 @@ class TestDemoSources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name in SOURCE_NAMES:
                 with self.subTest(source=name):
-                    left, right = Path(tmp) / (name + '-a'), Path(tmp) / (name + '-b')
+                    left, right = Path(tmp).resolve(strict=True) / (name + '-a'), Path(tmp).resolve(strict=True) / (name + '-b')
                     write_source(name, left)
                     write_source(name, right)
                     self.assertEqual(files(left), files(right))
@@ -215,8 +215,8 @@ class TestDemoSources(unittest.TestCase):
 
     def test_eight_bar_fixture_roles_programs_note_counts_and_duration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            write_source('fixture-12', Path(tmp))
-            context = from_midi(Path(tmp) / 'source.mid')
+            write_source('fixture-12', Path(tmp).resolve(strict=True))
+            context = from_midi(Path(tmp).resolve(strict=True) / 'source.mid')
             doc = context.analysis_document()
             self.assertEqual([(t['name'], t['channels'], t['program'], t['note_count']) for t in doc['tracks']],
                              [('drums', [9], 0, 96), ('bass', [0], 33, 16),
@@ -239,11 +239,11 @@ class TestDemoSources(unittest.TestCase):
                 moved = retime(source, timings)
                 from aimusic.audio.groove.apply import apply_groove
                 with tempfile.TemporaryDirectory() as tmp:
-                    original = Path(tmp) / 'source.mid'
+                    original = Path(tmp).resolve(strict=True) / 'source.mid'
                     original.write_bytes(payload)
                     path = apply_groove(original, {'microtiming_ms': {
                         role: {'global_offset': 12.5} for role in ('bass', 'comp', 'lead')
-                    }}, output_path=Path(tmp) / 'expressive.mid')
+                    }}, output_path=Path(tmp).resolve(strict=True) / 'expressive.mid')
                     expressive = MidiEvents.load(path)
                     self.assertEqual(original.read_bytes(), payload)
                     self.assertTrue(Path(str(path) + '.diff.json').is_file())
@@ -317,7 +317,7 @@ class TestDemoSources(unittest.TestCase):
 
     def test_output_refuses_collisions_links_and_unknown_sources_without_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for filename in ('source.mid', 'expected.json', 'source.json'):
                 for kind in ('file', 'directory', 'symlink', 'dangling'):
                     with self.subTest(filename=filename, kind=kind):
@@ -356,7 +356,7 @@ class TestDemoSources(unittest.TestCase):
 
     def test_module_command_and_seed_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / 'cli'
+            out = Path(tmp).resolve(strict=True) / 'cli'
             cmd = [sys.executable, '-m', 'aimusic.audio.demo_sources', 'fixture-12', '--out', str(out)]
             result = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -374,7 +374,7 @@ class TestFourSourceWorkflow(unittest.TestCase):
     def test_fresh_method_a_and_fixture_render_through_preview_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'native'}):
             os.environ.pop('AIMUSIC_SOUNDFONT', None)
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             # This is the actual planner+decoder, not randomized fixture playback.
             a = _generate_package(root / 'generated-a', seed=11, beats=4)
             b = _generate_package(root / 'generated-b', seed=11, beats=4)
@@ -428,7 +428,7 @@ class TestFourSourceWorkflow(unittest.TestCase):
     def test_19edo_preview_and_mts_fail_without_publishing_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'native'}):
             os.environ.pop('AIMUSIC_SOUNDFONT', None)
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for name in ('reference-19', 'multitrack-19'):
                 write_source(name, root / name)
                 path = root / name / 'source.mid'

@@ -53,7 +53,7 @@ class TestAudioEntry(unittest.TestCase):
         from aimusic.audio.from_score import from_score, validate_package
 
         with tempfile.TemporaryDirectory() as tmp:
-            package_root = _generate_package(Path(tmp))
+            package_root = _generate_package(Path(tmp).resolve(strict=True))
             ctx = from_score(package_root)
             report = validate_package(ctx)
 
@@ -68,7 +68,7 @@ class TestAudioEntry(unittest.TestCase):
         from aimusic.audio.from_score import from_score
 
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = from_score(_generate_package(Path(tmp)))
+            ctx = from_score(_generate_package(Path(tmp).resolve(strict=True)))
             self.assertEqual(ctx.tuning, json.loads(ctx.package.tuning_path.read_text()))
             self.assertEqual(ctx.verified_identity["package_hash"], ctx.package.content_hash)
             self.assertEqual(ctx.verified_identity["source_hash"], ctx.package.source_hash)
@@ -82,7 +82,7 @@ class TestAudioEntry(unittest.TestCase):
         from aimusic.core.render_package import ContractViolation
 
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = from_score(_generate_package(Path(tmp)))
+            ctx = from_score(_generate_package(Path(tmp).resolve(strict=True)))
             ctx.package.tuning_path.write_bytes(ctx.package.tuning_path.read_bytes() + b" ")
             with self.assertRaisesRegex(ContractViolation, "tuning.json.*expected=.*actual="):
                 validate_package(ctx)
@@ -93,11 +93,11 @@ class TestAudioEntry(unittest.TestCase):
         from aimusic.audio.from_score import AudioPackageContext
 
         with tempfile.TemporaryDirectory() as tmp:
-            package = _generate_package(Path(tmp))
+            package = _generate_package(Path(tmp).resolve(strict=True))
             with patch("aimusic.audio.orchestrator.Orchestrator") as orch, patch.dict(
                 os.environ, {"AIMUSIC_AUDIO_BACKEND": "native"}
             ):
-                orch.return_value.run.return_value = Path(tmp)
+                orch.return_value.run.return_value = Path(tmp).resolve(strict=True)
                 self.assertEqual(render_audio(package, validate_only=False), 0)
                 context = orch.return_value.run.call_args.args[0]
                 self.assertIsInstance(context, AudioPackageContext)
@@ -108,11 +108,11 @@ class TestAudioEntry(unittest.TestCase):
         from aimusic.audio.entry import render_audio
 
         with tempfile.TemporaryDirectory() as tmp:
-            package = _generate_package(Path(tmp))
+            package = _generate_package(Path(tmp).resolve(strict=True))
             with patch("aimusic.audio.bridge.render_audio_from_package") as bridge, patch.dict(
                 os.environ, {"AIMUSIC_AUDIO_BACKEND": "m2a"}
             ):
-                bridge.return_value = Path(tmp)
+                bridge.return_value = Path(tmp).resolve(strict=True)
                 render_audio(package, profile="listening", validate_only=False)
                 config = bridge.call_args.kwargs["config"]
                 self.assertEqual(config["render"]["backend"], "fluidsynth")
@@ -120,7 +120,7 @@ class TestAudioEntry(unittest.TestCase):
 
     def test_validate_only_does_not_import_synth_or_orchestrator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            package = _generate_package(Path(tmp))
+            package = _generate_package(Path(tmp).resolve(strict=True))
             code = (
                 "import sys; from aimusic.audio.entry import render_audio; "
                 f"assert render_audio({str(package)!r}) == 0; "
@@ -141,7 +141,7 @@ class TestAudioEntry(unittest.TestCase):
 
     def test_validate_only_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            package_root = _generate_package(Path(tmp))
+            package_root = _generate_package(Path(tmp).resolve(strict=True))
             result = _run_cli(
                 "render-audio",
                 str(package_root),
@@ -154,7 +154,7 @@ class TestAudioEntry(unittest.TestCase):
 
     def test_render_audio_missing_package(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            missing = Path(tmp) / "run_missing"
+            missing = Path(tmp).resolve(strict=True) / "run_missing"
             result = _run_cli("render-audio", str(missing))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("not found", result.stderr.lower())
@@ -163,9 +163,9 @@ class TestAudioEntry(unittest.TestCase):
         import soundfile as sf
 
         with tempfile.TemporaryDirectory() as tmp:
-            package_root = _generate_package(Path(tmp) / 'generated')
+            package_root = _generate_package(Path(tmp).resolve(strict=True) / 'generated')
             originals = {p: p.read_bytes() for p in package_root.iterdir() if p.is_file()}
-            output = Path(tmp) / 'audio'
+            output = Path(tmp).resolve(strict=True) / 'audio'
             result = _run_cli(
                 "render-audio",
                 str(package_root),

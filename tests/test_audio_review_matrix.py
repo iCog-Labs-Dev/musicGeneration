@@ -44,7 +44,7 @@ class TestReviewMatrix(unittest.TestCase):
         from aimusic.audio.review_matrix import generate_matrix
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: BACKEND}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             package = _generate_package(root / 'generated')
             asset = root / 'synthetic-test-only.sf2'
             asset.write_bytes(b'not a SoundFont: unit test boundary double only')
@@ -93,7 +93,7 @@ class TestReviewMatrix(unittest.TestCase):
         from aimusic.audio.review_matrix import generate_matrix, ReviewMatrix
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: BACKEND}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             package = _generate_package(root / 'generated')
             original_package = {p.name: p.read_bytes() for p in package.iterdir() if p.is_file()}
             asset = root / 'synthetic-test-only.sf2'
@@ -172,7 +172,7 @@ class TestReviewMatrix(unittest.TestCase):
         from tests.test_audio_entry import _run_cli
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: BACKEND}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             result = _run_cli('generate', '--seed', '11', '--beats', '4', '--edo', '19', '--out', str(root / 'generated'))
             self.assertEqual(result.returncode, 0, result.stderr)
             package = next((root / 'generated').glob('run_*'))
@@ -190,14 +190,14 @@ class TestReviewMatrix(unittest.TestCase):
         import sys
 
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / 'not-created'
+            out = Path(tmp).resolve(strict=True) / 'not-created'
             command = [sys.executable, '-m', 'aimusic.audio.review_matrix']
             help_result = subprocess.run([*command, '--help'], capture_output=True, text=True)
             self.assertEqual(help_result.returncode, 0, help_result.stderr)
             self.assertIn('--package', help_result.stdout)
             self.assertIn('--soundfont', help_result.stdout)
-            result = subprocess.run([*command, '--package', str(Path(tmp) / 'package'),
-                                     '--soundfont', str(Path(tmp) / 'missing.sf2'), '--out', str(out)],
+            result = subprocess.run([*command, '--package', str(Path(tmp).resolve(strict=True) / 'package'),
+                                     '--soundfont', str(Path(tmp).resolve(strict=True) / 'missing.sf2'), '--out', str(out)],
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('SoundFont', result.stderr)
@@ -216,7 +216,7 @@ class TestReviewMatrix(unittest.TestCase):
 
         backend = replace(BACKEND, render=fail_polyphony)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: backend}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             package = _generate_package(root / 'generated')
             asset = root / 'synthetic-test-only.sf2'
             asset.write_bytes(b'not a SoundFont')

@@ -111,8 +111,10 @@ def _cache_payloads(directory: Path, key: str) -> CapturedArtifacts:
 class ScoringEvidence:
     render: RenderEvidence
     files: tuple[tuple[str, SnapshotFile], ...]
-    receipt: bytes
+    receipt: bytes | None
     verify_config: Callable[[], None]
+
+    source_gate: Any = None
 
     def verify_published(self, root: PinnedOutput, owners: tuple[Ownership, ...],
                          stems: PinnedOutput, stem_owners: tuple[Ownership, ...]) -> None:
@@ -125,7 +127,8 @@ class ScoringEvidence:
                 raise ValueError('required scoring evidence lacks digest')
             selected, ids, leaf = (stems, stem_ids, name.removeprefix('stems/')) if name.startswith('stems/') else (root, root_ids, name)
             verify_owned(selected, leaf, ids[leaf], retained.sha256, retained.size)
-        verify_owned(root, RECEIPT_NAME, root_ids[RECEIPT_NAME], hashlib.sha256(self.receipt).hexdigest(), len(self.receipt))
+        if self.receipt is not None:
+            verify_owned(root, RECEIPT_NAME, root_ids[RECEIPT_NAME], hashlib.sha256(self.receipt).hexdigest(), len(self.receipt))
         self.verify_config()
 
     def verify(self, directory: Path) -> None:
@@ -135,9 +138,10 @@ class ScoringEvidence:
             retained.verify()
             if read_bounded(plan_inputs(directory / name, limit=retained.size)[0]) != (retained.sha256, retained.size):
                 raise ValueError(f'scoring evidence bytes changed: {name}')
-        receipt = read_bounded(plan_inputs(directory / RECEIPT_NAME, limit=len(self.receipt))[0])
-        if receipt != (hashlib.sha256(self.receipt).hexdigest(), len(self.receipt)):
-            raise ValueError('current-run receipt bytes changed')
+        if self.receipt is not None:
+            receipt = read_bounded(plan_inputs(directory / RECEIPT_NAME, limit=len(self.receipt))[0])
+            if receipt != (hashlib.sha256(self.receipt).hexdigest(), len(self.receipt)):
+                raise ValueError('current-run receipt bytes changed')
 
 
 def _cache(runner: Orchestrator, identity: dict[str, Any], produce: Callable[[Path], CapturedArtifacts],
@@ -264,6 +268,11 @@ def run_scoring(runner: Orchestrator, midi: Path, out: Path, context: Any,
         diff = BoundDocument(ref(render.diff.path.name, data, 'transformation'), data)
         transformations = (Transformation(original.midi.identity.sha256, renderer_ref.identity.sha256, (diff,)),)
     targets = derive_targets(renderer_ref, original=original, transformations=transformations, roles=roles)
+    # M3 transforms isolated roles, not the diagnostic rough mix. Preserve the
+    # native scorer's full inventory for non-restyle runs. Every submitted stem
+    # still requires its complete role/domain metric subset.
+    if runner.config.get('stages', {}).get('restyle', False):
+        bindings = {name: index for name, index in bindings.items() if index is not None}
     intents = original_intents(targets, bindings)
     inputs[renderer_ref.identity.path] = renderer_ref.payload
     inputs[original.midi.identity.path] = original.midi.payload
@@ -334,6 +343,13 @@ def run_scoring(runner: Orchestrator, midi: Path, out: Path, context: Any,
     # no validation/copy/receipt step is allowed to recapture a new pathname value.
     outputs = CapturedArtifacts({name: restored_capture.payloads[name] for name in NAMES}, score_files)
     outputs.verify()
+    if runner.config.get('stages', {}).get('restyle', False):
+        from aimusic.audio.restyle_scoring import SourceScore
+        source = SourceScore(request, targets, outputs.payloads[NAMES[1]], tuple(inputs.items()),
+                             tuple(bindings.items()), tuple(intents.items()))
+        evidence = ScoringEvidence(render, retained + tuple(emitted) + score_files, None, verify, source)
+        evidence.verify(out)
+        return evidence
     statuses = {stage: 'passed' for stage in ('analysis', 'expressivization', 'render', 'scoring')
                 if runner.config.get('stages', {}).get(stage, stage != 'scoring')}
     statuses['scoring'] = 'passed'

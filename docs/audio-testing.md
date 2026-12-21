@@ -1117,3 +1117,27 @@ OpenSpec validation, local Markdown link-target checks and `git diff --check` pa
 only **11.4** changed from unchecked to checked; OpenSpec reports **42/42** complete.
 The full implementation/native counts above are recorded evidence, not claimed
 as reruns by this documentation-only finalization.
+
+
+## Native M3 offline acceptance (2026-12-21)
+
+The [M3 acceptance record](audio-m3-acceptance-2026-12-21.md) lists exact current
+commands/results and limits. [Reproduction](audio-restyle-orchestration.md#reproducible-offline-workspace)
+creates a deterministic multi-role RenderPackage and a synthetic cassette without
+network access, credentials or external renderer assets.
+
+Coverage includes mock cold/warm runs, validated replay and unmatched-request
+refusal, full-source/chunk/material custody, source-gate/plan/admission/budget
+no-effect snapshots, provisional failed candidates, semantic receipt/cache
+corruption, participant rollback and final-scan races. The isolated wheel lane
+executes mock/replay CLI runs and the serialized verifier outside the checkout.
+`bounded_fidelity_lexicographic_v1` compares actual required metrics only; direct-12
+bass/lead need notes/rhythm, not an invented tuning measurement. No live/paid,
+perceptual ranking, aesthetics, CLAP/FAD, mastering or B4 acceptance is implied.
+
+```bash
+python -m pytest tests/test_audio_restyle_*.py tests/test_architecture.py tests/test_render_package.py -q
+python -m unittest discover -s tests -p 'test_*.py'
+python -m flake8 aimusic tests ui.py
+python -m mypy aimusic tests ui.py
+```

@@ -40,7 +40,7 @@ class TestImportedContext(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for midi_type in (0, 1):
                 with self.subTest(midi_type=midi_type):
-                    path = imported_fixture(Path(tmp) / f'{midi_type}.mid', midi_type=midi_type)
+                    path = imported_fixture(Path(tmp).resolve(strict=True) / f'{midi_type}.mid', midi_type=midi_type)
                     original = path.read_bytes()
                     ctx = from_midi(path)
                     doc = ctx.analysis_document()
@@ -64,7 +64,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.from_midi import from_midi
 
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'mixed.mid'
+            path = Path(tmp).resolve(strict=True) / 'mixed.mid'
             midi = mido.MidiFile(type=0)
             midi.tracks.append(mido.MidiTrack([
                 mido.Message('note_on', channel=0, note=60, velocity=80),
@@ -85,7 +85,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.from_midi import from_midi
 
         with tempfile.TemporaryDirectory() as tmp:
-            path = imported_fixture(Path(tmp) / 'tuning.mid')
+            path = imported_fixture(Path(tmp).resolve(strict=True) / 'tuning.mid')
             midi = mido.MidiFile(path)
             setup = [mido.Message('control_change', channel=1, control=c, value=v)
                      for c, v in ((101, 0), (100, 0), (6, 12), (38, 0))]
@@ -106,7 +106,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.from_midi import from_midi
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             bad = root / 'malformed.mid'
             bad.write_bytes(b'not MIDI')
             type2 = imported_fixture(root / 'type2.mid', midi_type=2)
@@ -131,7 +131,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for midi_type in (0, 1):
                 with self.subTest(midi_type=midi_type):
                     source = imported_fixture(root / f'source{midi_type}.mid', midi_type=midi_type)
@@ -164,7 +164,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = root / 'roles.mid'
             midi = mido.MidiFile(type=1, ticks_per_beat=480)
             midi.tracks = [mido.MidiTrack([mido.MetaMessage('set_tempo', tempo=500000)])]
@@ -196,7 +196,7 @@ class TestImportedContext(unittest.TestCase):
         from aimusic.audio.orchestrator import Orchestrator
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = imported_fixture(root / 'source.mid')
             ctx = from_midi(source)
             midi = mido.MidiFile(source)
@@ -217,7 +217,7 @@ class TestImportedMeterAdmission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for exponent in (100, 255):
                 with self.subTest(exponent=exponent):
-                    source = imported_fixture(Path(tmp) / f'meter-{exponent}.mid')
+                    source = imported_fixture(Path(tmp).resolve(strict=True) / f'meter-{exponent}.mid')
                     midi = mido.MidiFile(source)
                     midi.tracks[0][1].denominator = 2 ** exponent
                     midi.save(source)
@@ -238,7 +238,7 @@ class TestImportedMeterAdmission(unittest.TestCase):
                 (32767, 255, 2 ** 20, 1, 2),
             ):
                 with self.subTest(ppqn=ppqn, denominator=denominator):
-                    source = Path(tmp) / 'high-resolution.mid'
+                    source = Path(tmp).resolve(strict=True) / 'high-resolution.mid'
                     midi = mido.MidiFile(type=0, ticks_per_beat=ppqn)
                     midi.tracks.append(mido.MidiTrack([
                         mido.MetaMessage('time_signature', numerator=numerator, denominator=denominator),
@@ -255,7 +255,7 @@ class TestImportedMeterAdmission(unittest.TestCase):
         from aimusic.audio.from_midi import from_midi
 
         with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'many-bars.mid'
+            source = Path(tmp).resolve(strict=True) / 'many-bars.mid'
             midi = mido.MidiFile(type=0, ticks_per_beat=1)
             midi.tracks.append(mido.MidiTrack([
                 mido.MetaMessage('time_signature', numerator=1, denominator=4),

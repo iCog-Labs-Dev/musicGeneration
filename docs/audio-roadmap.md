@@ -6,8 +6,9 @@ iCog is a separate human step after fork CI is green.
 
 ## Sequencing rule
 
-**Do not begin M3 before M2 is merged.** A restyle layer without a scorer produces
-unaccountable output and wastes paid calls.
+**M3 requires the M2A source and candidate gates.** M2B perceptual ranking is
+separate; a restyle layer without a fidelity scorer produces unaccountable output
+and wastes paid calls.
 
 ## Milestones
 
@@ -18,7 +19,7 @@ unaccountable output and wastes paid calls.
 | **M1.5 — Microtonal spine (B3)** | EDO-generic Scala/MTS interchange; `render/tuning.py`; controlled tuning check; fail-closed endpoint admission | Canonical interchange passes; native MTS rejects; controlled monophonic 19-EDO passes <=5¢ per tone and flattened control rejects | PR4 (verified) |
 | **M2A — Offline fidelity** | deterministic rhythm/monophonic notes/applicable tuning; corruption suite | Supported metrics degrade under known corruptions and enforce hard floors | PR4 |
 | **M2B — Perceptual scoring** | optional CLAP/FAD and ranking contract | Separately accepted learned-metric evidence | Later |
-| **M3 — One endpoint E2E** | RestyleEndpoint + Stable Audio; chunking on `boundary_lvl`; prompts; search+budget; vcrpy | Best candidate per stem without human input, inside budget, from fixtures | PR5 |
+| **M3 — One endpoint E2E** | Native opt-in Stable Audio adapter; structural chunks; prompts; guarded budget; mock/replay; independent receipt verification | Every required role passes bounded M2A fidelity; deterministic per-role selection and create-only publication; [offline evidence](audio-m3-acceptance-2026-12-21.md) | PR5 implementation; no live acceptance |
 | **M4 — References** | groove extract; stylecard; FAD corpus; mixmaster+Matchering; HTML audit | Unattended master + audit from refs + RenderPackage | Later |
 | **M5 — Breadth** | Suno cover blend; MusicGen search branch; GrooVAE drums (flagged); inpaint | Cover blend improves objective on ≥1 fixture without breaching floors | Later |
 | **M6a — Single-ref seams** | host analysis; lattice re-quant; single_ref/mixfit scores; profile | Self-consistency fixture; lattice re-quant near no-op on aligned input | Later |
@@ -33,7 +34,11 @@ records **429 passed, 1 PowerShell-unavailable skip, and 763 subtests**. The fin
 full suite passed **1,878 tests with 63 skipped**. The approved same-machine
 FluidSynth cold/repeat/warm procedure completed deterministically with bounded
 negative evidence (`quality_failed`) and no false success publication. MUS-36/M2A
-is complete; M2B perceptual scoring and MUS-37/M3 remain separate work.
+is complete. Native MUS-37/M3 integration now has synthetic mock/replay
+coverage, including installed-wheel execution. Its [acceptance record](audio-m3-acceptance-2026-12-21.md)
+reports current checks and limits; no paid/live quality evidence is claimed.
+M2B perceptual scoring remains separate. Neither milestone implies aesthetics,
+recognizability or production quality.
 
 ## Deferred to next quarter
 

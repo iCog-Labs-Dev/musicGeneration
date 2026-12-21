@@ -234,7 +234,7 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
                                                 'fallback_reason': None}, 'application backend')
     # Package parsers and reconciliation consume only our already bounded snapshot.
     with tempfile.TemporaryDirectory(prefix='review-source-') as tmp:
-        private = Path(tmp)
+        private = Path(tmp).resolve(strict=True)
         package = request.source_kind == 'render_package'
         names: tuple[str, ...] = ('score.mid', 'score.json', 'structure.json', 'tuning.json', 'manifest.json') if package else (Path(request.source).name,)
         if package and (root / request.source / 'beatstates.jsonl').exists():

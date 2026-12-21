@@ -6,7 +6,9 @@ optional m2a bridge). Clean-room FluidSynth dispatch is implemented behind
 `[audio-render]`; [four pinned native demos](audio-demo-sources.md) are measured
 locally and [accepted as rough demos, including human timing review](audio-listening-review.md).
 No aesthetic groove improvement is claimed. [Final integration review is complete](audio-testing.md#final-acceptance-review-114)
-(**42/42** tasks); generative stages remain out of scope.
+(**42/42** demo tasks). Native opt-in M3 now adds source-gated restyle, bounded
+selection and independently verified publication; see [offline M3 evidence](audio-m3-acceptance-2026-12-21.md).
+No live/paid acceptance or aesthetic claim is included.
 **Canonical design:** sibling repo `midi2audio_generative/AUDIO_PIPELINE_ARCHITECTURE.pdf`
 (*From BeatState to Master*, v0.1). This document is the in-repo product digest.
 
@@ -16,9 +18,9 @@ This repository is a **symbolic composer**: configs → GTTM energies → sparse
 Schrödinger Bridge → `BeatState` trajectory → multi-track `Score` → MIDI.
 
 The implemented optional audio spine provides analysis, symbolic
-expressivization, and deterministic stems. Its longer-term design adds
-generative restyle → automated scoring → mix/master; those stages are not
-production-quality claims. Offline scoring implements bounded rhythm/monophonic-note evidence and an
+expressivization, deterministic stems and opt-in M2A/M3 fidelity-gated restyle.
+Mix/master and perceptual ranking remain later work; none of these stages imply
+production quality. Offline scoring implements bounded rhythm/monophonic-note evidence and an
 opt-in native post-render gate, with measured synthetic acceptance. The approved
 same-machine FluidSynth cold/repeat/warm procedure also completed; it recorded
 bounded `quality_failed` evidence at unchanged floors and correctly admitted no
@@ -77,7 +79,8 @@ Native `aimusic.audio` is the default product path
 ``AIMUSIC_AUDIO_BACKEND=m2a`` after ``pip install -e ".[audio-bridge]"``
 (pins ``midi2audio-generative@46b3dfe``). Default render backend is ``simple``
 (CI-safe additive synth). Optional FluidSynth setup and evidence limits:
-[audio-fluidsynth.md](audio-fluidsynth.md).
+[audio-fluidsynth.md](audio-fluidsynth.md). Enabled restyle is **native only**;
+the optional bridge refuses it before importing or invoking upstream code.
 
 ## Determinism, caching, provenance
 
@@ -94,15 +97,20 @@ Native `aimusic.audio` is the default product path
 
 ### Optional endpoint admission order
 
-No endpoint provider is active in the current pipeline. Future provider adapters
+Restyle remains disabled by default. The optional Stable Audio adapter component
 must use `aimusic.audio.endpoint_admission.invoke_guarded_endpoint`; direct
-provider calls are prohibited. The required order is:
+provider calls are prohibited. Source-aware scheduling and its private persistent
+ledger are described in [restyle admission and budget](audio-restyle-admission-budget.md). The required order is:
 
-1. derive an immutable admission decision without side effects;
-2. require admission;
-3. reserve budget;
-4. invoke the provider and only then perform cache/staging work; and
-5. publish only after downstream validation.
+1. score the exact dry source privately and validate every structural plan,
+   full-source/chunk binding and material admission;
+2. reject an initially exhausted budget before M3 persistence;
+3. restore only compatible validated cache evidence, or reserve budget before
+   every guarded provider attempt (including retries);
+4. keep response bodies provisional until the reconstructed candidate passes
+   its required fidelity metrics; and
+5. select a candidate for every required role, then publish once after exact-byte
+   revalidation. Public roots are not created during private planning/admission.
 
 Denial therefore occurs before endpoint invocation, budget mutation, endpoint
 cache creation, output staging, or publication. `allow_microtonal_diffusion` is
@@ -145,3 +153,13 @@ fail before caches, transformations or successful publication.
 - [audio-next-steps.md](audio-next-steps.md) — agent backlog
 - [docs/decisions/](decisions/) — ADRs
 - [audio-publication-safety.md](audio-publication-safety.md) - publication containment, rollback, and crash recovery
+
+## Native M3 integration (2026-12-21)
+
+[Orchestration and CLI](audio-restyle-orchestration.md) define the delivered
+`audio.run.json` v2 / `restyle.json` v1 artifacts, standalone verifier, native-only
+routing and failure behavior. The existing multi-root publication transaction
+now covers root, dry `stems/` and selected `restyle/`; non-M3 behavior is unchanged.
+M3 is paid-off by default. [Cache custody](audio-restyle-cache.md) separates
+provisional/failed evidence from admitted success. M2B, CLAP/FAD, mastering and
+B4 are excluded.

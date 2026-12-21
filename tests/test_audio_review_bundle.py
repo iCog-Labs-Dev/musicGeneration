@@ -142,7 +142,7 @@ class TestReviewSchema(unittest.TestCase):
     def test_failed_gate_cannot_enter_public_projection_and_no_provenance_leaks(self):
         bundle = example_bundle()
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             bundle = materialize(bundle, root)
             projection = bundle.public_projection(root=root, expected_sha256=bundle.sha256)
         text = canonical_bytes(projection).decode()
@@ -176,7 +176,7 @@ class TestReviewSchema(unittest.TestCase):
 
     def test_file_verification_detects_tamper_missing_and_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             (root / 'a').write_bytes(b'{}')
             item = ref('a')
             self.assertEqual(item.read_verified(root), b'{}')
@@ -209,13 +209,10 @@ class TestRenderIdentityValidation(unittest.TestCase):
                             renderers=tuple(doc['renderers']))
 
     def test_shipped_and_normalized_effective_scoring_round_trip_without_mutation(self):
-        config = load_audio_config('preview').to_dict()
-        # Mirror the provenance boundary: local display paths are not identity.
-        config.pop('source_path', None)
-        config['paths'] = {}
-        config['groove'].pop('spec_file', None)
-        config['groove']['spec'] = {}
-        shipped = deepcopy(config['scoring'])
+        # The historical render identity is closed: evolving orchestration
+        # defaults (e.g. M3 prompts/restyle) must not widen this legacy schema.
+        config = deepcopy(self.doc['effective_config'])
+        shipped = deepcopy(load_audio_config('preview').to_dict()['scoring'])
         normalized = load_fidelity_profile(shipped, enabled=True).to_dict()
         disabled = load_fidelity_profile({}, enabled=False).to_dict()
         legacy = {'weights': {'rhythm': .3, 'notes': .25, 'tuning': .1, 'clap': .15, 'fad': .2},
@@ -231,6 +228,14 @@ class TestRenderIdentityValidation(unittest.TestCase):
                 self.assertEqual(parsed, render)
                 self.assertEqual(parsed.to_dict()['effective_config'], before)
                 self.assertEqual(config, before)
+
+    def test_m3_defaults_do_not_widen_the_legacy_render_identity(self):
+        defaults = load_audio_config('preview').to_dict()
+        for section in ('prompts', 'restyle'):
+            doc = deepcopy(self.doc)
+            doc['effective_config'][section] = defaults[section]
+            with self.subTest(section=section):
+                self.assert_invalid(doc)
 
     def test_fidelity_scoring_rejects_missing_unknown_and_mixed_shapes(self):
         base = FidelityProfile.defaults().to_dict()
@@ -440,7 +445,7 @@ class TestGraphAdmissionBoundaries(unittest.TestCase):
 
     def test_every_referenced_byte_and_private_control_map_checked_before_public(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             bundle = materialize(example_bundle(), root)
             bundle.verify(root, expected_sha256=bundle.sha256)
             (root / 'private/raw.wav').write_bytes(b'[]')

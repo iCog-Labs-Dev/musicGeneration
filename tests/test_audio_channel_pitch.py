@@ -22,11 +22,11 @@ class TestChannelPitch(unittest.TestCase):
         for name in ('reference-19', 'multitrack-19'):
             payload, intent = build_source(name)
             with self.subTest(source=name), tempfile.TemporaryDirectory() as tmp:
-                source = Path(tmp) / 'source.mid'
+                source = Path(tmp).resolve(strict=True) / 'source.mid'
                 source.write_bytes(payload)
                 expressive = apply_groove(source, {'microtiming_ms': {
                     role: {'global_offset': 12.5} for role in ('bass', 'comp', 'lead')}},
-                    output_path=Path(tmp) / 'expressive.mid')
+                    output_path=Path(tmp).resolve(strict=True) / 'expressive.mid')
                 for path in (source, expressive):
                     for index, midi in MidiEvents.load(path).isolate_tracks().items():
                         if all(note.channel == 9 for note in midi.notes):
@@ -74,7 +74,7 @@ class TestChannelPitch(unittest.TestCase):
 
     def test_only_proven_runtime_promotes_mode_and_no_simple_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
-            asset = Path(tmp) / 'fake.sf2'
+            asset = Path(tmp).resolve(strict=True) / 'fake.sf2'
             asset.write_bytes(b'fake for probe only')
             for version, supported in [('2.6.2', True), ('2.4.6', False), ('2.6.3', False), ('3.0.0', False)]:
                 with self.subTest(version=version), patch.object(fluidsynth_r, 'load_binding'), \
@@ -96,7 +96,7 @@ class TestChannelPitch(unittest.TestCase):
 
     def test_only_exact_binding_version_can_promote_channel_pitch(self):
         with tempfile.TemporaryDirectory() as tmp:
-            asset = Path(tmp) / 'fake.sf2'
+            asset = Path(tmp).resolve(strict=True) / 'fake.sf2'
             asset.write_bytes(b'fake for probe only')
             for binding_version in ('1.3.4', '1.3.3', '1.3.5', '2.0.0', '1.3.4.post1', '1.3.4.dev1'):
                 for fallback in (False, True):
@@ -119,7 +119,7 @@ class TestChannelPitch(unittest.TestCase):
     def test_invalid_native_subset_rejects_before_groove_cache_or_publication(self):
         from aimusic.audio.orchestrator import Orchestrator
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             asset = root / 'fake.sf2'
             asset.write_bytes(b'fake for probe only')
             payload, _ = build_source('reference-19')

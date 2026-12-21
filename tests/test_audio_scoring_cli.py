@@ -43,7 +43,7 @@ class DirectScoringTests(unittest.TestCase):
 
     def test_score_verify_canonical_streams_and_collision(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             args = self.fixture(root)
             code, out, err = self.call(args)
             self.assertEqual(code, 0, err)
@@ -76,14 +76,14 @@ class DirectScoringTests(unittest.TestCase):
 
     def test_below_floor_and_invalid_are_distinct(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             args = self.fixture(root, silence=True)
             code, out, err = self.call(args)
             self.assertEqual(code, 3, err)
             self.assertEqual(json.loads(out)['state'], 'failed')
             self.assertTrue((root / 'result/score.report.json').is_file())
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             args = self.fixture(root)
             (root / 'lead space.wav').write_bytes(b'invalid')
             code, _, err = self.call(args)
@@ -109,7 +109,7 @@ class DirectScoringTests(unittest.TestCase):
             subprocess.run([sys.executable, '-c', "print('child diagnostic')"], check=True)
             return produce_report(*args, **kwargs)
         with tempfile.TemporaryDirectory() as tmp:
-            args = self.fixture(Path(tmp))
+            args = self.fixture(Path(tmp).resolve(strict=True))
             with patch('aimusic.audio.scoring.graph.produce_report', side_effect=noisy), patch(
                     'socket.socket', side_effect=AssertionError('network')):
                 code, out, err = self.call(args)

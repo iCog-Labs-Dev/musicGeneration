@@ -17,16 +17,47 @@ render:
   backend: simple  # lightweight preview; listening selects fluidsynth
   allow_simple_fallback: true
   routing:
-    drums: {default: fluidsynth, microtonal: fluidsynth}
+    drums: {default: simple, microtonal: simple}
     bass: {default: simple, microtonal: simple}
     comping: {default: simple, microtonal: simple}
     lead: {default: simple, microtonal: simple}
+# Dormant M3 contract. Mode and stage activation must be explicit.
+prompts:
+  template_version: musical-facts/1
+  max_positive_chars: 8000
+  max_negative_chars: 2000
+  odd_meter_negative: four-on-the-floor
 restyle:
+  mode: null
   endpoints: [stable_audio_a2a]
-  strength_base: {drums: 0.85, bass: 0.75, comping: 0.70, lead: 0.65}
-  microtonal_penalty: 0.35
-  tension_gain: 0.10
-  chunk: {overlap_bars: 2, seam_on_boundary_lvl: 3}
+  provider:
+    endpoint: https://api.stability.ai/v2beta/audio/stable-audio-2/audio-to-audio
+    model: stable-audio-2.5
+    contract_version: stable-audio-2-a2a/2026-12-21
+    output_format: wav
+    min_duration_sec: 6
+    max_duration_sec: 190
+    max_request_bytes: 49000000
+    max_response_bytes: 100000000
+    timeout_sec: 120
+    price_estimate_version: local-estimate/1
+    estimated_credits_per_call: 8
+    estimated_usd_per_call: 0.10  # local conservative estimate, not a price quote
+  chunk:
+    max_duration_sec: 190
+    max_chunks: 32
+    overlap_bars: 2
+    seam_on_boundary_lvl: 3
+    duration_tolerance_sec: 0.05
+    channel_policy: preserve
+  retry:
+    max_attempts: 2
+    delays_sec: [1.0]
+    retryable_errors: [transport, rate_limit, server]
+  selection:
+    policy: bounded_fidelity_lexicographic_v1
+    metric_order: [notes_f1, rhythm_f, tuning_cents_p95]
+    directions: [higher, higher, lower]
 scoring:
   name: fidelity-v1
   weights: {rhythm: 0.45, notes: 0.45, tuning: 0.10}
@@ -35,9 +66,9 @@ scoring:
   max_polyphony: 1
 search:
   strength_grid: [0.6, 0.7, 0.8, 0.9]
-  prompt_variants: 3
-  seeds: 2
-  successive_halving: true
+  prompt_variants: [0, 1, 2]
+  seeds: [11, 29]
+  max_candidates: 24
 budget:
   max_endpoint_calls: 200
   max_usd_estimate: 25.0

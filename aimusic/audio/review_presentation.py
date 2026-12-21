@@ -99,7 +99,7 @@ def write_presentation(root: Path, *, render: RenderNode, source_wav: FileRef,
     with pin_output(target.parent) as pinned:
         pinned.check_new_files([target.name])
         with tempfile.TemporaryDirectory(prefix='review-presentation-') as tmp:
-            staging = Path(tmp)
+            staging = Path(tmp).resolve(strict=True)
             (staging / target.name).write_bytes(result)
             with pinned.publication(staging, [target.name], replace=False, sources=(root / source_wav.path,)):
                 # A concurrent source edit invalidates the node; the shared

@@ -322,13 +322,20 @@ class TestFidelityProfile(unittest.TestCase):
 
 
 class TestFidelityDocumentation(unittest.TestCase):
-    def test_docs_distinguish_contracts_from_pending_dsp_acceptance(self) -> None:
+    def test_docs_distinguish_accepted_dsp_from_broader_quality_claims(self) -> None:
         root = Path(__file__).parents[1] / "docs"
-        for name in ("audio-fidelity-scoring.md", "audio-config-skeleton.md", "audio-stages.md"):
+        expected = {
+            "audio-fidelity-scoring.md": ("deterministic rhythm/monophonic-note scorers",
+                                           "not broadly certified production quality"),
+            "audio-config-skeleton.md": ("rhythm/monophonic-note\nDSP",
+                                          "not FluidSynth, polyphonic, aesthetic, or production"),
+            "audio-stages.md": ("M2A `fidelity-v1` contracts", "CLAP/FAD"),
+        }
+        for name, fragments in expected.items():
             with self.subTest(document=name):
                 text = (root / name).read_text(encoding="utf-8")
-                self.assertIn("Rhythm/note DSP acceptance is pending", text)
-                self.assertIn("contracts", text)
+                for fragment in fragments:
+                    self.assertIn(fragment, text)
 
     def test_documented_metric_state_vocabulary_matches_validator(self) -> None:
         text = (Path(__file__).parents[1] / "docs" / "audio-fidelity-scoring.md").read_text(

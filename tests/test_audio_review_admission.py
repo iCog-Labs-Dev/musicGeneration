@@ -92,7 +92,7 @@ class TestCandidateAdmission(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = write_source('fixture-12', self.root / 'source')
         config = load_audio_config().to_dict()
         config['stages']['expressivization'] = False
@@ -322,7 +322,7 @@ class TestPackageAndGrooveAdmission(unittest.TestCase):
         from tests.test_audio_reconcile import TestAudioReconcile
         from aimusic.audio.from_score import from_score
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             helper = TestAudioReconcile()
             helper.root = root
             context = helper.package()
@@ -347,7 +347,7 @@ class TestPackageAndGrooveAdmission(unittest.TestCase):
 
     def test_meaningful_groove_event_replay_and_report_tamper(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = write_source('fixture-12', root / 'source')
             config = load_audio_config().to_dict()
             config['render'].update(sample_rate=8000, backend='simple', routing={})
@@ -499,7 +499,7 @@ class TestAdmissionReadBudget(unittest.TestCase):
         from aimusic.audio.review_admission import _Reader
         from aimusic.audio.review_bundle import read_relative
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             (root / 'file').write_bytes(b'1234')
             with patch('aimusic.audio.review_admission.MAX_READ_BYTES', 8):
                 reader = _Reader(root)
@@ -571,7 +571,7 @@ class TestControlledCandidateIntegration(unittest.TestCase):
         backend = RendererBackend('fluidsynth', 'test', RendererCapabilities(('direct_12', 'channel_pitch')),
                                   'a' * 64, (('libfluidsynth', 'simulated-test-only'),), render)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: backend}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = write_source('reference-19', root / 'source')
             font = root / 'not-an-asset.sf2'
             font.write_bytes(b'simulated test, not a licensed SoundFont')

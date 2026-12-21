@@ -73,10 +73,10 @@ class TestOpaqueNames(unittest.TestCase):
 
     def test_public_inventory_does_not_reveal_private_pair_or_global_order(self):
         with tempfile.TemporaryDirectory() as tmp:
-            bundle = materialize(example_bundle(), Path(tmp))
+            bundle = materialize(example_bundle(), Path(tmp).resolve(strict=True))
             bundle = replace(bundle, stimuli=tuple(reversed(bundle.stimuli)), panels=tuple(
                 replace(p, stimuli=tuple(reversed(p.stimuli))) if len(p.stimuli) == 2 else p for p in bundle.panels))
-            projection = bundle.public_projection(root=Path(tmp), expected_sha256=bundle.sha256)
+            projection = bundle.public_projection(root=Path(tmp).resolve(strict=True), expected_sha256=bundle.sha256)
         self.assertEqual([s['id'] for s in projection['stimuli']], sorted(s.id for s in bundle.stimuli))
         for public, private in zip(projection['panels'], bundle.panels):
             self.assertEqual(public['stimuli'], sorted(private.stimuli) if len(private.stimuli) == 2 else list(private.stimuli))

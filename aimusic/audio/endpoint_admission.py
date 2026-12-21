@@ -2,7 +2,7 @@
 
 This module does not select a provider, read media, create cache entries, stage
 outputs, or publish files.  It turns already-established tuning evidence into an
-immutable decision, then offers the only callback seam for future endpoints.
+immutable decision, then offers the only callback seam for optional endpoints.
 """
 
 from __future__ import annotations
@@ -92,7 +92,21 @@ class EndpointAdmissionDecision:
     evidence_kind: str
     evidence_failures: tuple[str, ...] = ()
 
+    request_sha256: str | None = None
+    source_evidence_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.admitted) is not bool:
+            raise ValueError("admitted must be boolean")
+        for value in (self.request_sha256, self.source_evidence_sha256):
+            if value is not None and (not isinstance(value, str) or len(value) != 64
+                                      or any(c not in "0123456789abcdef" for c in value)):
+                raise ValueError("admission identity must be lowercase SHA-256")
+        if (self.request_sha256 is None) != (self.source_evidence_sha256 is None):
+            raise ValueError("bound admission requires request and source evidence identities")
+
     def require_admitted(self) -> None:
+        self.__post_init__()
         if not self.admitted:
             raise EndpointAdmissionError(self)
 
@@ -169,9 +183,9 @@ def invoke_guarded_endpoint(
 ) -> _Result:
     """Require admission, then reserve budget before invoking a local callback.
 
-    The callback is intentionally provider-neutral and dormant until a later
-    change supplies it.  Cache, staging, and publication work belongs after this
-    seam and therefore cannot occur on a denied decision.
+    The callback is intentionally provider-neutral. Cache, staging, and
+    publication work belongs after this seam and therefore cannot occur on a
+    denied decision.
     """
     if not isinstance(decision, EndpointAdmissionDecision):
         raise TypeError("decision must be EndpointAdmissionDecision")

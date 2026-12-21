@@ -210,7 +210,7 @@ class TestRequiredTuning(unittest.TestCase):
 class TestTuningPreflight(unittest.TestCase):
     def test_nonstandard_source_range_is_rejected_before_render_or_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = root / 'source.mid'
             events(*rpn(0, 48)).save(source)
             before = source.read_bytes()
@@ -223,7 +223,7 @@ class TestTuningPreflight(unittest.TestCase):
 
     def test_preflight_uses_score_and_never_upgrades_real_backend_capabilities(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'source.mid'
+            source = Path(tmp).resolve(strict=True) / 'source.mid'
             events(note=12).save(source)
             score = Score((NoteEvent(0, 480, 19, 0.8, track='lead'),))
             plan = prepare_stem_render(source, analysis={'edo': 19}, score=score)
@@ -235,7 +235,7 @@ class TestTuningPreflight(unittest.TestCase):
 
     def test_track_metadata_uses_source_identity_even_without_a_name(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'source.mid'
+            source = Path(tmp).resolve(strict=True) / 'source.mid'
             events().save(source)
             with self.assertRaisesRegex(UnsupportedTuning, 'channel_pitch'):
                 prepare_stem_render(source, analysis={
@@ -245,7 +245,7 @@ class TestTuningPreflight(unittest.TestCase):
     def test_original_midi_is_preflighted_before_groove_can_remove_evidence(self):
         from aimusic.audio.orchestrator import Orchestrator
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = root / 'source.mid'
             events(*rpn(0, 48)).save(source)
             runner = Orchestrator({'stages': {'analysis': False, 'expressivization': True}}, root / 'cache')

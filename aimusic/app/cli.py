@@ -1227,13 +1227,20 @@ def _handle_audio(args: argparse.Namespace, *, imported: bool) -> None:
     try:
         entry = importlib.import_module("aimusic.audio.entry")
         render = entry.render_midi if imported else entry.render_audio
-        exit_code = render(
-            source,
-            profile=args.profile,
-            validate_only=args.validate_only,
-            output_dir=getattr(args, "output_dir", None),
-            soundfont=getattr(args, "soundfont", None),
-        )
+        options = {
+            "profile": args.profile,
+            "validate_only": args.validate_only,
+            "output_dir": getattr(args, "output_dir", None),
+            "soundfont": getattr(args, "soundfont", None),
+        }
+        if not imported:
+            options.update(
+                restyle_mode=getattr(args, "restyle_mode", None),
+                cassette_path=getattr(args, "restyle_cassette", None),
+                diagnostic_dir=getattr(args, "restyle_diagnostics", None),
+                allow_paid_restyle=getattr(args, "allow_paid_restyle", False),
+            )
+        exit_code = render(source, **options)
     except ImportError as exc:
         print(
             f"Error: {command} requires optional audio dependencies ({exc}).\n"
@@ -1268,6 +1275,17 @@ def _audio_options(parser: argparse.ArgumentParser) -> None:
                         help="Local license-approved SoundFont; overrides profile/config and AIMUSIC_SOUNDFONT")
     parser.add_argument("--validate-only", action=argparse.BooleanOptionalAction, default=True,
                         help="Validate input only (default); --no-validate-only generates WAV stems and rough mix")
+
+
+def _restyle_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--restyle-mode", choices=("mock", "replay", "live"),
+                        help="Explicit native M3 mode; omitted keeps paid restyle disabled")
+    parser.add_argument("--restyle-cassette", type=str,
+                        help="Sanitized replay cassette path (required for replay mode)")
+    parser.add_argument("--restyle-diagnostics", type=str,
+                        help="Private external destination for bounded failure diagnostics")
+    parser.add_argument("--allow-paid-restyle", action="store_true",
+                        help="Authorize paid restyle for this command only; live mode still needs a local credential")
 
 
 
@@ -1498,6 +1516,7 @@ def main() -> None:
         help="Path to run_<hash>/ RenderPackage directory",
     )
     _audio_options(render_parser)
+    _restyle_options(render_parser)
     render_parser.set_defaults(func=handle_render_audio)
 
     midi_parser = subparsers.add_parser("render-midi", allow_abbrev=False, help="Validate or render supported imported MIDI")
