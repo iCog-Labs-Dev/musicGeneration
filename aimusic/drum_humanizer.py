@@ -7,6 +7,7 @@ from statistics import mean
 
 from aimusic.core.core_types import Score
 from aimusic.core.rng import RNGKey
+from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS
 
 
 def _voice(pitch, velocity):
@@ -21,7 +22,25 @@ def _voice(pitch, velocity):
     return "cymbal"
 
 
-def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dict]:
+def _prog_touch(voice, drift, power, timing, touch, accent, offbeat):
+    """Offsets in milliseconds and MIDI velocity units before amount scaling."""
+    if voice == "kick":
+        return (.12 * drift + 2 * timing, .5 * power + 5 * touch)
+    if voice == "snare":
+        return (.6 * drift + 2 + 5 * timing, power + 8 * touch)
+    if voice == "ghost":
+        return (drift - 2 + 7 * timing, .5 * power + 10 * touch)
+    if voice == "timekeeper":
+        return (.7 * drift + 6 * timing, power + 9 * touch + (5 if accent else -5 if offbeat else -2))
+    if voice == "tom":
+        return (.5 * drift + 4 * timing, power + 8 * touch)
+    return (.3 * drift + 3 * timing, power + 5 * touch)
+
+
+def humanize_drums(
+    score: Score, key: RNGKey, amount: float, *,
+    progressive_rock: bool = False, windows: tuple[dict, ...] = (),
+) -> tuple[Score, dict]:
     """Move existing hits within their bars. Keep the original bass pocket as the reference."""
     if not 0 <= amount <= 1:
         raise ValueError("Drum humanization must be between 0 and 1.")
@@ -37,6 +56,13 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
         # Fusion without an explicit meter map uses 4/4.
         widths = [4*ppq] * (1 + drums[-1].ton // (4*ppq))
     bars = list(accumulate(widths, initial=0))
+    sections = [s for s in score.sections for _ in range(s.bars)]
+    steps = ([4 * ppq // s.denominator for s in sections]
+             if progressive_rock and sections else [ppq] * len(widths))
+    # Keep strokes inside the programmed fill region and out of intentional breaks.
+    fill_start = {window["bar"] - 1: window["start"] for window in windows}
+    if progressive_rock:
+        report["profile"] = "progressive-rock"
     stream = key.derive("drums.humanize")
     feel = stream.derive("pulse").generator()
     hands = {name: stream.derive(name).generator()
@@ -45,7 +71,7 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
     drift = power = 0.
     pulse = {}
     for bar, width in enumerate(widths):
-        for beat in range((width + ppq - 1) // ppq):
+        for beat in range((width + steps[bar] - 1) // steps[bar]):
             drift = .65 * drift + feel.uniform(-3.5, 3.5)
             power = .6 * power + feel.uniform(-4., 4.)
             pulse[bar, beat] = drift, power
@@ -64,14 +90,24 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
     for i, n in enumerate(drums):
         bar = bisect_right(bars, n.ton) - 1
         start, end = bars[bar:bar+2]
-        beat, phase = divmod(n.ton - start, ppq)
+        beat, phase = divmod(n.ton - start, steps[bar])
         drift, power = pulse[bar, beat]
         velocity = round(n.v * 127)
         voice = _voice(n.h, velocity)
-        rng = hands[voice]
+        # Fill replacements must not perturb the timing stream of later bars.
+        rng = (stream.derive(f"{bar}.{n.ton - start}.{n.h}").generator()
+               if progressive_rock else hands[voice])
         timing = rng.triangular(-1., 1.)
         touch = rng.triangular(-1., 1.)
-        if voice == "kick":
+        if progressive_rock:
+            odd = bool(sections and (sections[bar].numerator, sections[bar].denominator) == (7, 8))
+            accent = phase == 0 and (beat in SEVEN_EIGHT_ACCENTS if odd else beat == 0)
+            ms, dv = _prog_touch(voice, drift, power, timing, touch, accent, phase != 0)
+            if n.ton == start or (accent and voice == "kick"):
+                ms = 0.
+            elif voice == "kick":
+                ms = min(2., max(-2., ms))
+        elif voice == "kick":
             ms = .28 * drift + 3.5 * timing
             dv = .55 * power + 6 * touch
         elif voice == "snare":
@@ -94,6 +130,11 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
         bound = min(22 * ticks_ms, ppq / 12)
         shift = round(amount * max(-bound, min(bound, ms * ticks_ms)))
         lower, upper = start, end - 1
+        if bar in fill_start:
+            if n.ton < fill_start[bar]:
+                upper = min(upper, fill_start[bar] - 1)
+            else:
+                lower = max(lower, fill_start[bar])
         if n.h in previous:
             lower = max(lower, (previous[n.h] + n.ton)//2 + 1)
         next_onset = following[i]
@@ -107,7 +148,7 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
             onset = n.ton
         stop = min(end, onset + n.toff - n.ton) if not n.pitch_curve else n.toff
         notes.append(replace(n, ton=onset, toff=stop, v=strength/127))
-        stats[voice].append(((onset - n.ton) / ticks_ms, strength))
+        stats[voice].append(((onset - n.ton) / ticks_ms, strength, strength - velocity))
     # Preserve full decay wherever the same drum isn't retriggered.
     notes.sort(key=lambda n: (n.ton, n.track, n.h))
     latest.clear()
@@ -120,10 +161,13 @@ def humanize_drums(score: Score, key: RNGKey, amount: float) -> tuple[Score, dic
             notes[i] = replace(n, toff=next_hit)
         latest[n.h] = n.ton
     for voice, values in stats.items():
-        shifts, velocities = zip(*values)
+        shifts, velocities, deltas = zip(*values)
         voices[voice] = dict(hits=len(values), mean_shift_ms=round(mean(shifts), 3),
                                         max_abs_shift_ms=round(max(map(abs, shifts)), 3),
                                         velocity_range=[min(velocities), max(velocities)])
+        if progressive_rock:
+            voices[voice].update(mean_velocity_change=round(mean(deltas), 3),
+                                 max_abs_velocity_change=max(map(abs, deltas)))
     return replace(score, note_events=tuple(notes)), report
 
 

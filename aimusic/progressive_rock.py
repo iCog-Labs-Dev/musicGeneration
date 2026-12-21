@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from statistics import mean
 
-from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
+from aimusic.core.config import PlanConfig, PlanMethod, PriorWeights, SBConfig, StyleConfig
 from aimusic.core.core_types import BeatState, NoteEvent, Score, ScoreSection
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, Vocabularies, build_default_vocabularies
@@ -14,7 +14,11 @@ from aimusic.planning.performance import Performance, performance_form
 from aimusic.planning.joint_rhythm import joint_rhythm as plan_joint_rhythm
 from aimusic.decode import head_pitch_class
 from aimusic.harmony import HarmonyChord, harmony_pulses
-from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, TransitionDiagnostic, run_method_a
+from aimusic.planning.endpoint_feasibility import EndpointMode
+from aimusic.planning.plans import (
+    MethodAPlanResult, MethodARunConfig, MethodBRunConfig, SectionWisePlanResult,
+    TransitionDiagnostic, run_method_a, run_method_b,
+)
 from aimusic.planning.sb import SBSolution
 from aimusic.planning.sections import PlanningSection
 from aimusic.render import TrackInstrumentConfig
@@ -232,7 +236,7 @@ def _guide_motif(form: Performance, sections: tuple[ScoreSection, ...], phrasing
 class ProgressiveRockResult:
     score: Score
     path: tuple[BeatState, ...]
-    solution: SBSolution
+    plan: MethodAPlanResult | SectionWisePlanResult
     vocabularies: Vocabularies
     harmony_labels: tuple[str, ...] = ()
     transition_diagnostics: tuple[TransitionDiagnostic, ...] = ()
@@ -241,13 +245,24 @@ class ProgressiveRockResult:
     rhythm_report: dict | None = None
     comping_report: dict | None = None
     harmonic_plan: dict | None = None
+    drum_humanize_report: dict | None = None
+
+    @property
+    def solution(self) -> SBSolution:
+        """Preserve Method A's single-solve API without hiding either Method B leg."""
+        if not isinstance(self.plan, MethodAPlanResult):
+            raise ValueError("Method B has two solutions. Use plan.solutions.")
+        return self.plan.sb_solution
 
 
 def compose_progressive_rock(
     key: RNGKey, *, tempo_bpm: float = DEFAULT_TEMPO,
     muted: frozenset[str] = frozenset(),
     vocabularies: Vocabularies | None = None, prior: Prior | None = None,
-    sample_path: bool = True,
+    sample_path: bool = True, strict_phrase_grid: bool = False,
+    method: str = "a", loop_midpoint: int | None = None,
+    endpoint_mode: EndpointMode = EndpointMode.DISTRIBUTION,
+    drum_humanize: float | None = None,
     harmony_name: str | None = None,
     form_beats: int = FORM_BEATS,
     rhythm_mode: str | None = None,
@@ -259,13 +274,22 @@ def compose_progressive_rock(
     bridge_comping: bool = False, harmony_mode: str = "fixed", ensemble_groove: bool = False,
     groove_mode: str = "current", fill_mode: str = "current", fill_humanize: float = 0.,
 ) -> ProgressiveRockResult:
+    if method not in ("a", "b"):
+        raise ValueError("Unsupported progressive-rock method.")
+    if loop_midpoint is not None and method != "b":
+        raise ValueError("A loop midpoint requires Method B.")
+    if drum_humanize is not None and fill_humanize and drum_humanize != fill_humanize:
+        raise ValueError("Specify one progressive-rock drum humanization amount.")
+    amount = fill_humanize if drum_humanize is None else drum_humanize
+    if not 0 <= amount <= 1:
+        raise ValueError("Drum humanization must be between 0 and 1.")
     if joint_rhythm is None:
         joint_rhythm = bridge_performance and rhythm_mode != "locked"
     if fill_mode != "current" and (not joint_rhythm or fill_mode != "autonomous"):
         raise ValueError("Autonomous fills require joint rhythm and a valid fill mode.")
     if groove_mode != "current" and (not joint_rhythm or groove_mode != "autonomous"):
         raise ValueError("Autonomous grooves require joint rhythm and a valid groove mode.")
-    bridge_comping = bridge_comping or ensemble_groove
+    bridge_comping = bridge_comping or ensemble_groove or groove_mode == "autonomous"
     if bridge_comping and not bridge_performance:
         raise ValueError("Bridge comping requires bridge performance.")
     if joint_rhythm and (not bridge_performance or rhythm_mode == "locked"):
@@ -286,7 +310,8 @@ def compose_progressive_rock(
         raise ValueError("Tension phrasing requires the prog-rock lead motif and a section target file.")
     sections = PROG_FORMS[form_beats]
     dynamics = key.derive("progressive-rock.dynamics").generator()
-    style = StyleConfig(allowed_meters=METERS, groove_families=("straight", "syncopated"))
+    style = StyleConfig(allowed_meters=METERS, groove_families=("straight", "syncopated"),
+                        strict_phrase_grid=strict_phrase_grid)
     vocab = vocabularies or build_default_vocabularies(style, edo=12)
     form = tuple((f"{section.numerator}/{section.denominator}",
                   section.numerator * section.bars) for section in sections)
@@ -319,18 +344,39 @@ def compose_progressive_rock(
         harmony, harmonic_plan = plan_harmony(performance, widths, key)
     else:
         harmony = harmony_pulses(harmony_name, widths, final_chord="Em" if harmony_name == PROG_HARMONY else None)
-    plan, _ = run_method_a(
-        MethodARunConfig(
-            total_beats=pulses, seed=key.seed, use_sampling=sample_path, style_config=style,
-            sb_config=SBConfig(horizon_t=pulses, k_max=24, proposal_budget=96),
-            sections=section_targets or (performance.sections() if performance else None), prior_weights=prior_weights,
-        ),
-        key=key.derive("progressive-rock.bridge"), prior=prior, vocabularies=vocab,
-        meter_form=form, performance=performance,
-        harmony_form=tuple(chord.bridge_chord for chord in harmony),
+    targets = section_targets or (performance.sections() if performance else None)
+    chord_form = tuple(chord.bridge_chord for chord in harmony)
+    bridge_key = key.derive("progressive-rock.bridge")
+    solver = SBConfig(
+        horizon_t=pulses, k_max=24, proposal_budget=96,
+        diverse_grooves=groove_mode == "autonomous", phrase_grooves=groove_mode == "autonomous",
     )
-    assert isinstance(plan, MethodAPlanResult)
+    plan: MethodAPlanResult | SectionWisePlanResult
+    if method == "b":
+        from aimusic.planning.genre_timing import genre_midpoint
+        plan, _ = run_method_b(
+            MethodBRunConfig(
+                total_beats=pulses, seed=key.seed, use_sampling=sample_path, style_config=style,
+                sb_config=solver, prior_weights=prior_weights, endpoint_mode=endpoint_mode,
+                plan_config=PlanConfig(method=PlanMethod.METHOD_B,
+                                       loop_midpoint=genre_midpoint(sections, loop_midpoint)),
+            ),
+            key=bridge_key, prior=prior, vocabularies=vocab, meter_form=form,
+            performance=performance, harmony_form=chord_form, section_targets=targets,
+        )
+    else:
+        plan, _ = run_method_a(
+            MethodARunConfig(
+                total_beats=pulses, seed=key.seed, use_sampling=sample_path, style_config=style,
+                sb_config=solver, prior_weights=prior_weights, endpoint_mode=endpoint_mode, sections=targets,
+            ),
+            key=bridge_key, prior=prior, vocabularies=vocab, meter_form=form,
+            performance=performance, harmony_form=chord_form,
+        )
     path = plan.path
+    if performance and groove_mode == "autonomous":
+        from aimusic.planning.phrases import plan_phrases
+        performance = plan_phrases(path, performance, vocab, key)
     diagnostics = plan.diagnostics.transition_diagnostics if section_targets is not None or performance else ()
     arrivals = {row.arrival_time: row for row in diagnostics}
     notes: list[NoteEvent] = []
@@ -373,6 +419,12 @@ def compose_progressive_rock(
                              if prior_weights.lambda_groove_energy
                              else set(_guitar_variation(section, bar, syncopated)))
                 riff = sorted(variation | chord_changes)
+            degrees = {}
+            if performance and performance.pulses[pulse_offset].riff:
+                from aimusic.planning.phrases import riff_notes
+                idea = performance.pulses[pulse_offset]
+                degrees = riff_notes(idea.riff, idea.transformation, width)
+                riff = sorted(set(degrees) | chord_changes)
             responsive = varied and rhythm_mode == "responsive"
             shared_accents = RIFF_ACCENTS | chord_changes
             answer_slot = riff[-1] + 1 if responsive and riff[-1] < width - 1 else None
@@ -396,6 +448,8 @@ def compose_progressive_rock(
                     interval = intervals[2]
                 elif odd and slot not in chord_changes and slot in (5, 6) and bar % 4 != 3:
                     interval = intervals[1]
+                if degrees:
+                    interval = 0 if slot in chord_changes else intervals[degrees[slot]]
                 space = (riff[index + 1] if index + 1 < len(riff) else width) - slot
                 pitch_class = chord.root_pc + interval
                 bass_anchor = _closest(pitch_class, bass_anchor, 28, 48)
@@ -524,12 +578,26 @@ def compose_progressive_rock(
         if joint_rhythm:
             score, rhythm_report = plan_joint_rhythm(
                 score, path, vocab, performance, harmony, key, groove_mode=groove_mode,
-                fill_mode=fill_mode, fill_humanize=fill_humanize)
+                fill_mode=fill_mode)
         if bridge_comping:
             from aimusic.planning.bridge_comping import bridge_comping as plan_keys
-            score, comping_report = plan_keys(score, path, vocab, performance, harmony, key)
+            score, comping_report = plan_keys(
+                score, path, vocab, performance, harmony, key,
+                groove_plan=(rhythm_report or {}).get("groove_plan"))
+    # Apply timing once after comping, so drift never changes voicings or groove choices.
+    human_report = None
+    if amount:
+        from aimusic.drum_humanizer import humanize_drums
+        fills = rhythm_report.get("fill_plan") if rhythm_report else None
+        windows = () if not fills else tuple(fills["windows"])
+        if fills:
+            # The fill planner ran at zero strength. Report only the actual final pass.
+            fills.pop("humanize", None)
+            fills.pop("fill_touch", None)
+        score, human_report = humanize_drums(score, key, amount, progressive_rock=True, windows=windows)
+    if performance:
         report = audit_performance(score, path, vocab, performance, harmony)
     return ProgressiveRockResult(
-        score, path, plan.sb_solution, vocab, tuple(chord.label for chord in harmony), diagnostics,
-        tuple(lead_phrasing), report, rhythm_report, comping_report, harmonic_plan,
+        score, path, plan, vocab, tuple(chord.label for chord in harmony), diagnostics,
+        tuple(lead_phrasing), report, rhythm_report, comping_report, harmonic_plan, human_report,
     )

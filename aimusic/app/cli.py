@@ -919,7 +919,7 @@ def _write_generation(
         manifest.config_dump["fusion_density_bridge"] = {
             "target": target, "attacks_by_bar": {str(i + 1): n for i, n in counts.items()},
         }
-    if amount := getattr(args, "drum_humanize", 0.):
+    if manifest.config_dump.get("arrangement") != "progressive-rock" and (amount := getattr(args, "drum_humanize", 0.)):
         from aimusic.drum_humanizer import humanize_drums
         fills = manifest.config_dump.get("joint_rhythm", {}).get("fill_plan")
         if fills:
