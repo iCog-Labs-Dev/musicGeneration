@@ -121,10 +121,13 @@ class TestFidelityContracts(unittest.TestCase):
             replace(report, artifacts=(replace(report.artifacts[0], metrics=(metric("rhythm"),)),))
 
     def test_full_request_and_target_bindings_are_verified(self) -> None:
-        request = self.request()
-        targets = canonical_bytes({"schema": "aimusic.audio-fidelity-targets/1",
-                                   "renderer_input": request.reference.to_dict()})
-        report = replace(self.report(), targets_sha256=hashlib.sha256(targets).hexdigest())
+        from tests.test_audio_scoring_tuning import targets as derived_targets
+        reference = derived_targets()
+        request = replace(self.request(), reference=reference.renderer_input)
+        targets = reference.canonical_bytes()
+        report = replace(self.report(), request_sha256=request.sha256,
+                         inputs=(request.reference, *request.candidates, request.render_manifest),
+                         targets_sha256=hashlib.sha256(targets).hexdigest())
         report.validate_bindings(request, targets)
         for changed in (
             replace(request, output_names=("different.targets.json", "score.report.json")),

@@ -1,12 +1,13 @@
 # Offline audio fidelity scoring
 
 `fidelity-v1` defines contracts for deterministic, offline, reference-aligned
-admission, not general audio quality or musical taste. Implemented baseline:
-frozen records/profile validation, canonical MIDI targets, bounded snapshots,
-and create-only publication helpers. Rhythm/note DSP acceptance is pending;
-these contracts are not executable rhythm/note scoring or an integrated scoring
-stage. The existing controlled monophonic `tuning_check` is separate and does
-not certify notes, rhythm, or polyphonic f0. See
+admission, not general audio quality or musical taste. Implemented library scope:
+frozen contracts/profile validation, canonical MIDI targets, bounded snapshots,
+create-only publication helpers, deterministic rhythm/monophonic-note scorers,
+and complete graph admission/verification. Rhythm/note DSP acceptance is pending
+for the integrated command/orchestration and optional native-render lanes; the
+library has synthetic corruption tests, not a broadly certified production stage.
+Controlled tuning reuses `tuning_check`; it does not certify polyphonic f0. See
 [audio configuration](audio-config-skeleton.md#offline-fidelity-scoring-profile)
 for its disabled-by-default profile and support matrix.
 
@@ -51,7 +52,8 @@ The complete metric-state vocabulary is: `passed`, `failed`, `unmeasured`, and
 `not_applicable`.
 
 - `passed`: a supported finite measurement satisfies its declared hard floor.
-- `failed`: a supported finite measurement violates its hard floor.
+- `failed`: a supported evaluation violates a hard floor or the complete controlled
+  tuning gate; missing window measurements stay explicit rather than becoming zero error.
 - `unmeasured`: the metric could not make a supported claim for this artifact.
 - `not_applicable`: the metric does not apply to the declared artifact domain.
 
@@ -66,12 +68,14 @@ states, profile floors/directions, and nonnegative integer match counts. Count
 ratios must agree within a fixed serialization tolerance of `1e-9`, independent
 of configurable DSP epsilon. `FidelityReport.validate_bindings(request, targets)`
 also checks the full request/profile/input identities, exact target bytes, and
-target renderer-input identity. It does not rerun target derivation or DSP;
-complete independent target/coverage/report verification remains completion work.
+target renderer-input identity and target internal relationships. Complete graph
+reports additionally receive independent coverage, domain, matching and aggregate
+validation. Local-byte verification and MIDI rederivation are available through
+`validate_score_report(..., inputs=...)`; feature extraction is not repeated.
 
-## Planned rhythm evidence means onset fidelity
+## Rhythm evidence means onset fidelity
 
-The planned rhythm metric will compare independently detected candidate-audio onset times
+The library rhythm metric compares independently detected candidate-audio onset times
 with onset groups derived from the exact MIDI sent to the renderer. Matching is
 one-to-one within the configured onset tolerance. Its precision, recall, and
 F-score therefore answer only whether expected attacks occurred at the expected
@@ -84,7 +88,62 @@ polyphonic transcription, or aesthetics. Silence and truncated media cannot be
 promoted to passing evidence, and unsupported analysis remains explicitly
 `unmeasured`.
 
-The completed report must bind the onset tolerance, numerical epsilon, analysis identity,
+The complete report binds the onset tolerance, numerical epsilon, analysis identity,
 raw true-positive/false-positive/false-negative counts, hard floor, metric
 state, and input digests. Those fields—not prose or a listening impression—are
-the required rhythm-fidelity evidence, not a claim that DSP acceptance has passed.
+the required rhythm-fidelity evidence, not a claim that integrated/native acceptance has passed.
+
+## Complete graph admission and verification (library boundary)
+
+`aimusic.audio.scoring.graph.produce_report` now combines the implemented rhythm,
+monophonic-note and controlled-tuning evidence into the canonical
+`score.report.json` graph. `ReferenceTargets.canonical_bytes()` supplies
+`score.targets.json`; `validate_targets` rejects incomplete sidecars and
+contradictory note, track, onset, pitch, provenance and timing relationships.
+The producer takes immutable candidate bytes, an explicit admitted source-track
+mapping, the full scoring request, independently derived targets, and optional
+original tuning intents. The producer rederives targets from exact renderer MIDI
+(use `reference_bytes` for transformed inputs), rejecting structurally plausible
+but rewritten timings. It does not discover files, publish, cache, or invoke
+orchestration. Direct commands and post-render integration remain separate work.
+
+`validate_score_report` reconstructs the request and checks exact canonical bytes,
+all requested artifacts, source-track identities, target digest, scorer source
+fingerprint, runtime and numerical settings, limitations, and role aggregation.
+It recomputes onset matching, note matching/counts and all tuning checker gates
+from recorded candidate evidence, **without extracting waveform features again**.
+Passing `inputs` additionally checks exact local file bytes, rederives target
+semantics from renderer MIDI and original provenance, and checks PCM metadata.
+Without `inputs`, verification establishes internal graph consistency only; a
+hash is not an authenticity signature. `expected_targets` can bind a separately
+derived reference as well. Original controlled frequencies remain explicit
+admitted source evidence, never estimates copied from the candidate waveform.
+
+Admission is a conjunction, not a weighted quality score:
+
+- Every artifact must cover its independent reference activity horizon. Pitched
+  notes use sustain-expanded `sounding_end`; percussion uses onset plus the
+  profile's onset tolerance, **not** drum note-off. Candidate duration plus the
+  declared activity tolerance and numerical epsilon must reach that horizon.
+  Optional renderer release tail is excluded.
+- Every profile-required metric must pass. Unsupported relevant positive-weight
+  evidence is required failed diagnostic evidence, not silently ignored or
+  renormalized. Deliberately inapplicable drum pitch metrics remain excluded.
+- Controlled tuning retains coverage, confidence, frequency range, per-tone,
+  mean and P95 gates. A failing per-tone gate cannot be replaced by a passing
+  scalar P95. Missing frequency observations can produce a valid `failed`
+  diagnostic with a null P95, not invented zero error.
+- Same-role raw counts are summed before precision/recall/F1; role and root
+  admission still require every constituent artifact's admission. Mix note
+  aggregation requires the complete digest-bound source-stem inventory; mix
+  tuning remains `unmeasured`, never promoted from monophonic evidence.
+- Ranking stays absent (`null` in the retained aggregate record). Cache status,
+  timestamps and publication paths are not part of canonical scoring evidence,
+  so repeated production and validated reload preserve identical report bytes.
+
+The four metric states remain `passed`, `failed`, `unmeasured`, and
+`not_applicable`. No graph result certifies CLAP/FAD, general polyphonic f0,
+mastering, recognizability, aesthetic preference, or production quality.
+`tests/test_audio_scoring_graph.py` includes real MIDI-derived positive fixtures,
+a late truncation whose rhythm and note floors still pass, per-tone tuning
+failure with passing P95, missing mix stems, and target/report/input tampering.

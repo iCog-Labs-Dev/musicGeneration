@@ -4,7 +4,7 @@
 
 - [x] 1.1 Audit the completed contracts/profile, target-derivation, snapshot, publication-helper, tests, and docs from `add-offline-audio-fidelity-scorers`; map each retained artifact to this change and verify focused baseline tests pass before new work.
 - [x] 1.2 Reconcile the stale partial ledger for its implemented target tasks and add only missing failing edge tests for renderer MIDI, provenance, roles, percussion, or channel-pitch evidence; verify existing canonical target bytes remain stable unless a documented defect requires a versioned change.
-- [ ] 1.3 Resolve baseline contract contradictions with tests: permit required `unmeasured` evidence only in failed diagnostics, require absent scalar ranking for `fidelity-v1`, and strengthen full request/artifact/target/count validation; verify malformed or contradictory reports fail closed.
+- [x] 1.3 Resolve baseline contract contradictions with tests: permit required `unmeasured` evidence only in failed diagnostics, require absent scalar ranking for `fidelity-v1`, and strengthen full request/artifact/target/count validation; verify malformed or contradictory reports fail closed.
 - [x] 1.4 Reconcile packaged and repository default profiles through the production loader while retaining `stages.scoring: false`; verify aspirational CLAP/FAD weights cannot enter enabled `fidelity-v1` accidentally.
 - [x] 1.5 Correct present-tense scoring documentation to distinguish implemented contracts/targets from unavailable DSP, and add a supersession note to the partial change; verify no document claims executable rhythm/note scoring before measured acceptance.
 
@@ -27,10 +27,10 @@
 
 - [x] 4.1 Add failing tests for independently derived controlled tone windows, complete monophonic coverage, unchanged tuning floors, flattened controls, percussion exclusion, and refusal to promote monophonic evidence to polyphonic stems or mixes.
 - [x] 4.2 Adapt validated `tuning_check` output into the scoring graph without duplicating f0 logic; verify controlled reference audio passes, original-target flattened audio fails, and unsupported polyphonic tuning remains `unmeasured`.
-- [ ] 4.3 Implement the independent reference-activity coverage gate from canonical target boundaries and declared tolerance, excluding optional release tail; verify a candidate truncated before late required activity fails even when rhythm/note floors still pass.
-- [ ] 4.4 Implement per-role and candidate admission as the conjunction of coverage and required measured floors with no `fidelity-v1` scalar ranking; verify failed, unmeasured, not-applicable, malformed, and unsupported positive-weight cases cannot be hidden.
-- [ ] 4.5 Complete root-report generation and independent validation for canonical `score.targets.json` and `score.report.json`; verify input/profile/scorer/runtime/numerical/coverage/limitation bindings, cold/warm byte equality, and rejection of tampering or contradictory outcomes.
-- [ ] 4.6 Document admission versus ranking, activity coverage versus optional release tail, and the retained CLAP/FAD, polyphonic-f0, mastering, aesthetic, and production-quality exclusions; verify fixtures and docs use the same four metric states.
+- [x] 4.3 Implement the independent reference-activity coverage gate from canonical target boundaries and declared tolerance, excluding optional release tail; verify a candidate truncated before late required activity fails even when rhythm/note floors still pass.
+- [x] 4.4 Implement per-role and candidate admission as the conjunction of coverage and required measured floors with no `fidelity-v1` scalar ranking; verify failed, unmeasured, not-applicable, malformed, and unsupported positive-weight cases cannot be hidden.
+- [x] 4.5 Complete root-report generation and independent validation for canonical `score.targets.json` and `score.report.json`; verify input/profile/scorer/runtime/numerical/coverage/limitation bindings, cold/warm byte equality, and rejection of tampering or contradictory outcomes.
+- [x] 4.6 Document admission versus ranking, activity coverage versus optional release tail, and the retained CLAP/FAD, polyphonic-f0, mastering, aesthetic, and production-quality exclusions; verify fixtures and docs use the same four metric states.
 
 ## 5. Direct offline score and verify operations
 

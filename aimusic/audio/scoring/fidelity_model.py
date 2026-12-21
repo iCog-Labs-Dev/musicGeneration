@@ -1,7 +1,7 @@
 """Canonical records for deterministic offline audio-fidelity scoring."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import math
@@ -135,8 +135,16 @@ class MetricResult:
             object.__setattr__(self, "value", _finite(self.value, "metric value"))
         if self.floor is not None:
             object.__setattr__(self, "floor", _finite(self.floor, "metric floor"))
+        compound = None
+        if self.name == "tuning" and isinstance(self.observations, Mapping) and self.observations.get("report") is not None:
+            from aimusic.audio.scoring.tuning import load_tuning_report
+            compound = load_tuning_report(_plain(self.observations["report"]))
+            if self.value != compound.p95_abs_cents:
+                raise ValueError("tuning value contradicts complete checker report")
         measured = self.state in ("passed", "failed")
-        if measured != (self.value is not None):
+        if compound is not None and not measured:
+            raise ValueError("compound tuning report requires a measured state")
+        if compound is None and measured != (self.value is not None):
             raise ValueError("measured states require values and unmeasured states forbid them")
         if not measured and not self.reason:
             raise ValueError("unmeasured/not-applicable metric requires a reason")
@@ -144,9 +152,10 @@ class MetricResult:
             raise ValueError("required metric cannot be not applicable")
         if measured:
             value, floor = self.value, self.floor
-            if value is None or floor is None:
+            if (value is None and compound is None) or floor is None:
                 raise ValueError("measured metric requires its admission floor")
-            threshold_passed = value >= floor if self.higher_is_better else value <= floor
+            threshold_passed = (compound.passed and value is not None and value <= floor if compound is not None else
+                                value >= floor if self.higher_is_better else value <= floor)  # type: ignore[operator]
             if (self.state == "passed") != threshold_passed:
                 raise ValueError("metric state contradicts value, floor, and comparison direction")
         if self.reason is not None:
@@ -261,6 +270,21 @@ class ScoringRequest:
                 "render_manifest": self.render_manifest.to_dict(),
                 "profile": self.profile.to_dict(), "output_names": list(self.output_names)}
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ScoringRequest":
+        if set(data) != {"schema", "reference", "candidates", "render_manifest", "profile", "output_names"}:
+            raise ValueError("invalid scoring request fields")
+        if data["schema"] != "aimusic.audio-fidelity-request/1":
+            raise ValueError("invalid scoring request schema")
+        if not isinstance(data["candidates"], list) or not isinstance(data["output_names"], list):
+            raise ValueError("request inventories must be sequences")
+        profile = data["profile"]
+        return cls(InputRef.from_dict(data["reference"]),
+                   tuple(InputRef.from_dict(row) for row in data["candidates"]),
+                   InputRef.from_dict(data["render_manifest"]),
+                   load_fidelity_profile(profile, enabled=profile.get("enabled"), strict=True),
+                   tuple(data["output_names"]))
+
     @property
     def sha256(self) -> str:
         return hashlib.sha256(canonical_bytes(self.to_dict())).hexdigest()
@@ -277,6 +301,8 @@ class FidelityReport:
     scorer: Mapping[str, Any]
     runtime: Mapping[str, Any]
     limitations: tuple[str, ...]
+    request: ScoringRequest | None = None
+    graph: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _sha(self.request_sha256)
@@ -289,6 +315,11 @@ class FidelityReport:
         for limitation in limitations:
             _text("report limitation", limitation)
         object.__setattr__(self, "limitations", limitations)
+        object.__setattr__(self, "graph", _frozen(self.graph))
+        if (self.request is None) != (not self.graph):
+            raise ValueError("complete report requires both request and graph")
+        if self.request is not None and (self.request_sha256 != self.request.sha256 or self.profile != self.request.profile):
+            raise ValueError("embedded request identity contradicts report")
         object.__setattr__(self, "scorer", _frozen(self.scorer))
         object.__setattr__(self, "runtime", _frozen(self.runtime))
         if not self.inputs or not self.artifacts or not self.limitations:
@@ -312,13 +343,15 @@ class FidelityReport:
         if len(artifact_paths) != len(set(artifact_paths)) or set(artifact_paths) != set(candidates):
             raise ValueError("report artifacts must cover every candidate exactly once")
         for artifact in self.artifacts:
-            if candidates[artifact.path].role != artifact.role:
+            if (candidates[artifact.path].role or "unknown") != artifact.role:
                 raise ValueError("artifact role contradicts candidate identity")
             if {metric.name for metric in artifact.metrics} != set(SUPPORTED_METRICS):
                 raise ValueError("artifact must declare every fidelity-v1 metric state")
             requirements = self.profile.domain_for(artifact.role)
             for metric in artifact.metrics:
-                if requirements[metric.name] == "required" and not metric.required:
+                needed = (requirements[metric.name] == "required" or
+                          requirements[metric.name] == "unmeasured" and self.profile.weights.get(metric.name, 0) > 0)
+                if needed and not metric.required:
                     raise ValueError("artifact omits a profile-required metric")
                 if requirements[metric.name] == "not_applicable" and artifact.role == "drums":
                     if metric.state != "not_applicable":
@@ -327,6 +360,11 @@ class FidelityReport:
         metric_rows = [m for a in self.artifacts for m in a.metrics]
         required = [m for m in metric_rows if m.required]
         passed = bool(required) and all(m.state == "passed" for m in required)
+        if self.graph:
+            analyses = self.graph.get("analyses", {})
+            if set(analyses) != set(artifact_paths):
+                raise ValueError("graph must cover every artifact")
+            passed = passed and all(row["coverage"]["state"] == "passed" for row in analyses.values())
         if (self.aggregate.state == "passed") != passed:
             raise ValueError("aggregate state contradicts required metrics")
         if set(self.aggregate.required_metrics) != {m.name for m in required}:
@@ -341,26 +379,40 @@ class FidelityReport:
             raise ValueError("report input identities contradict the full request")
         if hashlib.sha256(targets).hexdigest() != self.targets_sha256:
             raise ValueError("report target digest mismatch")
-        data = _json_object(targets)
-        if data.get("schema") != "aimusic.audio-fidelity-targets/1":
-            raise ValueError("invalid target schema")
+        from aimusic.audio.scoring.target_validation import validate_targets
+        data = validate_targets(targets)
         renderer = data.get("renderer_input")
         if not isinstance(renderer, Mapping) or InputRef.from_dict(renderer) != request.reference:
             raise ValueError("target renderer-input identity contradicts request")
+        if self.graph:
+            from aimusic.audio.scoring.graph import validate_score_report
+            validate_score_report(self.canonical_bytes(), targets, request=request)
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(self.to_dict())
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     def to_dict(self) -> dict[str, Any]:
-        return {"schema": "aimusic.audio-fidelity-report/1",
+        result = {"schema": "aimusic.audio-fidelity-report/1",
                 "request_sha256": self.request_sha256,
                 "inputs": [i.to_dict() for i in self.inputs],
                 "profile": self.profile.to_dict(), "targets_sha256": self.targets_sha256,
                 "artifacts": [a.to_dict() for a in self.artifacts],
                 "aggregate": self.aggregate.to_dict(), "scorer": _plain(self.scorer),
                 "runtime": _plain(self.runtime), "limitations": list(self.limitations)}
+        if self.request is not None:
+            result.update(request=self.request.to_dict(), graph=_plain(self.graph))
+        return result
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "FidelityReport":
         expected = {"schema", "request_sha256", "inputs", "profile", "targets_sha256",
                     "artifacts", "aggregate", "scorer", "runtime", "limitations"}
+        if "request" in data or "graph" in data:
+            expected |= {"request", "graph"}
         if set(data) != expected or data.get("schema") != "aimusic.audio-fidelity-report/1":
             raise ValueError("invalid fidelity report fields/schema")
         profile = data["profile"]
@@ -370,7 +422,9 @@ class FidelityReport:
                    load_fidelity_profile(profile, enabled=profile.get("enabled", True), strict=True),
                    data["targets_sha256"], tuple(ArtifactResult.from_dict(v) for v in data["artifacts"]),
                    AggregateResult.from_dict(data["aggregate"]), data["scorer"], data["runtime"],
-                   data["limitations"])
+                   data["limitations"],
+                   ScoringRequest.from_dict(data["request"]) if "request" in data else None,
+                   data.get("graph", {}))
 
 
 def _validate_profile_metric(metric: MetricResult, profile: FidelityProfile) -> None:
@@ -389,6 +443,22 @@ def _validate_profile_metric(metric: MetricResult, profile: FidelityProfile) -> 
     if any(type(counts.get(key)) is not int or counts[key] < 0 for key in ("tp", "fp", "fn")):
         raise ValueError("measured fidelity requires nonnegative integer tp/fp/fn counts")
     tp, fp, fn = (counts[key] for key in ("tp", "fp", "fn"))
+    for key, expected in (("reference_count", tp + fn), ("candidate_count", tp + fp)):
+        if key in counts and (type(counts[key]) is not int or counts[key] != expected):
+            raise ValueError("declared cardinality contradicts match counts")
+    if "matches" in counts:
+        matches = counts["matches"]
+        if not isinstance(matches, (tuple, list)) or len(matches) != tp:
+            raise ValueError("match inventory contradicts true positives")
+        refs, candidates = set(), set()
+        for pair in matches:
+            if (not isinstance(pair, (tuple, list)) or len(pair) != 2
+                    or any(type(index) is not int for index in pair)
+                    or not 0 <= pair[0] < tp + fn or not 0 <= pair[1] < tp + fp
+                    or pair[0] in refs or pair[1] in candidates):
+                raise ValueError("matches must be in-range and one-to-one")
+            refs.add(pair[0])
+            candidates.add(pair[1])
     denominator = 2 * tp + fp + fn
     f_score = 2 * tp / denominator if denominator else 0.0
     # Count consistency is a serialization invariant, not a tunable DSP tolerance.
@@ -421,4 +491,7 @@ def _json_object(data: bytes) -> dict[str, Any]:
 
 
 def load_report(data: bytes) -> FidelityReport:
-    return FidelityReport.from_dict(_json_object(data))
+    try:
+        return FidelityReport.from_dict(_json_object(data))
+    except (KeyError, TypeError, AttributeError, OverflowError) as exc:
+        raise ValueError(f"malformed fidelity report: {exc}") from exc

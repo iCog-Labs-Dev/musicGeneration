@@ -271,3 +271,23 @@ def score_tuning(samples: ArrayLike, sample_rate: int, targets: ReferenceTargets
     report = analyze_tuning(audio, sample_rate, expected, config=_config(profile), controlled=True)
     return adapt_tuning_report(report, sample_rate, targets, source_track_index=source_track_index,
                                intent=intent, profile=profile, candidate_polyphony=candidate_polyphony)
+
+
+def load_tuning_report(data: dict[str, Any]) -> TuningReport:
+    """Reconstruct checker primitives and recompute every compound derived field.
+
+    This verifies evidence without estimating f0. Unknown, missing or rewritten
+    counts, coverage, failures, settings and outcomes cannot hide behind P95.
+    """
+    from aimusic.audio.scoring.fidelity_model import canonical_bytes
+    from aimusic.audio.scoring.tuning_check import TuningWindowResult
+    try:
+        report = TuningReport(tuple(TuningWindowResult(
+            ToneWindow(**row['window']), row['measured_hz'], row['confidence'], row['exclusion'])
+            for row in data['windows']), data['sample_rate'],
+            TuningCheckConfig(**data['config']), data['controlled'])
+        if canonical_bytes(report.to_dict()) != canonical_bytes(data):
+            raise ValueError('compound tuning report contradicts independently computed evidence')
+        return report
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f'malformed compound tuning report: {exc}') from exc
