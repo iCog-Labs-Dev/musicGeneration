@@ -16,7 +16,7 @@ The separately named timing pair was reviewed with no perceived difference and
 | Source | Versioned producer / seed | Musical intent (all 480 PPQN, 120 BPM, 4/4, SMF type 1) |
 |---|---|---|
 | Eight-bar 12-EDO fixture | `aimusic.audio.demo_sources fixture-12`, seed **11** | 16 s; drums/bass/comping/lead; 96/16/48/64 notes. Zero-based programs 0/33/0/80; channels 9/0/1/2. C–F–G–C twice; deterministic lead velocity variation. |
-| Fresh 12-EDO passage | Existing **Method A planner + decoder** CLI, seed **11**, **4 beats**, default MAP path | 2 s; 28 notes; bass/comping/drums/lead = 4/12/8/4 notes. Programs 33/4/0/81; channels 1/2/9/3. Retains the generated RenderPackage, not a randomized fixture substitute. |
+| Fresh 12-EDO passage | **Method A planner + decoder** CLI, seed **11**, **4 beats**, default MAP path | 2 s. Bass/comping/drums/lead use programs 33/4/0/81 and channels 1/2/9/3. The accepted v1 recording contained 4/12/8/4 notes. For a fresh run, compare the exported MIDI counts with its generated `score.json`. |
 | Controlled 19-EDO reference tones | `demo_sources reference-19`, fixed targets, no RNG | A4 + **1, 4, 7** steps of 19-EDO; one logical track, channel 1, program 80. One-second tones at 0/1.5/3 s, 0.5 s gaps, 4.5 s file horizon. |
 | Short 19-EDO multitrack MPE passage | `demo_sources multitrack-19`, fixed targets, no RNG | Two bars / 4 s; bass (2 notes, channel 1, program 33), three-voice comping (6 notes, channels 2–4, program 0), lead (8 notes, channel 5, program 80). Polyphonic audio pitch accuracy **unmeasured**. |
 

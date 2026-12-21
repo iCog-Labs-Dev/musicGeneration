@@ -62,7 +62,8 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
 
         manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertIn("structure", manifest_data)
-        self.assertIn("sb_stats", manifest_data)
+        self.assertEqual(manifest_data["sb_stats"]["memory_order"], 1)
+        self.assertIsNone(manifest_data["sb_stats"]["max_histories_per_state"])
 
     def test_fusion_prog_exports_arranged_chords_and_midi_mix(self) -> None:
         # Compare the arranged kick and bass onsets before drum timing offsets.

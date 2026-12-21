@@ -40,12 +40,48 @@ class ProjectedCountPrior:
             boundary_lvl=self.boundaries[state.boundary_lvl],
         )
 
+    @property
+    def supports_partial_targets(self) -> bool:
+        return bool(getattr(self.prior, "supports_partial_targets", False))
+
+    def _project_context(self, context: PriorContext | None) -> PriorContext | None:
+        if context is None:
+            return None
+        return replace(
+            context,
+            history=tuple(self._project(state) for state in context.history),
+            future_hints=tuple(self._project(state) for state in context.future_hints),
+            history_tokens=None,
+            future_hint_tokens=None,
+        )
+
+    def _project_query(self, query: PriorQuery) -> PriorQuery:
+        return PriorQuery(
+            self._project(query.prev_state),
+            self._project(query.next_state),
+            query.time_index,
+            self._project_context(query.context),
+            target_streams=query.target_streams,
+        )
+
     def logp_next(self, prev_state: BeatState, next_state: BeatState, t: int,
                   context: PriorContext | None = None) -> float:
-        # The factorized count model uses the adjacent pair only.
-        return self.prior.logp_next(self._project(prev_state), self._project(next_state), t)
+        return self.prior.logp_next(
+            self._project(prev_state),
+            self._project(next_state),
+            t,
+            self._project_context(context),
+        )
+
+    def logp_query(self, query: PriorQuery) -> float:
+        projected = self._project_query(query)
+        fn = getattr(self.prior, "logp_query", None)
+        if callable(fn):
+            return float(fn(projected))
+        return self.prior.logp_next(
+            projected.prev_state, projected.next_state, projected.time_index, projected.context,
+        )
 
     def logp_next_batch(self, queries: Sequence[PriorQuery]) -> tuple[float, ...]:
-        projected = tuple(PriorQuery(self._project(q.prev_state), self._project(q.next_state), q.time_index)
-                          for q in queries)
+        projected = tuple(self._project_query(q) for q in queries)
         return prior_logps(self.prior, projected)
