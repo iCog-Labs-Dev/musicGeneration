@@ -1,0 +1,11 @@
+run,track,bars,changed_bars,old_attacks,new_attacks,phrases,verified_pulses
+fa,comping,72,58,372,358,26,360
+fa,lead,72,15,59,59,26,360
+fb,comping,72,62,370,398,26,360
+fb,lead,72,16,63,63,26,360
+pa,guitar,144,135,770,746,52,784
+pa,comping,144,93,536,544,52,784
+pa,lead,144,34,155,160,52,784
+pb,guitar,144,135,770,746,52,784
+pb,comping,144,85,530,542,52,784
+pb,lead,144,32,176,179,52,784

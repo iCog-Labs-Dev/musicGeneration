@@ -1,0 +1,9 @@
+tag,version,labels,entropy,switches,families,sync,patterns,pattern_changes,grids,distance,motifs,comping
+fa,previous,3,1.0969,16,11,26,4,16,45,0.27104,5,8
+fa,updated,3,1.1849,14,7,14,4,13,36,0.22977,5,8
+fb,previous,4,1.2169,17,10,25,4,11,34,0.22345,4,8
+fb,updated,3,1.2057,13,8,20,4,11,41,0.24839,4,8
+pa,previous,4,1.1051,24,13,31,4,17,67,0.22401,4,6
+pa,updated,4,0.5672,11,6,14,4,20,75,0.24024,4,6
+pb,previous,4,1.0571,25,13,27,4,22,76,0.26699,4,6
+pb,updated,4,0.7111,12,5,11,4,18,70,0.24336,4,6

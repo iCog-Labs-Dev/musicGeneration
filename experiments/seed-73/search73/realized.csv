@@ -1,0 +1,7 @@
+run,labels,label_changes,top_share,label_entropy,changed_pulses,patterns,pattern_changes,pattern_entropy,changed_bars,bars,fills,fill_types,bass,bass_shared,drums,drums_shared,comping,comping_shared,lead,lead_shared,guitar,guitar_shared
+fb,3,9,52.2,1.151,0,5,15,1.671,0,72,13,7,302,302,1170,1170,370,370,61,61,0,0
+trial-fb,2,2,83.3,0.65,122,5,13,1.885,16,72,16,7,306,271,1270,727,369,348,58,30,0,0
+guard-fb,3,4,83.3,0.719,117,5,13,1.885,16,72,16,7,306,271,1270,727,366,353,59,31,0,0
+pb,3,11,55.7,1.013,0,5,26,1.666,0,144,27,8,685,685,2191,2191,541,541,179,179,769,769
+trial-pb,3,4,98.1,0.147,448,5,25,1.685,41,144,24,8,702,593,2233,1892,538,492,194,97,769,769
+guard-pb,4,7,95.5,0.29,436,5,27,1.647,23,144,25,8,701,630,2240,2026,539,491,194,96,769,769

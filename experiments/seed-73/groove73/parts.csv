@@ -1,0 +1,11 @@
+tag,track,bars,changed,timing,pitch_sequence,old_grids,new_grids,old_notes,new_notes
+fa,comping,72,5,5,3,5,5,372,372
+fa,lead,72,18,7,18,9,9,62,59
+fb,comping,72,5,4,4,5,5,370,370
+fb,lead,72,15,6,15,10,6,61,63
+pa,guitar,144,5,5,4,6,9,769,770
+pa,comping,144,36,30,24,5,5,531,536
+pa,lead,144,83,68,82,10,10,157,155
+pb,guitar,144,6,6,6,6,8,769,770
+pb,comping,144,36,33,22,5,6,541,530
+pb,lead,144,76,50,76,10,10,179,176

@@ -1,0 +1,9 @@
+reference,version,budget,raw,legal,seeds,mean,minimum
+tiny,previous,96,1740,1734,8,0.125,0.0
+tiny,previous,256,1740,1734,8,0.171875,0.0
+tiny,updated,96,1740,1734,8,1.0,1.0
+tiny,updated,256,1740,1734,8,1.0,1.0
+standard,previous,96,3582,3328,10,0.0,0.0
+standard,previous,256,3582,3328,10,0.05,0.0
+standard,updated,96,3582,3328,10,1.0,1.0
+standard,updated,256,3582,3328,10,1.0,1.0
