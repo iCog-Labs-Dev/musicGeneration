@@ -21,11 +21,11 @@ class TestScalaValues(unittest.TestCase):
 
     def test_interval_and_description_invariants(self):
         invalid = ((), (0.0,), (-1.0,), (float('nan'),), (float('inf'),),
-                   (100.0, 99.0), (100.0, 100.0), (192001.0,), (1e-8,), (True,), (1200.0,) * 257)
+                   (100.0, 99.0), (100.0, 100.0), (192001.0,), (1e-8,), (True,), (1200.0,) * 257, (10**1000,))
         for intervals in invalid:
             with self.subTest(intervals=intervals), self.assertRaises(ValueError):
                 ScalaScale('invalid', intervals)
-        for description in ('', ' ', 'a\nb', 'a\x00b', '!comment', 'x' * 1025):
+        for description in ('', ' ', 'a\nb', 'a\x00b', '!comment', 'x' * 1025, '\ufeffscale'):
             with self.subTest(description=description), self.assertRaises(ValueError):
                 ScalaScale(description, (1200.0,))
         for n in (0, -1, 257, True, 12.5):

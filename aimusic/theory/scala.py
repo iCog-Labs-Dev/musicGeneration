@@ -26,8 +26,8 @@ class ScalaScale:
     def __post_init__(self) -> None:
         if (not isinstance(self.description, str) or not self.description.strip()
                 or len(self.description) > MAX_LINE_CHARS
-                or any(ord(c) < 32 or ord(c) == 127 or c == '!' for c in self.description)):
-            raise ValueError('Scala description must be nonempty text without controls or !')
+                or any(ord(c) < 32 or ord(c) == 127 or c in '!\ufeff' for c in self.description)):
+            raise ValueError('Scala description must be nonempty text without controls, BOM or !')
         try:
             self.description.encode('utf-8')
         except UnicodeError as exc:
@@ -39,7 +39,7 @@ class ScalaScale:
         previous = 0.0
         for cents in intervals:
             if (isinstance(cents, bool) or not isinstance(cents, (float, int))
-                    or not math.isfinite(cents) or not MIN_INTERVAL_CENTS <= cents <= MAX_INTERVAL_CENTS):
+                    or not MIN_INTERVAL_CENTS <= cents <= MAX_INTERVAL_CENTS or not math.isfinite(cents)):
                 raise ValueError('Scala interval/period must be finite and within 0.000001..192000 cents')
             if cents <= previous:
                 raise ValueError('Scala intervals must be strictly increasing, ending in the period')
