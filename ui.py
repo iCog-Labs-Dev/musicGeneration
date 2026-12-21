@@ -14,7 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import gradio as gr
+try:
+    import gradio as gr
+except ImportError:
+    gr = None  # type: ignore[assignment]
+
 import mido
 import numpy as np
 
@@ -29,11 +33,12 @@ from aimusic.core.config import (
 )
 from aimusic.core.diagnostics import RunManifest, SBDiagnostics
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
-from aimusic.app.components import ComponentConfig, create_components, load_component_config
+from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
 from aimusic.core.component_types import RenderRequest, RenderResult
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.evaluation.ui import build_evaluation_page
 from aimusic.planning.plans import MethodARunConfig, run_method_a
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.render.midi_render import TrackInstrumentConfig
@@ -279,13 +284,15 @@ def _generate_artifacts(
         run_config, key=RNGKey(seed=params.seed),
         tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
     )
-    score, _ = components.decoder(
+    score, _ = decode_path(
+        components.decoder,
         plan_result.path,
         decode_config=decode_config,
         vocabularies=plan_result.vocabularies,
         edo=params.edo,
         tempo_bpm=params.tempo_bpm,
         key=next_key,
+        sections=plan_result.endpoints.sections,
     )
     structural_stats = _build_structural_diagnostics(
         plan_result.path,
@@ -514,7 +521,7 @@ def _render_midi_preview_wav(
 
     peak = float(np.max(np.abs(samples)))
     if peak > 0:
-        samples = samples * min(0.95 / peak, 1.0)
+        samples *= min(0.95 / peak, 1.0)
 
     wav_path.parent.mkdir(parents=True, exist_ok=True)
     pcm = (samples * 32767.0).clip(-32768, 32767).astype("<i2")
@@ -972,6 +979,11 @@ css = """
     .drum-check .wrap { display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; gap: 12px !important; }
 """
 
+if gr is None:
+    raise ImportError(
+        "The 'gradio' package is required to launch the web interface.\n"
+        "Please activate the virtual environment (.\\venv\\Scripts\\Activate.ps1) or install gradio: pip install gradio"
+    )
 def _startup_component_config() -> ComponentConfig | None:
     if __name__ != "__main__":
         return None
@@ -1106,6 +1118,10 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
         ],
         show_progress="full",
     )
+
+# MUS-28 evaluation dashboard: a separate page, so the generation UI above is untouched.
+with demo.route("Evaluation", "evaluation"):
+    build_evaluation_page(demo)
 
 if __name__ == "__main__":
     demo.queue()

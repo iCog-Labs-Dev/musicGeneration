@@ -137,6 +137,7 @@ class SymbolicNote:
     velocity: int = 64
     timbre: int | None = None
     pressure: int | None = None
+    pitch_curve: tuple[tuple[int, float], ...] = ()
 
     def __post_init__(self) -> None:
         _require_int("pitch_height", self.pitch_height)
@@ -157,6 +158,10 @@ class TrackInstrumentConfig:
 
     program: int | None = None
     is_drum: bool = False
+    volume: int | None = None
+    pan: int | None = None
+    program_changes: tuple[tuple[int, int], ...] = ()
+    expression: tuple[tuple[int, int], ...] = ()
 
     def __post_init__(self) -> None:
         if self.program is not None:

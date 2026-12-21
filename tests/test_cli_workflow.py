@@ -10,6 +10,9 @@ import mido
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
+    # These workflows check score and MIDI output independently of local audio assets.
+    if args[0] == "generate":
+        args = (*args, "--no-rough-mix")
     return subprocess.run(
         [sys.executable, "-m", "aimusic.app.cli", *args],
         capture_output=True,
@@ -60,6 +63,265 @@ class TestCliGenerateInspectExportWorkflow(unittest.TestCase):
         manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertIn("structure", manifest_data)
         self.assertIn("sb_stats", manifest_data)
+
+    def test_fusion_prog_exports_arranged_chords_and_midi_mix(self) -> None:
+        # Compare the arranged kick and bass onsets before drum timing offsets.
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--beats", "8",
+                          "--drum-humanize", "0", "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        tracks = {track.name: track for track in midi.tracks}
+        self.assertEqual({name for name in tracks if name != "Conductor"}, {"bass", "comping", "lead", "drums"})
+        for name, program in (("bass", 35), ("comping", 5), ("lead", 27)):
+            self.assertEqual(next(msg.program for msg in tracks[name] if msg.type == "program_change"), program)
+        for name in ("bass", "comping", "lead", "drums"):
+            self.assertTrue({7, 10, 11}.issubset({msg.control for msg in tracks[name] if msg.type == "control_change"}))
+
+        def attacks(track: mido.MidiTrack, pitch: int | None = None) -> set[int]:
+            tick = 0
+            times = set()
+            for msg in track:
+                tick += msg.time
+                if msg.type == "note_on" and msg.velocity and (pitch is None or msg.note == pitch):
+                    times.add(tick)
+            return times
+
+        self.assertEqual(attacks(tracks["bass"]), attacks(tracks["drums"], 36))
+        self.assertTrue(any(t % midi.ticks_per_beat for t in attacks(tracks["comping"])))
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertTrue(manifest["structure"]["chord_timeline"][-1]["label"].endswith(("maj9", "m9", "13", "dim7")))
+
+    def test_named_minor_ii_v_i_sets_bridge_chords_and_renders_half_diminished_seventh(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "minor-ii-v-i",
+                          "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        package = next(self._tmp.glob("run_*"))
+        rows = [json.loads(line) for line in (package / "beatstates.jsonl").read_text().splitlines()]
+        self.assertEqual([row["chord_label"] for row in rows[:16:4]], ["Bdim", "E7", "Amin", "Amin"])
+        structure = json.loads((package / "structure.json").read_text())
+        self.assertEqual([event["chord_id"] for event in structure["chords"]], ["Bm7b5", "E7", "Am7"])
+        score = json.loads(next(self._tmp.glob("*_score.json")).read_text())
+        first_beat_comping = {note["h"] % 12 for note in score["note_events"]
+                              if note["track"] == "comping" and note["ton"] < 480}
+        self.assertTrue({2, 5, 9}.issubset(first_beat_comping))
+
+    def test_chart_melodic_rules_keep_the_backing_and_enforce_lead_connections(self) -> None:
+        for chart in ("major-ii-v-i", "minor-line-cliche", "modal-vamp"):
+            with self.subTest(chart=chart):
+                scores = []
+                for enabled in (False, True):
+                    folder = self._tmp / f"{chart}-{enabled}"
+                    flags = ("--melodic-rules",) if enabled else ()
+                    result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--harmony", chart,
+                                      "--seed", "42", "--out", str(folder), *flags)
+                    self.assertEqual(result.returncode, 0, msg=result.stderr)
+                    scores.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
+                off, on = scores
+                self.assertEqual([note for note in off if note["track"] != "lead"],
+                                 [note for note in on if note["track"] != "lead"])
+                bars = [[(note["ton"] % 1920, note["h"]) for note in on
+                         if note["track"] == "lead" and note["ton"] // 1920 == bar]
+                        for bar in range(4)]
+                if chart == "major-ii-v-i":
+                    self.assertEqual((bars[0][-1][1] % 12, bars[1][0][1] % 12), (0, 11))
+                    self.assertEqual(bars[0][-1][1] - bars[1][0][1], 1)
+                    self.assertIn(bars[2][0][1] % 12, {4, 11})
+                elif chart == "minor-line-cliche":
+                    self.assertEqual([bar[0] for bar in bars], [(0, 81), (0, 80), (0, 79), (0, 78)])
+                else:
+                    self.assertEqual([(tick, pitch + 1) for tick, pitch in bars[0][:3]], bars[1][:3])
+
+    def test_cm7_fusion_pentatonic_modes_keep_backing_and_resolve_side_slips(self) -> None:
+        backing = []
+        leads = []
+        for mode in ("home", "superimposed", "side-slip"):
+            folder = self._tmp / mode
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "cm7-vamp",
+                              "--fusion-pentatonic", mode, "--beats", "32", "--seed", "42", "--out", str(folder))
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            midi = mido.MidiFile(next(folder.glob("*.mid")))
+            backing.append([list(track) for track in midi.tracks if track.name != "lead"])
+            score = json.loads(next(folder.glob("*_score.json")).read_text())
+            leads.append([note for note in score["note_events"] if note["track"] == "lead"])
+
+        self.assertEqual(backing[0], backing[1])
+        self.assertEqual(backing[1], backing[2])
+        phrasing = [[(n["ton"], n["toff"], n["v"]) for n in lead] for lead in leads]
+        self.assertEqual(phrasing[0], phrasing[1])
+        self.assertEqual(phrasing[1], phrasing[2])
+        self.assertLessEqual({n["h"] % 12 for n in leads[0]}, {0, 3, 5, 7, 10})
+        superimposed, side_slip = [[n["h"] for n in lead] for lead in leads[1:]]
+        responses = [set(n["h"] % 12 for n in leads[1] if n["ton"] // 1920 == bar) for bar in (1, 5)]
+        self.assertTrue(any(9 in pcs and pcs <= {2, 5, 7, 9, 0} for pcs in responses))
+        self.assertTrue(any(2 in pcs and pcs <= {7, 10, 0, 2, 5} for pcs in responses))
+        self.assertEqual(side_slip[8:12], [pitch + 1 for pitch in side_slip[:4]])
+        self.assertEqual(side_slip[12], side_slip[0])
+        self.assertEqual(side_slip[:8] + side_slip[12:], superimposed[:8] + superimposed[12:])
+
+    def test_fusion_lead_form_sets_duration_and_controls_only_the_lead(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 2, "lead_activity": 0},
+            {"name": "Head", "bars": 2, "lead_activity": 1, "max_phrase_bars": 1,
+             "min_rest_bars": 2, "max_notes_per_bar": 2, "max_sounding_beats_per_bar": 0.25},
+            {"name": "Solo", "bars": 3, "lead_activity": 1, "max_phrase_bars": 2},
+            {"name": "Outro", "bars": 1, "lead_activity": 0},
+        ]}))
+        common = ("generate", "--arrangement", "fusion-prog", "--harmony", "fusion-scales",
+                  "--fusion-vocabulary", "expressive", "--tempo-bpm", "100", "--seed", "42")
+        folders = (self._tmp / "baseline", self._tmp / "shaped")
+        for folder, extra in zip(folders, (("--beats", "32"), ("--fusion-lead-form", str(form))), strict=True):
+            result = _run_cli(*common, *extra, "--out", str(folder))
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+        baseline, shaped = (json.loads(next(folder.glob("*_score.json")).read_text())["note_events"]
+                            for folder in folders)
+        self.assertEqual([n for n in baseline if n["track"] != "lead"],
+                         [n for n in shaped if n["track"] != "lead"])
+        lead = [n for n in shaped if n["track"] == "lead"]
+        self.assertEqual({n["ton"] // 1920 for n in lead}, {2, 5, 6})
+        head = [n for n in lead if n["ton"] // 1920 == 2]
+        self.assertLessEqual(len(head), 2)
+        self.assertLessEqual(sum(n["toff"] - n["ton"] for n in head), 120)
+        manifest = json.loads(next(folders[1].glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["fusion_lead_form"]["scheduled_lead_bars"], [3, 6, 7])
+
+        failed = _run_cli(*common, "--beats", "8", "--fusion-lead-form", str(form))
+        self.assertEqual(failed.returncode, 2)
+        self.assertIn("must match the fusion lead form (32 beats)", failed.stderr)
+
+    def test_fusion_drum_pass_adds_cadence_pickup_and_keeps_other_tracks(self) -> None:
+        takes = []
+        for enabled in (False, True):
+            folder = self._tmp / str(enabled)
+            flags = ("--fusion-drums",) if enabled else ()
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--no-joint-rhythm", "--harmony", "rhythm-changes",
+                              "--drum-humanize", "0", "--seed", "42", "--beats", "20", "--out", str(folder), *flags)
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            takes.append(json.loads(next(folder.glob("*_score.json")).read_text())["note_events"])
+        off, on = takes
+        self.assertEqual([note for note in off if note["track"] != "drums"],
+                         [note for note in on if note["track"] != "drums"])
+        drums = [note for note in on if note["track"] == "drums"]
+        self.assertTrue(any(note["h"] == 37 for note in drums))
+        bass_times = {note["ton"] for note in on if note["track"] == "bass"}
+        kicks = {note["ton"] for note in drums if note["h"] == 36}
+        self.assertLessEqual(kicks, bass_times)
+        self.assertLessEqual({tick for tick in bass_times if tick % 1920 != 1800}, kicks)
+        self.assertTrue({38, 49}.issubset({note["h"] for note in drums if note["ton"] == 4 * 1920 - 240}))
+
+    def test_fusion_prog_19_edo_exports_microtonal_melody_and_gm_drums(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--harmony", "major-ii-v-i",
+                          "--edo", "19", "--fusion-drums", "--seed", "42", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        tracks = {track.name: track for track in midi.tracks}
+        self.assertTrue(any(msg.type == "pitchwheel" and msg.pitch != 0 for msg in tracks["comping"]))
+        self.assertTrue(any(msg.type == "note_on" and msg.note == 36 for msg in tracks["drums"]))
+        self.assertFalse(any(msg.type == "pitchwheel" for msg in tracks["drums"]))
+        package = next(self._tmp.glob("run_*"))
+        states = [json.loads(line) for line in (package / "beatstates.jsonl").read_text().splitlines()]
+        self.assertEqual([state["chord_label"] for state in states[:16:4]],
+                         ["pc_3min", "pc_117", "pc_0maj", "pc_0maj"])
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["run_config"]["edo"], 19)
+
+    def test_developed_fusion_5_4_exports_grouping_and_respects_lead_form(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 2, "lead_activity": 0},
+            {"name": "Solo", "bars": 2, "lead_activity": 1},
+        ]}))
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--fusion-development",
+                          "--meter", "5/4", "--fusion-lead-form", str(form), "--drum-humanize", "0", "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr + result.stdout)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        meter = next(msg for msg in midi.tracks[0] if msg.type == "time_signature")
+        self.assertEqual((meter.numerator, meter.denominator), (5, 4))
+        self.assertEqual(sum(msg.time for msg in midi.tracks[0]), 20 * 480)
+        score = json.loads(next(self._tmp.glob("*_score.json")).read_text())
+        notes = score["note_events"]
+        kicks = {n["ton"] for n in notes if n["track"] == "drums" and n["h"] == 36}
+        backbeat = {n["ton"] for n in notes if n["track"] == "drums" and n["h"] in (37, 38)}
+        for bar in range(4):
+            start = bar * 2400
+            self.assertLessEqual({start + 11, start + 1440 + 11}, kicks)
+            self.assertLessEqual({start + 965, start + 1925}, backbeat)
+        self.assertEqual({n["ton"] // 2400 for n in notes if n["track"] == "lead"}, {2, 3})
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertEqual(manifest["config"]["meter_grouping"], [3, 2])
+        self.assertEqual(len(manifest["config"]["joint_rhythm"]["bars"]), 4)
+
+    def test_fusion_density_bridge_freezes_backing_and_redistributes_attacks(self) -> None:
+        form = self._tmp / "form.json"
+        form.write_text(json.dumps({"sections": [
+            {"name": "Intro", "bars": 1, "lead_activity": 0},
+            {"name": "Solo", "bars": 4, "lead_activity": 1, "max_phrase_bars": 4,
+             "max_notes_per_bar": 3},
+        ]}))
+        scores = []
+        for name, options in (("base", ["--no-bridge-performance"]), ("bridge", ["--fusion-lead-note-target", "36"])):
+            out = self._tmp / name
+            result = _run_cli("generate", "--arrangement", "fusion-prog", "--fusion-development",
+                              "--meter", "5/4", "--fusion-lead-form", str(form), "--seed", "73",
+                              "--out", str(out), *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            scores.append(json.loads(next(out.glob("*_score.json")).read_text())["note_events"])
+        a, b = scores
+        self.assertEqual([n for n in a if n["track"] != "lead"], [n for n in b if n["track"] != "lead"])
+        lead = [n for n in b if n["track"] == "lead"]
+        self.assertEqual(len(lead), 36)
+        self.assertTrue(all(n["ton"] >= 2400 for n in lead))
+        self.assertTrue(all(x["toff"] <= y["ton"] for x, y in zip(lead, lead[1:])))
+        config = json.loads(next(out.glob("*_manifest.json")).read_text())["config"]
+        self.assertEqual(sum(config["fusion_density_bridge"]["attacks_by_bar"].values()), 36)
+
+    def test_fusion_prog_rejects_unsupported_edo(self) -> None:
+        result = _run_cli("generate", "--arrangement", "fusion-prog", "--edo", "17",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("fusion-prog requires 12-EDO or 19-EDO", result.stderr)
+        self.assertEqual(list(self._tmp.iterdir()), [])
+
+    def test_progressive_rock_preserves_odd_meters_and_sections_on_export(self) -> None:
+        result = _run_cli("generate", "--arrangement", "progressive-rock", "--seed", "42",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        midi = mido.MidiFile(next(self._tmp.glob("*.mid")))
+        self.assertAlmostEqual(midi.length, 174 * 60 / 110, places=3)
+        expected = [(7, 8), (7, 8), (4, 4), (5, 4), (7, 8), (4, 4)]
+
+        def meters(midi_file: mido.MidiFile) -> list[tuple[int, int]]:
+            return [(msg.numerator, msg.denominator) for msg in midi_file.tracks[0]
+                    if msg.type == "time_signature"]
+
+        self.assertEqual(meters(midi), expected)
+        structure = json.loads(next(self._tmp.glob("run_*/structure.json")).read_text())
+        self.assertEqual(len(structure["bar_table"]), 45)
+        self.assertEqual([section["bars"] for section in structure["sections"]],
+                         [[0, 4], [4, 12], [12, 20], [20, 28], [28, 36], [36, 44]])
+        self.assertAlmostEqual(structure["bar_table"][1][1], 3.5 * 60 / 110)
+        manifest = json.loads(next(self._tmp.glob("*_manifest.json")).read_text())
+        self.assertTrue(manifest["sb_stats"]["converged"])
+        self.assertEqual(manifest["config"]["path_pulses"], 244)
+        self.assertEqual(len(manifest["config"]["joint_rhythm"]["bars"]), 44)
+        path = [json.loads(line) for line in next(self._tmp.glob("run_*/beatstates.jsonl")).read_text().splitlines()]
+        self.assertEqual([item["beat_in_bar"] for item in path[:8]], list(range(7)) + [0])
+        self.assertEqual(len(path), 245)
+        joins = (28, 84, 116, 156, 212)
+        self.assertTrue(all(path[i]["beat_in_bar"] == 0 and path[i]["boundary_lvl"] == 3 for i in joins))
+        self.assertTrue(any(state["beat_in_bar"] > 0 and state["chord_id"] != previous["chord_id"]
+                            for previous, state in zip(path, path[1:-1])))
+        result = _run_cli("export", str(next(self._tmp.glob("*_score.json"))),
+                          "--out", str(self._tmp / "export.mid"))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(meters(mido.MidiFile(self._tmp / "export.mid")), expected)
+
+    def test_progressive_rock_rejects_custom_sections(self) -> None:
+        result = _run_cli("generate", "--arrangement", "progressive-rock", "--sections", "unused",
+                          "--out", str(self._tmp))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("omit custom form options", result.stderr)
+        self.assertEqual(list(self._tmp.iterdir()), [])
 
     def test_section_wise_generate_exports_four_section_diagnostics(self) -> None:
         result = _run_cli(

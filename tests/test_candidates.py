@@ -12,6 +12,7 @@ from aimusic.planning.candidates import (
 )
 from aimusic.core.config import StyleConfig
 from aimusic.core.core_types import BeatState
+from aimusic.planning.sections import PlanningSection
 from aimusic.scoring.priors import NeuralPrior, NullPrior
 from aimusic.core.vocab import DEFAULT_VOCABULARIES, build_tonal_context
 
@@ -126,6 +127,29 @@ class TestCandidateGeneration(unittest.TestCase):
         )
         # Initialize a deterministic RNG for consistent testing
         self.key = RNGKey(seed=42)
+
+    def test_prescribed_join_requires_section_boundary_with_or_without_meter_change(self):
+        prev = state(beat=3)
+        section = PlanningSection("Main riff", 4, 8, boundary_level=2)
+        section_level = VOCABS.boundaries.token_for_label("section").id
+        for meter in ("4/4", "5/4"):
+            with self.subTest(meter=meter):
+                weaker = state(meter=meter, boundary="phrase")
+                self.assertEqual(
+                    apply_position_constraints(prev, weaker, self.style, VOCABS, form_join=True),
+                    (False, "form_join_requires_section_boundary"),
+                )
+                result, _ = get_valid_next_states(
+                    prev, 3, self.key, d_max=24, style_config=self.style, vocabularies=VOCABS,
+                    section=section, section_guided_proposals=True,
+                    form_meter_id=weaker.meter_id, form_join=True,
+                )
+                self.assertTrue(result.states)
+                self.assertEqual({(s.beat_in_bar, s.boundary_lvl) for s in result.states}, {(0, section_level)})
+
+        # An ordinary barline can still have a phrase-level boundary.
+        weaker = state(boundary="phrase")
+        self.assertEqual(apply_position_constraints(prev, weaker, self.style, VOCABS), (True, None))
 
     def test_candidate_generation_is_deduplicated_and_legal(self):
         prev = state(

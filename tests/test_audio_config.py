@@ -52,6 +52,48 @@ class TestAudioConfig(unittest.TestCase):
             self.assertEqual(config.raw["scoring"]["name"], "fidelity-v1")
             self.assertEqual(config.raw["scoring"]["floors"]["rhythm_f"], 0.85)
 
+    def test_headless_stereo_settings_coexist_with_fail_closed_scoring(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "headless.yaml"
+            profile: dict[str, Any] = {"stages": {"scoring": True}, "render": {
+                "backend": "headless", "headless_palette": "instruments.json",
+                "stereo_mix": True, "allow_environment_soundfont": False,
+            }}
+            path.write_text(yaml.safe_dump(profile))
+            config = load_audio_config(path)
+            self.assertTrue(config.stages.scoring)
+            self.assertEqual(config.raw["scoring"]["name"], "fidelity-v1")
+            self.assertEqual(config.raw["render"]["headless_palette"],
+                             str((path.parent / "instruments.json").resolve()))
+            self.assertTrue(config.raw["render"]["stereo_mix"])
+            self.assertFalse(config.raw["render"]["allow_environment_soundfont"])
+            profile["scoring"] = {"weights": {"clap": 1.0}}
+            path.write_text(yaml.safe_dump(profile))
+            with self.assertRaisesRegex(ValueError, "unsupported positive metric"):
+                load_audio_config(path)
+
+    def test_headless_palette_and_stereo_types_are_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "invalid-render.yaml"
+            for render, message in (
+                ({"headless_palette": " "}, "headless_palette"),
+                ({"headless_palette": []}, "headless_palette"),
+                ({"stereo_mix": "true"}, "stereo_mix"),
+                ({"stereo_mix": 1}, "stereo_mix"),
+            ):
+                with self.subTest(render=render):
+                    path.write_text(yaml.safe_dump({"render": render}))
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_audio_config(path)
+
+    def test_portable_preview_keeps_optional_stages_disabled(self) -> None:
+        config = load_audio_config("portable-preview")
+        self.assertEqual(config.render.backend, "portable")
+        self.assertTrue(config.raw["render"]["stereo_mix"])
+        self.assertFalse(config.stages.expressivization)
+        self.assertFalse(config.stages.scoring)
+        self.assertFalse(config.stages.restyle)
+
     def test_disabled_scoring_does_not_validate_dormant_legacy_payload(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "disabled-scoring.yaml"

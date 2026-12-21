@@ -98,7 +98,7 @@ def render_click(
 
 def rough_mix(
     stem_paths: list[Path | str], *, output_path: Path | str, peak_dbfs: float | None = None,
-    peak: float = 0.95, scratch_parent: Path | str | None = None,
+    peak: float = 0.95, stereo: bool = False, scratch_parent: Path | str | None = None,
 ) -> Path:
     """Sum each supplied source once, pad, then attenuate only if over ceiling."""
     waves: list[np.ndarray] = []
@@ -108,7 +108,13 @@ def rough_mix(
         data = np.asarray(data, dtype=np.float64)
         if not np.isfinite(data).all():
             raise ValueError('stem contains nonfinite samples')
-        data = data.mean(axis=1) if data.ndim == 2 else data
+        if stereo:
+            if data.ndim == 1:
+                data = np.repeat(data[:, None], 2, axis=1)
+            elif data.shape[1] != 2:
+                raise ValueError('stereo mix requires mono or stereo stems')
+        elif data.ndim == 2:
+            data = data.mean(axis=1)
         if sr is None:
             sr = int(file_sr)
         elif sr != file_sr:
@@ -117,7 +123,7 @@ def rough_mix(
     if not waves or sr is None:
         raise ValueError("no stems to mix")
     max_len = max(w.shape[0] for w in waves)
-    mix = np.zeros(max_len, dtype=np.float64)
+    mix = np.zeros((max_len, 2) if stereo else max_len, dtype=np.float64)
     for w in waves:
         mix[: w.shape[0]] += w
     ceiling = min(peak, 10 ** (peak_dbfs / 20)) if peak_dbfs is not None else peak
@@ -227,7 +233,7 @@ def prepare_stem_render(midi_path: Path | str, *, config: dict[str, Any] | None 
         cfg, allow_environment=bool(render.get('allow_environment_soundfont', True)))
     metadata = analysis or {}
     choices = tuple(registry.resolve_renderer(
-        stem.role, config=cfg, soundfont=asset,
+        stem.role, config=cfg, soundfont=asset, track_name=stem.name,
         tuning=registry.required_tuning(stem.midi, metadata, score=score, track_name=stem.name,
                                         source_track_index=stem.source_track_index, drums=stem.channels == (9,))) for stem in logical)
     evidence = tuple(tuning.channel_pitch_evidence(stem.midi)
@@ -295,7 +301,8 @@ def render_role_stems(
             render_click(bounds, sample_rate=sr, output_path=staging / GENERATED['click'],
                          peak_dbfs=peak_dbfs, frames=frames)
             rough_mix(waves, output_path=staging / GENERATED['rough_mix'],
-                      peak=float(cfg['render']['mix_peak']), scratch_parent=staging)
+                      peak=float(cfg['render']['mix_peak']), stereo=cfg['render'].get('stereo_mix', False),
+                      scratch_parent=staging)
             write_bar_boundary_table(bounds, output_path=staging / GENERATED['bar_boundaries'])
             (staging / GENERATED['role_index']).write_text(json.dumps(
                 {'schema_version': STEM_LAYOUT_VERSION, 'stems': rows, 'roles': roles,

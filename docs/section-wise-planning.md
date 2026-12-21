@@ -18,7 +18,48 @@ beats to the earlier sections. Each local solver uses times `0..section_length`.
 Endpoint beat positions follow cumulative song time, so the meter does not
 restart at each section. Names, global start/end, index, boundary level and
 target tension arc reach priors through `PriorContext`; `graph_time` is local.
-Tension metadata is context, not a new enforced tension objective.
+Use `--sections-file` to author tension and groove energy on the same section
+timeline. The JSON file contains a list of sections with adjacent, zero-based
+beat ranges. `end_time` is exclusive, and the final section ends at the total
+number of sounding beats.
+
+```json
+[
+  {
+    "name": "Intro", "start_time": 0, "end_time": 8,
+    "target_tension_arc": [0.05, 0.2],
+    "target_groove_energy_arc": [0.4, 0.6]
+  },
+  {
+    "name": "Build", "start_time": 8, "end_time": 16,
+    "target_tension_arc": [0.2, 0.4],
+    "target_groove_energy_arc": [0.6, 1.0]
+  }
+]
+```
+
+```sh
+python -m aimusic.app.cli generate --sections-file form.json --lambda-target-tension 0.18 --lambda-groove-energy 9
+```
+
+The planner interpolates each arc across the section. The two weights default to
+zero. Tension uses REQ-04's structural model and `--sigma-tension` tolerance.
+Groove energy estimates rhythmic activity from subdivision and syncopation.
+Its weighted squared error is applied after graph pruning. For a fixed-graph
+energy A/B, use the same section file in both runs and change only
+`--lambda-groove-energy`.
+
+Selected transitions record target, realized groove energy, signed deviation,
+and contribution in the manifest, including when the energy weight is zero.
+The first beat has no incoming transition. The terminal state receives no
+groove energy cost. Use the detailed 5/4 fusion grooves to hear the rhythmic
+differences between subdivision choices.
+
+For archived `--section-targets` configurations, convert the section lengths
+to cumulative start and end beats and rename the arcs as shown above. With the
+default `--sigma-tension 0.1`, multiply the old tension weight by 0.02 to match
+its squared-error coefficient. The graph and endpoints can differ under the
+upstream tension scorer.
 
 ## Boundary contract
 
@@ -124,3 +165,77 @@ it also checks positive multi-state bridge mass, downstream start preferences,
 weight-sensitive boundary probabilities, downstream-aware MAP selection and
 entropy without duplicated shared layers. `tests/test_cli_workflow.py` covers
 MIDI and manifest export.
+
+## Comparing plans and adjusting musical preferences
+
+The generation flags `--phrase-periodicity 1` and `--harmonic-rhythm 1` enable
+preferences for four-bar phrases and strong-beat chord changes. Both default
+to zero. Their Python equivalents are the corresponding fields on
+`PriorWeights`. Phrase scoring uses each solve's local clock. An explicit
+meter form supplies bar numbers. Without one, the current meter estimates
+elapsed bars, so unscheduled meter changes can shift the grid.
+
+The natural decoder infers repeat, step and leap from the shortest pitch-class
+distance between consecutive planned heads in the current EDO. Rests reset
+the inference. The eight head IDs remain compatible with existing priors.
+
+To compare plans, pass each configuration and seed through a separate arm.
+Use the same seed for matched runs. A failed arm records its error and later
+arms still run unless you pass `raise_on_arm_error=True`.
+
+```python
+from aimusic.core.config import PlanConfig, PlanMethod
+from aimusic.planning.plans import (
+    ComparisonRunSpec, MethodARunConfig, MethodBRunConfig, run_comparison,
+)
+
+report = run_comparison([
+    ComparisonRunSpec("single", MethodARunConfig(total_beats=8, seed=11)),
+    ComparisonRunSpec("loop", MethodBRunConfig(
+        total_beats=8, seed=11,
+        plan_config=PlanConfig(method=PlanMethod.METHOD_B, loop_midpoint=4),
+    )),
+])
+print(report.to_dict())
+```
+
+Section-wise Method A uses the same interface with a sectioned configuration.
+Each graph reports deterministic head-choice cache hits in
+`graph.diagnostics.neighbor_cache_hits`. Passing a `NeuralPrior` also records
+`graph.diagnostics.prior_stats`. Model errors propagate by default. For explicit
+fallback, pass a `NeuralPriorSession(prior, allow_fallback=True)` from
+`aimusic.scoring.priors` and call its `finalize()` after the run to retrieve
+aggregate statistics. A failed batch falls back as a unit.
+
+### Additional controls
+
+Use `--head-motion 1` to score planned head intervals and reward stepwise
+resolution of leaps. Both scoring and decoding infer motion from the same
+EDO-scaled threshold.
+
+For freely planned meter changes, `--strict-phrase-grid` (Python
+`StyleConfig(strict_phrase_grid=True)`) requires the previous bar to finish
+and the new meter to start on a phrase boundary. It restricts interior
+phrase and section boundaries to four- and sixteen-bar multiples on each
+solve's local clock. The graph retains one bar count per state and excludes
+incoming edges with a different count. It ranks metrically reachable states
+first and reserves a quarter of the beam for near-endpoint candidates, subject
+to start support. This can make short or constrained runs infeasible.
+Prescribed endpoints are exempt from grid gating. An explicit meter form
+takes precedence and supplies its own boundaries and bar counts.
+
+For models that accept a stream name in query metadata, use
+`open_neural_prior_session(prior, per_stream=True, allow_fallback=True)`.
+This explicitly selects scalar stream dispatch. Factorized scores sum the
+active streams. Mixed scores add a quarter of that sum to the whole-state
+score. Fallback replaces only failed components. Statistics count affected
+queries. The default protocol continues to support native model batching.
+`load_neural_prior(config, model=model)` loads the manifest and wraps the
+supplied model. It does not deserialize model weights.
+
+Use `extract_long_form_diagnostics(result)` or `report.format_summary()` to
+inspect section sizes, convergence, iterations and cache usage.
+
+The CLI uses one selected meter. For free changes, pass multiple meters
+in Python, for example `StyleConfig(allowed_meters=("4/4", "5/4"), strict_phrase_grid=True)`.
+Scoring reads the active vocabulary's meter IDs and accent positions.

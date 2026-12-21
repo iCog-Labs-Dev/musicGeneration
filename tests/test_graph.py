@@ -2,11 +2,12 @@ import unittest
 from unittest.mock import patch
 from aimusic.core.rng import RNGKey
 
-from aimusic.planning.candidates import is_legal_transition
-from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
+from aimusic.planning.candidates import CandidateGenerationResult, is_legal_transition
+from aimusic.core.config import PriorWeights, SBConfig, SectionStyleWeights, StyleConfig
 from aimusic.core.core_types import BeatState, Layer
 from aimusic.planning.graph import build_sparse_graph
 from aimusic.planning import graph as graph_module
+from aimusic.planning.sections import PlanningSection, SectionTimeline
 from aimusic.scoring.priors import NeuralPrior
 from aimusic.core.vocab import DEFAULT_VOCABULARIES
 
@@ -38,6 +39,46 @@ def state(
 
 
 class TestSparseGraphBuilder(unittest.TestCase):
+    def test_groove_energy_reweights_edges_without_changing_graph_support(self):
+        timeline = SectionTimeline(
+            (PlanningSection("Build", 0, 3, 2, target_groove_energy_arc=(0.4, 1.0)),),
+            total_beats=3,
+        )
+        weight = 100
+
+        def build(energy_weight):
+            graph, _ = build_sparse_graph(
+                self.start_layer, self.end_layer, 3, sb_config=self.sb_config,
+                style_config=self.style, vocabularies=VOCABS, key=RNGKey(42),
+                d_max=self.sb_config.d_max, timeline=timeline,
+                weights=PriorWeights(lambda_groove_energy=energy_weight),
+            )
+            return graph
+
+        off, on = build(0), build(weight)
+        self.assertEqual(on.layers, off.layers)
+        self.assertNotEqual(on.edges_by_time[0], off.edges_by_time[0])
+        for time, (on_layer, off_layer) in enumerate(zip(
+            on.edge_diagnostics_by_time, off.edge_diagnostics_by_time, strict=True
+        )):
+            off_by_edge = {(edge.source, edge.target): edge for edge in off_layer}
+            self.assertEqual({(edge.source, edge.target) for edge in on_layer}, set(off_by_edge))
+            for edge in on_layer:
+                baseline = off_by_edge[edge.source, edge.target]
+                self.assertEqual(baseline.groove_energy_contribution, 0)
+                self.assertEqual(edge.target_tension_contribution, baseline.target_tension_contribution)
+                if time == 2:
+                    self.assertIsNone(edge.target_groove_energy)
+                    self.assertEqual(edge.final_log_weight, baseline.final_log_weight)
+                    continue
+                expected_target = (0.7, 1.0)[time]
+                self.assertAlmostEqual(edge.target_groove_energy, expected_target)
+                self.assertEqual(edge.realized_groove_energy, baseline.realized_groove_energy)
+                self.assertAlmostEqual(
+                    edge.final_log_weight, baseline.final_log_weight
+                    - weight * (edge.realized_groove_energy - expected_target)**2,
+                )
+
     def test_endpoint_heuristic_is_computed_once_per_candidate_per_layer(self):
         with patch.object(graph_module, "_pruning_score", wraps=graph_module._pruning_score) as heuristic:
             build_sparse_graph(self.start_layer, self.end_layer, 3, sb_config=self.sb_config,
@@ -146,6 +187,113 @@ class TestSparseGraphBuilder(unittest.TestCase):
             )
             or any(item.outdegree_pruned_count > 0 for item in graph.diagnostics.layer_diagnostics)
         )
+
+    def test_soft_boundary_preferences_reachability_regression(self):
+        """Keep boundary preferences soft during pruning to avoid discarding reaching candidates."""
+        cand_match = BeatState(0, 0, 2, 0, 0, 0, 0, 0)
+        cand_nonmatch = BeatState(0, 0, 0, 0, 0, 0, 0, 0)
+        end_state = BeatState(0, 1, 0, 0, 0, 0, 0, 0)
+
+        start_layer = Layer(time_index=0, states=(self.start_state,))
+        end_layer = Layer(time_index=2, states=(end_state,))
+
+        sec1 = PlanningSection("s1", 0, 1, 0)
+        sec2 = PlanningSection("s2", 1, 2, 2)
+        timeline = SectionTimeline((sec1, sec2), total_beats=2)
+
+        def mock_get_valid(prev_state, t, *args, **kwargs):
+            return CandidateGenerationResult(
+                time_index=t,
+                source_state=prev_state,
+                states=(cand_match, cand_nonmatch),
+                rejections=(),
+                proposed_count=2,
+                unique_count=2,
+            ), RNGKey(1)
+
+        def mock_is_legal(prev, target, *args, **kwargs):
+            if prev == cand_match:
+                return False, "illegal"
+            return True, None
+
+        with patch("aimusic.planning.candidates.get_valid_next_states", side_effect=mock_get_valid):
+            with patch("aimusic.planning.graph.is_legal_transition", side_effect=mock_is_legal):
+                sb_off = SBConfig(horizon_t=2, d_max=2, k_max=2, section_guided_proposals=False)
+                g_off, _ = build_sparse_graph(
+                    start_layer, end_layer, 2,
+                    sb_config=sb_off,
+                    timeline=timeline,
+                    section_guided_proposals=False,
+                    key=RNGKey(42),
+                    d_max=2,
+                )
+                self.assertEqual(g_off.diagnostics.layer_sizes, (1, 2, 1))
+
+                sb_on = SBConfig(horizon_t=2, d_max=2, k_max=2, section_guided_proposals=True)
+                g_on, _ = build_sparse_graph(
+                    start_layer, end_layer, 2,
+                    sb_config=sb_on,
+                    timeline=timeline,
+                    section_guided_proposals=True,
+                    key=RNGKey(42),
+                    d_max=2,
+                )
+                self.assertEqual(g_on.diagnostics.layer_sizes, (1, 2, 1))
+
+    def test_configured_style_weights_applied_before_pruning(self):
+        """Configured style weights are applied before pruning independently of proposal steering."""
+        straight_grooves = [g for g in VOCABS.grooves if g.family == "straight"]
+        swing_grooves = [g for g in VOCABS.grooves if g.family == "swing"]
+
+        start_state = BeatState(0, 0, 0, 0, 0, 0, 0, straight_grooves[0].id)
+        cand_straight = BeatState(0, 1, 0, 0, 0, 0, 0, straight_grooves[0].id)
+        cand_swing = BeatState(0, 1, 0, 0, 0, 0, 0, swing_grooves[0].id)
+        end_state = BeatState(0, 2, 1, 0, 0, 0, 0, straight_grooves[0].id)
+
+        start_layer = Layer(time_index=0, states=(start_state,))
+        end_layer = Layer(time_index=2, states=(end_state,))
+
+        sec = PlanningSection("s1", 0, 2, 0, groove_family="swing")
+        timeline = SectionTimeline((sec,), total_beats=2)
+        style = StyleConfig(allowed_meters=("4/4",), groove_families=("straight", "swing"))
+
+        def mock_get_valid(prev_state, t, *args, **kwargs):
+            return CandidateGenerationResult(
+                time_index=t,
+                source_state=prev_state,
+                states=(cand_straight, cand_swing),
+                rejections=(),
+                proposed_count=2,
+                unique_count=2,
+            ), RNGKey(1)
+
+        def run_with_gw(gw: float) -> BeatState:
+            weights = PriorWeights(
+                lambda_data=1.0,
+                lambda_gttm=0.0,
+                lambda_target_tension=0.0,
+                lambda_section_style=1.0,
+                style_weights=SectionStyleWeights(groove_family=gw),
+            )
+            sb = SBConfig(horizon_t=2, d_max=1, k_max=2, section_guided_proposals=False)
+            with patch("aimusic.planning.candidates.get_valid_next_states", side_effect=mock_get_valid):
+                g, _ = build_sparse_graph(
+                    start_layer, end_layer, 2,
+                    sb_config=sb,
+                    style_config=style,
+                    weights=weights,
+                    timeline=timeline,
+                    section_guided_proposals=False,
+                    key=RNGKey(42),
+                    d_max=1,
+                )
+            return g.edges_by_time[0][0].target
+
+        surviving_w0 = run_with_gw(0.0)
+        self.assertEqual(surviving_w0, cand_straight)
+
+        surviving_w10 = run_with_gw(10.0)
+        self.assertEqual(surviving_w10, cand_swing)
 
 
 if __name__ == "__main__":
