@@ -158,6 +158,26 @@ class TestExplicitBackendFailurePolicy(unittest.TestCase):
         with mock.patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'typo'}), self.assertRaisesRegex(ValueError, 'typo'):
             resolve_backend()
 
+    def test_m2a_rejects_enabled_native_scoring_before_any_bridge_effect(self):
+        from aimusic.audio.bridge import render_audio_from_package
+        from aimusic.audio.config import load_audio_config
+        from tests.test_audio_entry import _generate_package
+
+        with tempfile.TemporaryDirectory() as tmp_s:
+            root = Path(tmp_s)
+            package = _generate_package(root / 'generated')
+            config = load_audio_config('listening').to_dict()
+            config['stages']['scoring'] = True
+            config['paths']['cache_dir'] = str(root / 'cache')
+            out = root / 'out'
+            with mock.patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'm2a'}), mock.patch(
+                'aimusic.audio.bridge.m2a_available', return_value=True
+            ) as available, self.assertRaisesRegex(ValueError, 'scoring.*native'):
+                render_audio_from_package(package, output_dir=out, config=config)
+            available.assert_not_called()
+            self.assertFalse(out.exists())
+            self.assertFalse((root / 'cache').exists())
+
 
 class TestM2APublication(unittest.TestCase):
     def setUp(self):

@@ -120,6 +120,11 @@ def render_audio_from_package(
         return orch.run(from_score(package.root), output_dir=out)
 
     if backend == "m2a":
+        if cfg.get("stages", {}).get("scoring", False):
+            raise ValueError(
+                "scoring is supported only by the native audio orchestrator; "
+                "disable stages.scoring before using AIMUSIC_AUDIO_BACKEND=m2a"
+            )
         if not m2a_available():
             raise ImportError(
                 "AIMUSIC_AUDIO_BACKEND=m2a requires optional bridge deps. "
