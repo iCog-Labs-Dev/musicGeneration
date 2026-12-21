@@ -17,6 +17,8 @@ class BeatWindow:
     bar_index: int
     harmonic_pitches: Tuple[int, ...]
     drum_onsets: int
+    # Peak MIDI velocity per sixteenth, including zeros for empty slots.
+    drum_accents: Tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,18 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
         stop = min(end, changes[index + 1][0]) if index + 1 < len(changes) else end
         unit = 4 * ticks_per_beat
         pulse_count = ((stop - origin) * denominator + unit - 1) // unit
+        # Quantize relative to the signature change, so slightly early attacks
+        # can land in the next pulse without moving harmony or raw hit counts.
+        slots = 16 // denominator
+        accents = [0] * (pulse_count * slots)
+        for j in range(cursor, len(note_events)):
+            tick, msg = note_events[j]
+            if tick >= stop:
+                break
+            if msg.channel == 9 and msg.type == "note_on" and msg.velocity and slots:
+                slot = (8 * (tick - origin) + ticks_per_beat) // (2 * ticks_per_beat)
+                if slot < len(accents):
+                    accents[slot] = max(accents[slot], msg.velocity)
         for pulse in range(pulse_count):
             start = origin + (pulse * unit + denominator - 1) // denominator
             right = min(stop, origin + ((pulse + 1) * unit + denominator - 1) // denominator)
@@ -111,7 +125,8 @@ def parse_midi_beats(path: str | Path) -> MidiBeatGrid:
                         held.discard(key)
             beats.append(BeatWindow(len(beats), f"{numerator}/{denominator}", pulse % numerator,
                                     bar_offset + pulse // numerator,
-                                    tuple(sorted(onsets | {note for _, note in held})), drums))
+                                    tuple(sorted(onsets | {note for _, note in held})), drums,
+                                    tuple(accents[pulse * slots:(pulse + 1) * slots])))
         bar_offset += (pulse_count + numerator - 1) // numerator
 
     return MidiBeatGrid(

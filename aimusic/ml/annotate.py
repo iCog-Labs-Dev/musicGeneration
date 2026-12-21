@@ -101,12 +101,36 @@ def _boundary_level(beat: BeatWindow) -> int:
     return 0
 
 
-def _groove_id(beat: BeatWindow, vocabularies: Vocabularies) -> int:
-    if beat.drum_onsets >= 4:
-        return vocabularies.grooves.token_for_label("straight_16ths").id
-    if beat.drum_onsets >= 2:
-        return vocabularies.grooves.token_for_label("syncopated_8ths").id
-    return vocabularies.grooves.token_for_label("straight_8ths").id
+def _groove_label(accents: Sequence[int]) -> str:
+    """Infer subdivision and displacement independently for one metric group."""
+    subdivision = "16ths" if any(accents[1::2]) else "8ths"
+    # Ignore quiet ghosts as accents. Compare weak eighths to the group
+    # attack and intervening sixteenths to the eighth immediately before.
+    for i, velocity in enumerate(accents):
+        anchor = i - 1 if i % 2 else 0
+        if velocity >= 55 and velocity >= accents[anchor] + 12:
+            return "syncopated_" + subdivision
+    return "straight_" + subdivision
+
+
+def _groove_labels(beats: Sequence[BeatWindow]) -> list[str]:
+    labels: list[str] = []
+    start = 0
+    while start < len(beats):
+        first = beats[start]
+        end = start + 1
+        if first.meter_signature == "7/8":
+            # Treat the 2+2+3 groups as units, including weak eighths.
+            while end < len(beats):
+                beat = beats[end]
+                if (beat.meter_signature != first.meter_signature or beat.bar_index != first.bar_index
+                        or beat.beat_in_bar in SEVEN_EIGHT_ACCENTS):
+                    break
+                end += 1
+        accents = [v for beat in beats[start:end] for v in beat.drum_accents]
+        labels.extend([_groove_label(accents)] * (end - start))
+        start = end
+    return labels
 
 
 def annotate_beat_grid(
@@ -128,7 +152,7 @@ def annotate_beat_grid_indexed(
 
     meter_labels = {token.label: token.id for token in vocabularies.meters}
 
-    for beat in grid.beats:
+    for beat, groove in zip(grid.beats, _groove_labels(grid.beats), strict=True):
         meter_id = meter_labels.get(beat.meter_signature)
         if meter_id is None:
             continue
@@ -142,6 +166,13 @@ def annotate_beat_grid_indexed(
         boundary_label = ("none", "local", "phrase", "section")[_boundary_level(beat)]
         boundary_lvl = vocabularies.boundaries.token_for_label(boundary_label).id
 
+        if groove not in vocabularies.grooves.label_map:
+            # A restricted vocabulary may offer only one family. Preserve
+            # the observed subdivision whenever that family supports it.
+            subdivision = 16 if groove.endswith("_16ths") else 8
+            groove = next((token.label for token in vocabularies.grooves
+                           if token.subdivision == subdivision), vocabularies.grooves.tokens[0].label)
+
         state = BeatState(
             meter_id=meter_id,
             beat_in_bar=beat.beat_in_bar,
@@ -150,7 +181,7 @@ def annotate_beat_grid_indexed(
             chord_id=chord.id,
             role_id=_role_id(prev_chord, chord, vocabularies, edo=edo),
             head_id=_head_id_for_melody(pitch_classes, chord, vocabularies, edo=edo),
-            groove_id=_groove_id(beat, vocabularies),
+            groove_id=vocabularies.grooves.token_for_label(groove).id,
         )
         states.append((beat.beat_index, state))
         prev_chord = chord

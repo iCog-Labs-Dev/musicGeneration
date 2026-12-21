@@ -124,7 +124,8 @@ def train_prior_from_corpus(
             factorization_mode=PriorFactorization.FACTORIZED,
             supports_batch_scoring=True,
             expected_edo=edo,
-            metadata=(("meter_grid", METER_GRID), ("7/8_transitions", str(odd_transitions))),
+            metadata=(("meter_grid", METER_GRID), ("7/8_transitions", str(odd_transitions)),
+                      ("groove_annotation", "sixteenth-accents-v1")),
         )
         t5 = time.monotonic()
         bundle_path = save_prior_bundle(
