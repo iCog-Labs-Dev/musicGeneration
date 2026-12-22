@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from aimusic.app import cli
+from aimusic.app import cli, generation
 from aimusic.core.rng import RNGKey
 from aimusic.harmony import harmony_pulses
 from aimusic.planning.bridge_comping import bridge_comping
@@ -71,7 +71,7 @@ def test_fusion_preserves_user_lead_form():
 
 
 def test_ensemble_switch_enables_keyboard_and_funk_in_fusion(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     monkeypatch.setattr(sys, "argv", ["aimusic", "generate", "--arrangement", "fusion-prog", "--ensemble-groove",
                                      "--beats", "12", "--seed", "73", "--no-prior", "--no-rough-mix",
                                      "--out", str(tmp_path)])
@@ -106,7 +106,7 @@ def test_fusion_flow_is_seeded_with_interleaved_layers_and_no_solo(beats):
 
 
 def test_fusion_flow_cli_no_solo_sections(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     monkeypatch.setattr(sys, "argv", ["aimusic", "generate", "--arrangement", "fusion-prog",
                                      "--ensemble-groove", "--fusion-finale", "--beats", "48",
                                      "--seed", "73", "--no-prior", "--no-rough-mix", "--out", str(tmp_path)])
@@ -118,7 +118,7 @@ def test_fusion_flow_cli_no_solo_sections(monkeypatch, tmp_path):
 
 
 def test_minor_i_iv_v_keeps_minor_dominant_and_tonic(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     monkeypatch.setattr(sys, "argv", [
         "aimusic", "generate", "--arrangement", "fusion-prog", "--ensemble-groove",
         "--fusion-finale", "--beats", "20", "--harmony", "minor-i-iv-v",

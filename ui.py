@@ -10,9 +10,9 @@ import shutil
 import subprocess
 import traceback
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 try:
     import gradio as gr
@@ -22,29 +22,32 @@ except ImportError:
 import mido
 import numpy as np
 
-from aimusic.app.cli import _build_structural_diagnostics, _json_ready
-from aimusic.core.config import (
-    DecodeConfig,
-    EDOConfig,
-    MicrotonalRendering,
-    PlanConfig,
-    SectioningStrategy,
-    StyleConfig,
+from aimusic.app.components import ComponentConfig, load_component_config
+from aimusic.app.generation import (
+    FUSION_DRUM_HUMANIZE,
+    METER_CHOICES,
+    GenerateRequest,
+    GenerationResult,
+    generate,
+    render_rough_mix,
 )
-from aimusic.core.diagnostics import RunManifest, SBDiagnostics
+from aimusic.core.config import MicrotonalRendering
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
-from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
-from aimusic.core.component_types import RenderRequest, RenderResult
-from aimusic.render.midi_adapter import MidiRenderSettings
-from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES
 from aimusic.evaluation.ui import build_evaluation_page
-from aimusic.planning.plans import MethodARunConfig, run_method_a
+from aimusic.fusion_prog import FUSION_BASS_KICK_MODES
+from aimusic.harmony import HARMONY_CHARTS
+from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES
+from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES
 from aimusic.planning.protocols import CandidateGenerator
-from aimusic.render.midi_render import TrackInstrumentConfig
+from aimusic.progressive_rock import PROG_RHYTHM_MODES
 
 
 DEFAULT_SECTION_NAMES = ("intro", "theme", "bridge", "return")
+# The form opens on `cli generate`'s defaults, so a run with untouched fields matches the CLI.
+CLI_DEFAULTS = GenerateRequest()
+# Tracks whose GM program the form can override; `guitar` exists only in progressive rock.
+PROGRAM_TRACKS = ("bass", "comping", "lead", "guitar")
 OUTPUT_DIR = Path("./outputs")
 SOUNDFONT_PATH = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
 PREVIEW_SAMPLE_RATE = 22050
@@ -64,12 +67,14 @@ DRUM_NOTE_NAMES = {
 
 @dataclass(frozen=True)
 class GenerationParams:
+    """The main form. ``None`` for beats, tempo or a program means "the arrangement's default"."""
+
     seed: int
-    beats: int
+    beats: int | None
     edo: int
     meter: str
     groove_family: str
-    tempo_bpm: float
+    tempo_bpm: float | None
     sample_path: bool
     drum_density: float
     bass_density: float
@@ -77,21 +82,14 @@ class GenerationParams:
     lead_density: float
     pitch_bend_range: int
     rendering_method: str
-    bass_program: int
-    comping_program: int
-    lead_program: int
+    bass_program: int | None
+    comping_program: int | None
+    lead_program: int | None
     drum_track: list[str]
-    section_wise: bool = True
-
-
-@dataclass(frozen=True)
-class GeneratedArtifacts:
-    run_id: str
-    score_path: Path
-    midi_path: Path
-    manifest_path: Path
-    wav_path: Path
-    render_result: RenderResult | None = None
+    section_wise: bool = False
+    guitar_program: int | None = None
+    # Every other `cli generate` option, validated; the fields above override it.
+    options: GenerateRequest = field(default_factory=GenerateRequest)
 
 
 @dataclass(frozen=True)
@@ -109,15 +107,21 @@ class MidiAudioConversionError(RuntimeError):
     """Raised when no usable MIDI-to-WAV converter is available."""
 
 
-def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int | None = None) -> int:
+def _as_float(label: str, value: Any) -> float:
+    """A finite number: the parse behind every numeric field."""
     try:
         numeric = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{label} must be a number.") from exc
+    if not math.isfinite(numeric):
+        raise ValueError(f"{label} must be finite.")
+    return numeric
 
+
+def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    numeric = _as_float(label, value)
     if not numeric.is_integer():
         raise ValueError(f"{label} must be an integer.")
-
     integer = int(numeric)
     if minimum is not None and integer < minimum:
         raise ValueError(f"{label} must be >= {minimum}.")
@@ -127,13 +131,16 @@ def _as_int(label: str, value: Any, *, minimum: int | None = None, maximum: int 
 
 
 def _as_positive_float(label: str, value: Any) -> float:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be a number.") from exc
-
+    numeric = _as_float(label, value)
     if numeric <= 0:
         raise ValueError(f"{label} must be > 0.")
+    return numeric
+
+
+def _as_positive_or_zero_float(label: str, value: Any) -> float:
+    numeric = _as_float(label, value)
+    if numeric < 0:
+        raise ValueError(f"{label} must be >= 0.")
     return numeric
 
 
@@ -144,15 +151,145 @@ def _as_unit_float(label: str, value: Any) -> float:
     return numeric
 
 
-def _as_positive_or_zero_float(label: str, value: Any) -> float:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be a number.") from exc
+def _as_bool(_label: str, value: Any) -> bool:
+    return bool(value)
 
-    if numeric < 0:
-        raise ValueError(f"{label} must be >= 0.")
-    return numeric
+
+def _as_auto_int(label: str, value: Any) -> int | None:
+    """Blank or 0 means "automatic" (the CLI's omitted flag)."""
+    if value in (None, ""):
+        return None
+    return _as_int(label, value, minimum=0) or None
+
+
+def _optional(convert: Callable[[str, Any], Any]) -> Callable[[str, Any], Any]:
+    """Blank (or "auto") means "use the default"; anything else must pass ``convert``."""
+    def wrapped(label: str, value: Any) -> Any:
+        return None if value is None or str(value).strip().lower() in ("", "auto") else convert(label, value)
+    return wrapped
+
+
+def _as_choice(*choices: str) -> Callable[[str, Any], str]:
+    def convert(label: str, value: Any) -> str:
+        text = str(value).strip()
+        if text not in choices:
+            raise ValueError(f"{label} must be one of {', '.join(choices)}.")
+        return text
+    return convert
+
+
+AUTO = "auto"
+TRI_STATE = {AUTO: None, "on": True, "off": False}
+
+
+def _as_auto_choice(*choices: str) -> Callable[[str, Any], str | None]:
+    """A choice where ``auto`` leaves the CLI flag unset."""
+    pick = _as_choice(AUTO, *choices)
+    return lambda label, value: None if pick(label, value or AUTO) == AUTO else str(value)
+
+
+def _as_tri_state(label: str, value: Any) -> bool | None:
+    """``auto``/``on``/``off`` for the CLI's ``--flag / --no-flag`` options."""
+    return TRI_STATE[_as_choice(*TRI_STATE)(label, value or AUTO)]
+
+
+def _as_names(_label: str, value: Any) -> tuple[str, ...] | None:
+    names = tuple(name for name in str(value or "").replace(",", " ").split() if name)
+    return names or None
+
+
+def _as_file(label: str, value: Any) -> str | None:
+    path = getattr(value, "name", value)  # gradio may hand back a file wrapper or a path
+    if not path:
+        return None
+    if not Path(path).is_file():
+        raise ValueError(f"{label}: file not found: {path}")
+    return str(path)
+
+
+# Mutually exclusive lead treatments (the CLI's melody flag group), as one dropdown.
+DEFAULT_LEAD_MODE = "bridge"
+LEAD_MODES: dict[str, dict[str, Any]] = {
+    DEFAULT_LEAD_MODE: {},
+    "melodic-rules": {"melodic_rules": True},
+    "fusion-development": {"fusion_development": True},
+    "fusion-finale": {"fusion_finale": True},
+    **{f"fusion-pentatonic: {mode}": {"fusion_pentatonic": mode} for mode in FUSION_PENTATONIC_MODES},
+    **{f"fusion-vocabulary: {mode}": {"fusion_vocabulary": mode} for mode in FUSION_VOCABULARY_MODES},
+}
+ARRANGEMENTS = ("default", "fusion-prog", "progressive-rock")
+# Suggestions only: both fields also accept other text (a bundle folder, another bundle's genre).
+PRIOR_BUNDLES = ("main_model", "prog_rock_jazz_fusion_order2_epoch24", "corpus_12edo_o2_genre",
+                 "corpus_19edo_o2_genre")
+PRIOR_GENRES = ("jazz_fusion", "progressive_rock")
+
+# `GenerateRequest` fields the form sets beyond the main inputs, with their validators.
+# Keys are request field names, so labels and manifests line up with `cli generate` flags.
+ADVANCED_INPUTS: dict[str, Callable[[str, Any], Any]] = {
+    # Planner.
+    "method": _as_choice("a", "b"),
+    "loop_midpoint": _as_auto_int,
+    "sections": _as_names,
+    "sections_file": _as_file,
+    "max_horizon_per_solve": _as_auto_int,
+    "strict_phrase_grid": _as_bool,
+    "section_guided_proposals": _as_bool,
+    # Decoder and rendering.
+    "decoder_style": _as_choice("basic", "natural"),
+    "no_humanize": _as_bool,
+    "swing_ratio": _as_positive_float,
+    "subbeats_per_beat": partial(_as_int, minimum=1),
+    "drum_humanize": _as_unit_float,
+    "base_tuning": _as_int,
+    "rough_mix": _as_tri_state,
+    # Prior.
+    "prior": _as_bool,
+    "prior_bundle": _optional(lambda _label, value: str(value).strip()),
+    "prior_genre": _optional(lambda _label, value: str(value).strip()),
+    "prior_on_unavailable": _as_choice("error", "neutral"),
+    "prior_dtype": _as_choice("float32", "float64"),
+    "prior_batch_size": partial(_as_int, minimum=1),
+    "prior_cache_size": partial(_as_int, minimum=0),
+    "head_motion": _as_positive_or_zero_float,
+    "phrase_periodicity": _as_positive_or_zero_float,
+    "harmonic_rhythm": _as_positive_or_zero_float,
+    "lambda_target_tension": _as_positive_or_zero_float,
+    "lambda_groove_energy": _as_positive_or_zero_float,
+    "lambda_section_style": _as_positive_or_zero_float,
+    "sigma_tension": _as_positive_float,
+    # Arrangement.
+    "arrangement": _as_choice(*ARRANGEMENTS),
+    "harmony_mode": _as_choice("fixed", "autonomous"),
+    "harmony": _as_auto_choice(*HARMONY_CHARTS),
+    "lead_mode": _as_choice(*LEAD_MODES),
+    "ensemble_groove": _as_bool,
+    "bridge_comping": _as_bool,
+    "fill_mode": _as_choice("current", "autonomous"),
+    "groove_mode": _as_choice("current", "autonomous"),
+    "joint_rhythm": _as_tri_state,
+    "bridge_performance": _as_tri_state,
+    "fusion_lead_note_target": _as_auto_int,
+    "fusion_lead_form": _as_file,
+    "fusion_comping_response": _as_bool,
+    "fusion_bass_kick": _as_auto_choice(*FUSION_BASS_KICK_MODES),
+    "fusion_pocket_ms": _optional(_as_float),
+    "fusion_groove_detail": _as_bool,
+    "fusion_drums": _as_bool,
+    "prog_rhythm": _as_auto_choice(*PROG_RHYTHM_MODES),
+    "prog_motif_lead": _as_bool,
+    "prog_tension_phrasing": _as_tri_state,
+}
+
+
+def _advanced_options(advanced: dict[str, Any]) -> GenerateRequest:
+    unknown = advanced.keys() - ADVANCED_INPUTS.keys()
+    if unknown:
+        raise TypeError(f"unknown generation inputs: {', '.join(sorted(unknown))}")
+    values = {name: ADVANCED_INPUTS[name](name.replace("_", "-"), value) for name, value in advanced.items()}
+    values |= LEAD_MODES[values.pop("lead_mode", DEFAULT_LEAD_MODE)]
+    if values.get("fusion_lead_form") is not None:
+        values["fusion_lead_form"] = Path(values["fusion_lead_form"])
+    return GenerateRequest(**values)
 
 
 def _normalize_inputs(
@@ -173,7 +310,9 @@ def _normalize_inputs(
     comping_program: Any,
     lead_program: Any,
     drum_track: list[str],
-    section_wise: bool = True,
+    section_wise: bool = False,
+    guitar_program: Any = None,
+    **advanced: Any,
 ) -> GenerationParams:
     meter = str(meter).strip()
     groove_family = str(groove_family).strip()
@@ -191,14 +330,15 @@ def _normalize_inputs(
             "rendering method must be one of "
             f"{', '.join(supported_rendering_names)}."
         )
+    program = _optional(partial(_as_int, minimum=0, maximum=127))
 
     return GenerationParams(
         seed=_as_int("seed", seed),
-        beats=_as_int("beats", beats, minimum=1),
+        beats=_optional(partial(_as_int, minimum=1))("beats", beats),
         edo=_as_int("edo", edo, minimum=1),
         meter=meter,
         groove_family=groove_family,
-        tempo_bpm=_as_positive_float("tempo bpm", tempo_bpm),
+        tempo_bpm=_optional(_as_positive_float)("tempo bpm", tempo_bpm),
         sample_path=bool(sample_path),
         drum_density=_as_unit_float("drum density", drum_density),
         bass_density=_as_unit_float("bass density", bass_density),
@@ -206,11 +346,13 @@ def _normalize_inputs(
         lead_density=_as_unit_float("lead density", lead_density),
         pitch_bend_range=_as_int("pitch bend range", pitch_bend_range, minimum=1),
         rendering_method=rendering_method,
-        bass_program=_as_int("bass program", bass_program, minimum=0, maximum=127),
-        comping_program=_as_int("comping program", comping_program, minimum=0, maximum=127),
-        lead_program=_as_int("lead program", lead_program, minimum=0, maximum=127),
+        bass_program=program("bass program", bass_program),
+        comping_program=program("comping program", comping_program),
+        lead_program=program("lead program", lead_program),
         drum_track=drum_track,
         section_wise=bool(section_wise),
+        guitar_program=program("guitar program", guitar_program),
+        options=_advanced_options(advanced),
     )
 
 
@@ -218,19 +360,28 @@ def _drum_track_names(drum_track: list[str]) -> tuple[str, ...]:
     return tuple(name.strip().lower() for name in drum_track if name.strip())
 
 
-def _build_track_instruments(params: GenerationParams) -> dict[str, TrackInstrumentConfig]:
-    instruments = {
-        "bass": TrackInstrumentConfig(program=params.bass_program),
-        "comping": TrackInstrumentConfig(program=params.comping_program),
-        "lead": TrackInstrumentConfig(program=params.lead_program),
-    }
-    for track_name in _drum_track_names(params.drum_track):
-        existing = instruments.get(track_name)
-        instruments[track_name] = TrackInstrumentConfig(
-            program=None if existing is None else existing.program,
-            is_drum=True,
+def _build_request(params: GenerationParams) -> GenerateRequest:
+    """The service request for this form: the main inputs override ``params.options``."""
+    if params.section_wise and params.options.method == "b":
+        raise ValueError("Method B defines its own two-leg form. Turn off section-wise planning.")
+    sections = (params.options.sections or DEFAULT_SECTION_NAMES) if params.section_wise else None
+    if sections and params.beats is not None and params.beats < len(sections):
+        raise ValueError(
+            f"Section-wise planning needs at least {len(sections)} beats for {' / '.join(sections)}. "
+            "Increase beats or turn off section-wise planning."
         )
-    return instruments
+    programs = zip(PROGRAM_TRACKS, (params.bass_program, params.comping_program,
+                                    params.lead_program, params.guitar_program))
+    return replace(
+        params.options,
+        seed=params.seed, beats=params.beats, edo=params.edo, meter=params.meter,
+        groove_family=params.groove_family, tempo_bpm=params.tempo_bpm, sample_path=params.sample_path,
+        drum_density=params.drum_density, bass_density=params.bass_density,
+        comping_density=params.comping_density, lead_density=params.lead_density,
+        pitch_bend_range=params.pitch_bend_range, rendering_method=params.rendering_method,
+        track_program=tuple((name, program) for name, program in programs if program is not None),
+        drum_track=_drum_track_names(params.drum_track), sections=sections, out=str(OUTPUT_DIR),
+    )
 
 
 def _generate_artifacts(
@@ -241,108 +392,16 @@ def _generate_artifacts(
     decoder: ScoreDecoder | None = None,
     renderer: ScoreRenderer | None = None,
     component_config: ComponentConfig | None = None,
-) -> GeneratedArtifacts:
-    if params.section_wise and params.beats < len(DEFAULT_SECTION_NAMES):
-        raise ValueError(
-            "Section-wise planning needs at least 4 beats for intro/theme/bridge/return. "
-            "Increase beats or turn off section-wise planning."
-        )
-    style_config = StyleConfig(
-        allowed_meters=(params.meter,),
-        groove_families=(params.groove_family,),
-    )
-    decode_config = DecodeConfig(
-        drum_density=params.drum_density,
-        bass_density=params.bass_density,
-        comping_density=params.comping_density,
-        lead_density=params.lead_density,
-    )
-    run_config = MethodARunConfig(
-        total_beats=params.beats,
-        seed=params.seed,
-        use_sampling=params.sample_path,
-        style_config=style_config,
-        decode_config=decode_config,
-        edo=params.edo,
-        plan_config=PlanConfig(
-            sectioning_strategy=(SectioningStrategy.SECTION_WISE if params.section_wise
-                                 else SectioningStrategy.SINGLE_PASS),
-            section_names=DEFAULT_SECTION_NAMES if params.section_wise else (),
-        ),
+) -> GenerationResult:
+    return generate(
+        _build_request(params), tonal_metric=tonal_metric, candidate_generator=candidate_generator,
+        decoder=decoder, renderer=renderer, component_config=component_config,
     )
 
-    components = create_components(
-        component_config,
-        midi_settings=MidiRenderSettings(
-            EDOConfig(n=params.edo, base_tuning=0, pitch_bend_range=params.pitch_bend_range,
-                      microtonal_rendering_method=MicrotonalRendering[params.rendering_method]),
-            _build_track_instruments(params),
-        ),
-        tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
-    )
-    plan_result, next_key = run_method_a(
-        run_config, key=RNGKey(seed=params.seed),
-        tonal_metric=components.tonal_metric, candidate_generator=components.candidate_generator,
-    )
-    score, _ = decode_path(
-        components.decoder,
-        plan_result.path,
-        decode_config=decode_config,
-        vocabularies=plan_result.vocabularies,
-        edo=params.edo,
-        tempo_bpm=params.tempo_bpm,
-        key=next_key,
-        sections=plan_result.endpoints.sections,
-    )
-    structural_stats = _build_structural_diagnostics(
-        plan_result.path,
-        plan_result.vocabularies,
-        edo=params.edo,
-        sections=plan_result.endpoints.sections,
-        tonal_metric=components.tonal_metric,
-    )
-    track_instruments = _build_track_instruments(params)
-    manifest = RunManifest(
-        seed=params.seed,
-        config_dump=_json_ready(
-            {
-                "run_config": run_config,
-                "meter": params.meter,
-                "groove_family": params.groove_family,
-                "tempo_bpm": params.tempo_bpm,
-                "output_dir": str(OUTPUT_DIR),
-                "pitch_bend_range": params.pitch_bend_range,
-                "rendering_method": params.rendering_method,
-                "components": components.provenance,
-                "track_instruments": track_instruments,
-            }
-        ),
-        structural_stats=structural_stats,
-        sb_stats=SBDiagnostics.from_plan(plan_result),
-    )
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    score_path = OUTPUT_DIR / f"{manifest.run_id}_score.json"
-    midi_path = OUTPUT_DIR / f"{manifest.run_id}.mid"
-    manifest_path = OUTPUT_DIR / f"{manifest.run_id}_manifest.json"
-    wav_path = OUTPUT_DIR / f"{manifest.run_id}.wav"
-
-    with score_path.open("w", encoding="utf-8") as f:
-        json.dump(score.to_dict(), f, indent=2)
-
-    render_result = components.renderer(score, RenderRequest(str(midi_path), "midi"))
-
-    with manifest_path.open("w", encoding="utf-8") as f:
-        json.dump(manifest.to_dict(), f, indent=2)
-
-    return GeneratedArtifacts(
-        run_id=manifest.run_id,
-        score_path=score_path,
-        midi_path=midi_path,
-        manifest_path=manifest_path,
-        wav_path=wav_path,
-        render_result=render_result,
-    )
+def _preview_wav_path(result: GenerationResult) -> Path:
+    """Where the browser preview of ``result`` is rendered."""
+    return result.output_dir / f"{result.run_id}.wav"
 
 
 def _run_converter(command: list[str]) -> None:
@@ -837,12 +896,18 @@ def _score_summary(score_path: Path, manifest_path: Path) -> str:
     max_tick = max((int(note.get("toff", 0)) for note in notes), default=0)
     duration_beats = max_tick / ticks_per_beat
     duration_seconds = duration_beats * 60.0 / tempo_bpm
-    meter = manifest_data.get("config", {}).get("meter", "unknown")
+    # Genre forms change meter per section; fall back to the run's single meter.
+    meters = dict.fromkeys(f"{s['numerator']}/{s['denominator']}" for s in score_data.get("sections", []))
+    meter = ", ".join(meters) or manifest_data.get("config", {}).get("meter", "unknown")
+    arrangement = manifest_data.get("config", {}).get("arrangement")
+    prior = manifest_data.get("config", {}).get("prior", {})
+    prior_text = " ".join(str(prior[key]) for key in ("mode", "model_family", "model_version") if prior.get(key))
 
     return (
-        "### Analysis\n"
+        f"### Analysis{f' ({arrangement})' if arrangement else ''}\n"
         f"- Tempo: {tempo_bpm:g} BPM\n"
         f"- Meter: {meter}\n"
+        f"- Prior: {prior_text or 'unknown'}\n"
         f"- Track count: {len(track_counts)}\n"
         f"- Duration: {duration_seconds:.2f}s ({duration_beats:.2f} beats)"
     )
@@ -863,6 +928,16 @@ def _score_table(score_path: Path, manifest_path: Path) -> str:
     )
 
 
+def _rough_mix_note(result: GenerationResult) -> str:
+    """Render the requested rough mix (optional `[audio]` extra) and describe the outcome."""
+    if result.rough_mix_profile is None:
+        return ""
+    try:
+        return f"\n- Rough mix: `{render_rough_mix(result)}`"
+    except (ImportError, ValueError, OSError, RuntimeError) as exc:
+        return f"\n- Rough mix not rendered: {exc}"
+
+
 def _error_markdown(message: str, *, include_traceback: bool = False) -> str:
     if include_traceback:
         return f"### Error\n```text\n{message}\n```"
@@ -870,25 +945,9 @@ def _error_markdown(message: str, *, include_traceback: bool = False) -> str:
 
 
 def generate_music(
-    seed: Any,
-    beats: Any,
-    edo: Any,
-    meter: str,
-    groove_family: str,
-    tempo_bpm: Any,
-    sample_path: bool,
-    drum_density: Any,
-    bass_density: Any,
-    comping_density: Any,
-    lead_density: Any,
-    pitch_bend_range: Any,
-    rendering_method: str,
-    bass_program: Any,
-    comping_program: Any,
-    lead_program: Any,
-    drum_track: list[str],
-    section_wise: bool = True,
-    *, component_config: ComponentConfig | None = None,
+    *inputs: Any,
+    advanced_names: tuple[str, ...] = (),
+    component_config: ComponentConfig | None = None,
 ) -> tuple[
     str,
     dict[str, Any],
@@ -898,31 +957,16 @@ def generate_music(
     dict[str, Any],
     str,
 ]:
+    """Gradio handler: `_normalize_inputs` positional inputs, then values for `advanced_names`."""
     try:
-        params = _normalize_inputs(
-            seed,
-            beats,
-            edo,
-            meter,
-            groove_family,
-            tempo_bpm,
-            sample_path,
-            drum_density,
-            bass_density,
-            comping_density,
-            lead_density,
-            pitch_bend_range,
-            rendering_method,
-            bass_program,
-            comping_program,
-            lead_program,
-            drum_track,
-            section_wise,
-        )
+        split = len(inputs) - len(advanced_names)
+        params = _normalize_inputs(*inputs[:split], **dict(zip(advanced_names, inputs[split:])))
         artifacts = _generate_artifacts(params, component_config=component_config)
         summary = _score_summary(artifacts.score_path, artifacts.manifest_path)
         table = _score_table(artifacts.score_path, artifacts.manifest_path)
-    except Exception:
+    except Exception as exc:
+        # Invalid settings read best as one line; anything else is a bug worth its traceback.
+        invalid = isinstance(exc, ValueError)
         return (
             "",
             gr.update(visible=False),
@@ -930,13 +974,15 @@ def generate_music(
             gr.update(visible=False),
             gr.update(value="", visible=False),
             gr.update(value="", visible=False),
-            _error_markdown(traceback.format_exc(), include_traceback=True),
+            _error_markdown(str(exc) if invalid else traceback.format_exc(), include_traceback=not invalid),
         )
+    summary += _rough_mix_note(artifacts)
 
     try:
-        _ = _convert_midi_to_wav(artifacts.midi_path, artifacts.wav_path)
+        wav_path = _preview_wav_path(artifacts)
+        _ = _convert_midi_to_wav(artifacts.midi_path, wav_path)
         dashboard = _build_playback_dashboard(
-            artifacts.wav_path,
+            wav_path,
             artifacts.score_path,
             artifacts.manifest_path,
         )
@@ -960,6 +1006,31 @@ def generate_music(
         gr.update(value=table, visible=True),
         "",
     )
+
+
+def _arrangement_defaults(arrangement: str) -> tuple[dict[str, Any], ...]:
+    """Reset the form to `cli generate`'s defaults for ``arrangement`` and show only its options.
+
+    Blank beats, tempo and programs let each arrangement supply its own form, tempo and mix,
+    as the CLI does when those flags are left out.
+    """
+    preset = arrangement != "default"
+    return (
+        gr.update(value=""),
+        gr.update(value=""),
+        gr.update(value=False),
+        *(gr.update(value="", visible=track != "guitar" or arrangement == "progressive-rock")
+          for track in PROGRAM_TRACKS),
+        gr.update(value=FUSION_DRUM_HUMANIZE if arrangement == "fusion-prog" else 0.0),
+        gr.update(visible=preset),
+        gr.update(visible=arrangement == "fusion-prog"),
+        gr.update(visible=arrangement == "progressive-rock"),
+    )
+
+
+def _auto_box(label: str, info: str, visible: bool = True) -> gr.Textbox:
+    """A number field that can be left blank: Gradio's Number sends 0 when it is empty."""
+    return gr.Textbox(label=label, value="", placeholder="auto", info=info, visible=visible)
 
 
 def _download_component(label: str) -> gr.components.Component:
@@ -999,16 +1070,16 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
     gr.Markdown("## MIDI Generator <small style='font-weight:700;color:#9aa4b2;font-size:14px'>  | write configs and click 'generate'</small>")
     with gr.Row(equal_height=False):
         with gr.Column(scale=0):
-            seed = gr.Number(label="seed", value=11, precision=0)
-            beats = gr.Number(label="beats", value=16, precision=0)
+            seed = gr.Number(label="seed", value=CLI_DEFAULTS.seed, precision=0)
+            beats = _auto_box("beats", "Blank = arrangement default (8 for default).")
             section_wise = gr.Checkbox(
-                label="Use section-wise planning", value=True,
-                info="Intro / theme / bridge / return. Turn off for single-pass planning.",
+                label="Use section-wise planning", value=False,
+                info="Intro / theme / bridge / return. Off = single-pass planning, as in the CLI.",
             )
             edo = gr.Number(label="edo", value=12, precision=0)
             meter = gr.Dropdown(
                 label="meter",
-                choices=list(DEFAULT_METER_SIGNATURES),
+                choices=list(METER_CHOICES),
                 value="4/4",
                 allow_custom_value=True,
             )
@@ -1017,7 +1088,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                 choices=list(DEFAULT_GROOVE_FAMILIES),
                 value="straight",
             )
-            tempo_bpm = gr.Number(label="tempo-bpm", value=120)
+            tempo_bpm = _auto_box("tempo-bpm", "Blank = arrangement default (120 for default).")
             pitch_bend_range = gr.Number(label="pitch-bend-range", value=2, precision=0)
             rendering_method = gr.Dropdown(
                 label="rendering-method",
@@ -1028,9 +1099,11 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
         with gr.Column(scale=2):
             with gr.Row(equal_height=True):
                 with gr.Column(scale=1):
-                    bass_program = gr.Number(label="track-program bass", value=34, precision=0)
-                    comping_program = gr.Number(label="track-program comping", value=5, precision=0)
-                    lead_program = gr.Number(label="track-program lead", value=88, precision=0)
+                    bass_program, comping_program, lead_program, guitar_program = (
+                        _auto_box(f"track-program {track}", "Blank = arrangement's instrument (GM 0-127).",
+                                  visible=track != "guitar")
+                        for track in PROGRAM_TRACKS
+                    )
                     drum_track = gr.CheckboxGroup(
                         label="drum-track",
                         choices=["drums", "bass", "comping", "lead"],
@@ -1071,6 +1144,115 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                         elem_classes="density-box",
                     )
                     sample_path = gr.Checkbox(label="Choose Sample Path", value=False)
+            with gr.Accordion("Arrangement (genre presets)", open=False):
+                with gr.Row():
+                    # Keyed by GenerateRequest field; the order is the handler's input order.
+                    advanced: dict[str, gr.components.Component] = {
+                        "arrangement": gr.Dropdown(
+                            list(ARRANGEMENTS), value="default", label="arrangement",
+                            info="Presets bring their own form, tempo and mix; blank fields use them.",
+                        ),
+                        "harmony_mode": gr.Radio(["fixed", "autonomous"], value="fixed", label="harmony-mode"),
+                        "harmony": gr.Dropdown([AUTO, *HARMONY_CHARTS], value=AUTO, label="harmony"),
+                        "lead_mode": gr.Dropdown(
+                            list(LEAD_MODES), value=DEFAULT_LEAD_MODE, label="lead-mode",
+                            info="One of the CLI's mutually exclusive melody flags.",
+                        ),
+                    }
+                with gr.Group(visible=False) as performance_group:
+                    with gr.Row():
+                        with gr.Column(min_width=180):
+                            advanced |= {
+                                "ensemble_groove": gr.Checkbox(label="ensemble-groove", value=False),
+                                "bridge_comping": gr.Checkbox(label="bridge-comping", value=False),
+                            }
+                        advanced |= {
+                            "fill_mode": gr.Radio(["current", "autonomous"], value="current", label="fill-mode"),
+                            "groove_mode": gr.Radio(["current", "autonomous"], value="current", label="groove-mode"),
+                            "joint_rhythm": gr.Radio(list(TRI_STATE), value=AUTO, label="joint-rhythm"),
+                            "bridge_performance": gr.Radio(list(TRI_STATE), value=AUTO, label="bridge-performance"),
+                        }
+                with gr.Group(visible=False) as fusion_group:
+                    with gr.Row():
+                        advanced |= {
+                            "fusion_bass_kick": gr.Dropdown([AUTO, *FUSION_BASS_KICK_MODES], value=AUTO,
+                                                            label="fusion-bass-kick"),
+                            # A textbox, not a Number: blank must stay "auto", since any value locks bass and kick.
+                            "fusion_pocket_ms": gr.Textbox(label="fusion-pocket-ms", placeholder="auto",
+                                                           info="Milliseconds; negative is ahead."),
+                            "fusion_lead_note_target": gr.Number(label="fusion-lead-note-target", value=0,
+                                                                 precision=0, info="0 = off."),
+                            "fusion_lead_form": gr.File(label="fusion-lead-form (JSON)", file_types=[".json"],
+                                                        type="filepath"),
+                        }
+                        with gr.Column(min_width=200):
+                            advanced |= {
+                                "fusion_comping_response": gr.Checkbox(label="fusion-comping-response", value=False),
+                                "fusion_groove_detail": gr.Checkbox(label="fusion-groove-detail", value=False),
+                                "fusion_drums": gr.Checkbox(label="fusion-drums", value=False),
+                            }
+                with gr.Group(visible=False) as prog_group:
+                    with gr.Row():
+                        advanced |= {
+                            "prog_rhythm": gr.Dropdown([AUTO, *PROG_RHYTHM_MODES], value=AUTO, label="prog-rhythm"),
+                            "prog_motif_lead": gr.Checkbox(label="prog-motif-lead", value=False),
+                            "prog_tension_phrasing": gr.Radio(list(TRI_STATE), value=AUTO,
+                                                              label="prog-tension-phrasing"),
+                        }
+            with gr.Accordion("Advanced (same flags as `cli generate`)", open=False):
+                with gr.Row():
+                    with gr.Column(min_width=160):
+                        advanced |= {
+                            "method": gr.Radio(["a", "b"], value="a", label="method",
+                                               info="B = two-leg loop; turn off section-wise."),
+                            "loop_midpoint": gr.Number(label="loop-midpoint", value=0, precision=0,
+                                                       info="Method B; 0 = half the beats."),
+                            "sections": gr.Textbox(label="sections", placeholder=", ".join(DEFAULT_SECTION_NAMES),
+                                                   info="Section-wise names; blank = the default four."),
+                            "sections_file": gr.File(label="sections-file (JSON)", file_types=[".json"],
+                                                     type="filepath"),
+                            "max_horizon_per_solve": gr.Number(label="max-horizon-per-solve", value=0, precision=0,
+                                                               info="0 = unlimited."),
+                            "strict_phrase_grid": gr.Checkbox(label="strict-phrase-grid", value=False),
+                            "section_guided_proposals": gr.Checkbox(label="section-guided-proposals", value=False),
+                        }
+                    with gr.Column(min_width=160):
+                        advanced |= {
+                            "decoder_style": gr.Radio(["basic", "natural"], value="basic", label="decoder-style"),
+                            "no_humanize": gr.Checkbox(label="no-humanize", value=False),
+                            "swing_ratio": gr.Slider(0.5, 0.75, value=0.64, step=0.01, label="swing-ratio",
+                                                     elem_classes="density-box"),
+                            "drum_humanize": gr.Slider(0, 1, value=0, step=0.01, label="drum-humanize",
+                                                       elem_classes="density-box"),
+                            "subbeats_per_beat": gr.Number(label="subbeats-per-beat", value=4, precision=0),
+                            "base_tuning": gr.Number(label="base-tuning", value=0, precision=0),
+                            "rough_mix": gr.Radio(list(TRI_STATE), value=AUTO, label="rough-mix",
+                                                  info="Stereo WAV via the optional [audio] extra."),
+                        }
+                    with gr.Column(min_width=160):
+                        advanced |= {
+                            "prior": gr.Checkbox(label="prior", value=True, info="Off = --no-prior."),
+                            "prior_bundle": gr.Dropdown([AUTO, *PRIOR_BUNDLES], value=AUTO, label="prior-bundle",
+                                                        allow_custom_value=True,
+                                                        info="Packaged bundle, or type a folder path."),
+                            "prior_genre": gr.Dropdown([AUTO, *PRIOR_GENRES], value=AUTO, label="prior-genre",
+                                                       allow_custom_value=True,
+                                                       info="Needs a bundle trained with genres (corpus_…_genre)."),
+                            "prior_on_unavailable": gr.Radio(["error", "neutral"], value="error",
+                                                             label="prior-on-unavailable",
+                                                             info="Neutral = run without a missing bundle."),
+                            "prior_dtype": gr.Radio(["float32", "float64"], value="float32", label="prior-dtype"),
+                            "prior_batch_size": gr.Number(label="prior-batch-size", value=32, precision=0),
+                            "prior_cache_size": gr.Number(label="prior-cache-size", value=512, precision=0),
+                        }
+                        advanced |= {
+                            name: gr.Number(label=name.replace("_", "-"), value=value, minimum=0)
+                            for name, value in (
+                                ("head_motion", 0.0), ("phrase_periodicity", 0.0), ("harmonic_rhythm", 0.0),
+                                ("lambda_target_tension", 0.0), ("lambda_groove_energy", 0.0),
+                                ("lambda_section_style", 0.0), ("sigma_tension", 0.1),
+                            )
+                        }
             generate_button = gr.Button("Generate", variant="primary")
             dashboard = gr.HTML()
             status = gr.Markdown()
@@ -1086,7 +1268,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                     manifest_download.visible = False
 
     generate_button.click(  # type: ignore[attr-defined]
-        fn=partial(generate_music, component_config=startup_component_config),
+        fn=partial(generate_music, advanced_names=tuple(advanced), component_config=startup_component_config),
         inputs=[
             seed,
             beats,
@@ -1106,6 +1288,8 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             lead_program,
             drum_track,
             section_wise,
+            guitar_program,
+            *advanced.values(),
         ],
         outputs=[
             dashboard,
@@ -1117,6 +1301,12 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             status,
         ],
         show_progress="full",
+    )
+    advanced["arrangement"].change(  # type: ignore[attr-defined]
+        fn=_arrangement_defaults,
+        inputs=advanced["arrangement"],
+        outputs=[beats, tempo_bpm, section_wise, bass_program, comping_program, lead_program, guitar_program,
+                 advanced["drum_humanize"], performance_group, fusion_group, prog_group],
     )
 
 # MUS-28 evaluation dashboard: a separate page, so the generation UI above is untouched.
