@@ -13,7 +13,10 @@ from aimusic.audio.cache import MANIFEST, fingerprint, restored_entry
 from aimusic.audio.from_midi import ImportedMidiContext
 from aimusic.audio.from_score import AudioPackageContext, ValidationReport
 from aimusic.audio.inputs import SnapshotFile, plan_inputs, read_bounded
-from aimusic.audio.publication import pin_output
+from aimusic.audio.publication import PinnedOutput, pin_output
+from aimusic.audio.publication_bytes import verify_owned_backend
+from aimusic.audio.publication_records import Ownership
+from aimusic.audio.publication_transaction import publication_check, publication_group
 from aimusic.audio.render.registry import file_digest
 from aimusic.audio.render_manifest import RENDER_SCHEMA, render_config_projection
 from aimusic.audio.stage_identity import STAGE_IDENTITY_VERSION, stage_code_identity, stage_identity
@@ -29,6 +32,27 @@ class RenderEvidence:
     diff: SnapshotFile | None
     manifest_sha256: str
     manifest_size: int
+
+    def verify_published(self, root: PinnedOutput, owners: tuple[Ownership, ...],
+                         stems: PinnedOutput, stem_owners: tuple[Ownership, ...]) -> None:
+        """Read transaction-owned bytes without relaxing general input sharing."""
+        self.verify_inputs()
+        root_ids = {owner.name: owner.identity for owner in owners}
+        stem_ids = {owner.name: owner.identity for owner in stem_owners}
+        if self.diff is not None:
+            self.diff.verify()
+            name = self.diff.path.name
+            if name in root_ids:
+                if self.diff.sha256 is None:
+                    raise ValueError('required render diff lacks digest')
+                verify_owned_backend(root.backend, name, root_ids[name], self.diff.sha256, self.diff.size)
+            elif self.diff.path != root.path / name:
+                raise ValueError('published render diff lacks ownership')
+            # In the private spine the diff is already at its retained path;
+            # only the two manifests are being published at that boundary.
+        for selected, identities in ((root, root_ids), (stems, stem_ids)):
+            verify_owned_backend(selected.backend, 'render.json', identities['render.json'],
+                                 self.manifest_sha256, self.manifest_size)
 
     def verify(self, directory: Path) -> None:
         self.verify_inputs()
@@ -182,9 +206,11 @@ def run_spine(runner: Orchestrator, midi_path: Path, out: Path,
                 if fingerprint(json.loads((verified / 'render.json').read_text(encoding='utf-8'))) != fingerprint(render_subset):
                     raise ValueError('cached render manifest differs from current render identity')
                 with pin_output(out / 'stems') as stem_root:
-                    with stem_root.publication(verified, plan.names + ['render.json', MANIFEST], replace=False):
-                        with root.publication(verified, ['render.json'], replace=False):
-                            evidence.verify(out)
+                    with publication_group() as publications:
+                        stem_owners = publications.enter_context(stem_root.publication(
+                            verified, plan.names + ['render.json', MANIFEST], replace=False))
+                        owners = publications.enter_context(root.publication(verified, ['render.json'], replace=False))
+                        publication_check(lambda: evidence.verify_published(root, owners, stem_root, stem_owners))
         return evidence
     return None
 

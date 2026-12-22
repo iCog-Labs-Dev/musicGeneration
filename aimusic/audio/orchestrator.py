@@ -307,16 +307,14 @@ class Orchestrator:
                 stem_owners = publications.enter_context(stem_root.publication(scratch / 'stems', stem_names, replace=False))
                 if evidence is not None:
                     evidence.verify(scratch)
-                    evidence.verify(root.path)
+                    publication_check(lambda: evidence.verify_published(root, owners, stem_root, stem_owners))
                 if scoring_evidence is not None:
                     scoring_evidence.verify(scratch)
-                    scoring_evidence.verify(root.path)
                     publication_check(lambda: scoring_evidence.verify_published(root, owners, stem_root, stem_owners))
                 if restyle_evidence is not None and restyle_root is not None:
                     restyle_owners = publications.enter_context(restyle_root.publication(
                         scratch / 'restyle', restyle_names, replace=False))
                     restyle_evidence.verify(scratch)
-                    restyle_evidence.verify(root.path)
                     publication_check(lambda: restyle_evidence.verify_published((
                         ('', root, owners), ('stems/', stem_root, stem_owners), ('restyle/', restyle_root, restyle_owners))))
                 inputs.verify()

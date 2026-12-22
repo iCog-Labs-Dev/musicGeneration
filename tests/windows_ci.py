@@ -36,6 +36,7 @@ ARCHIVE_SUITES = (
     'tests.test_audio_inputs.TestBoundedInputSnapshots.test_windows_reader_rejects_reparse_before_crt_transfer_and_closes_handle',
     'tests.test_audio_byte_publication.TestBytePublication.test_complete_bytes_only_and_existing_file_never_overwritten',
     'tests.test_audio_byte_publication.TestBytePublication.test_post_publication_failure_rolls_back_owned_file',
+    'tests.test_audio_render_evidence',
     'tests.test_audio_showcase_cli.TestShowcaseCLI.test_direct_and_top_level_verification_return_only_canonical_json',
     'tests.test_audio_showcase_cli.TestShowcaseCLI.test_help_and_actual_verification_are_stdlib_only_without_renderer_imports',
     'tests.test_audio_showcase_cli.TestShowcaseCLI.test_windows_child_handle_tracks_current_fd_not_closed_previous_handle',

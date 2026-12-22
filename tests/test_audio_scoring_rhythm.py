@@ -37,7 +37,16 @@ def clicks(times: tuple[float, ...], duration: float = 2.0) -> PCM:
 def wav(samples: np.ndarray, rate: int = RATE, subtype: str = 'FLOAT') -> bytes:
     stream = io.BytesIO()
     sf.write(stream, samples, rate, format='WAV', subtype=subtype)
-    return stream.getvalue()
+    payload = bytearray(stream.getvalue())
+    # FLOAT WAVs include a wall-clock PEAK timestamp. Fixture identity must
+    # depend on samples, not the second in which libsndfile wrote the header.
+    offset = 12
+    while offset + 8 <= len(payload):
+        size = struct.unpack_from('<I', payload, offset + 4)[0]
+        if payload[offset:offset + 4] == b'PEAK':
+            struct.pack_into('<I', payload, offset + 12, 0)
+        offset += 8 + size + size % 2
+    return bytes(payload)
 
 
 class PCMTests(unittest.TestCase):

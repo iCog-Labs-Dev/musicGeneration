@@ -194,19 +194,19 @@ class ScoringOrchestrationTests(unittest.TestCase):
 
     def test_final_public_candidate_mutation_rolls_back_success_receipt(self):
         from aimusic.audio.scoring.stage import ScoringEvidence
-        real_verify = ScoringEvidence.verify
+        real_verify = ScoringEvidence.verify_published
         out = self.root / 'out1'
         done = False
 
-        def verify(evidence, directory):
+        def verify(evidence, root, owners, stems, stem_owners):
             nonlocal done
-            if directory == out and not done:
+            if root.path == out and not done:
                 done = True
                 candidate = out / 'stems/rough_mix.wav'
                 candidate.write_bytes(candidate.read_bytes() + b' ')
-            return real_verify(evidence, directory)
+            return real_verify(evidence, root, owners, stems, stem_owners)
 
-        with patch.object(ScoringEvidence, 'verify', verify), self.assertRaises(ValueError):
+        with patch.object(ScoringEvidence, 'verify_published', verify), self.assertRaises(ValueError):
             self.run_audio()
         self.assertTrue(done)
         self.assertEqual([p for p in out.rglob('*') if p.is_file()], [])

@@ -39,6 +39,32 @@ class ScoreGraphTests(unittest.TestCase):
         report = produce_report(request, target, {'stem.wav': payload}, source_tracks={'stem.wav': 0})
         return target, request, report
 
+    def test_fixture_peak_clock_does_not_change_report_bytes(self):
+        import struct
+        from tests.test_audio_scoring_rhythm import sf
+        original_write = sf.write
+        timestamps = iter((1, 2))
+
+        def write(stream, *args, **kwargs):
+            original_write(stream, *args, **kwargs)
+            payload = bytearray(stream.getvalue())
+            offset = 12
+            found = False
+            while offset + 8 <= len(payload):
+                size = struct.unpack_from('<I', payload, offset + 4)[0]
+                if payload[offset:offset + 4] == b'PEAK':
+                    struct.pack_into('<I', payload, offset + 12, next(timestamps))
+                    found = True
+                offset += 8 + size + size % 2
+            self.assertTrue(found, 'FLOAT fixture must exercise timestamped PEAK metadata')
+            stream.seek(0)
+            stream.write(payload)
+
+        with patch.object(sf, 'write', write):
+            first = self.fixture()[2]
+            second = self.fixture()[2]
+        self.assertEqual(first.canonical_bytes(), second.canonical_bytes())
+
     def test_cold_warm_bytes_and_independent_validation_without_dsp(self):
         target, request, first = self.fixture()
         second = self.fixture()[2]
