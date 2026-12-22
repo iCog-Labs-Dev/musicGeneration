@@ -275,6 +275,7 @@ class NeuralPriorConfig:
     batch_size: int = 32
     placeholder_mode: PlaceholderPriorMode = PlaceholderPriorMode.STRUCTURED
     default_logp: float = 0.0
+    memory_order: Optional[int] = None  # None: any order >= required_history_order
 
     def __post_init__(self) -> None:
         for name in ("model_family", "model_version"):
@@ -293,6 +294,8 @@ class NeuralPriorConfig:
         if not isinstance(self.supports_batch_scoring, bool):
             raise TypeError("supports_batch_scoring must be a bool.")
         _require_int("batch_size", self.batch_size, minimum=1)
+        if self.memory_order is not None:
+            _require_int("memory_order", self.memory_order, minimum=1)
 
         if not isinstance(self.placeholder_mode, PlaceholderPriorMode):
             raise TypeError("placeholder_mode must be a PlaceholderPriorMode value.")
@@ -304,7 +307,7 @@ class SBConfig:
     """Numerical controls and sparsity limits for SB inference."""
 
     horizon_t: int = 64
-    max_iterations: int = 200
+    max_iterations: int = 1000
     tolerance: float = 1e-6
     temperature: float = 1.0
     k_max: int = 64
@@ -315,10 +318,12 @@ class SBConfig:
     # and aimusic/planning/graph.py).
     proposal_budget: int = 256
     prior_guided_proposals: bool = False
+    memory_order: int = 1  # last k states, including the current state
     section_guided_proposals: bool = False
     log_underflow_floor: float = -745.0
     raise_on_non_convergence: bool = False
     backend_selection: SBBackend = SBBackend.NUMPY
+    max_histories_per_state: Optional[int] = None
     max_horizon_per_solve: Optional[int] = None
 
     def __post_init__(self) -> None:
@@ -335,6 +340,9 @@ class SBConfig:
         _require_int("k_max", self.k_max, minimum=1)
         _require_int("d_max", self.d_max, minimum=1)
         _require_int("proposal_budget", self.proposal_budget, minimum=1)
+        _require_int("memory_order", self.memory_order, minimum=1)
+        if self.max_histories_per_state is not None:
+            _require_int("max_histories_per_state", self.max_histories_per_state, minimum=1)
         if not isinstance(self.prior_guided_proposals, bool):
             raise TypeError("prior_guided_proposals must be a bool.")
         if not isinstance(self.section_guided_proposals, bool):

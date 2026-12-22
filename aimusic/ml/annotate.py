@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple
+from typing import Iterator, Optional, Sequence, Tuple
 
 from aimusic.core.core_types import BeatState
 from aimusic.core.vocab import SEVEN_EIGHT_ACCENTS, ChordToken, Vocabularies
 from aimusic.ml.midi_ingest import BeatWindow, MidiBeatGrid
-from aimusic.theory.tonal import chord_pitch_classes, is_dominant, is_fifth_down
+from aimusic.theory.tonal import (
+    chord_pitch_classes,
+    get_fifth_steps,
+    get_major_third_steps,
+    get_minor_third_steps,
+    is_dominant,
+    is_fifth_down,
+)
 
 
 @dataclass(frozen=True)
@@ -15,8 +22,14 @@ class AnnotationDiagnostics:
     reasons: Tuple[str, ...] = ()
 
 
-def _pitch_classes_from_midi_notes(notes: Sequence[int], edo: int = 12) -> frozenset[int]:
-    return frozenset(note % edo for note in notes)
+def _pitch_classes_from_midi_notes(
+    notes: Sequence[int], edo: int = 12, *, midi_pitches: Sequence[float] = (), base_tuning: float = 60.0,
+) -> frozenset[int]:
+    if midi_pitches:
+        return frozenset(round((pitch - base_tuning) * edo / 12.0) % edo for pitch in midi_pitches)
+    if edo == 12:
+        return frozenset(note % 12 for note in notes)
+    return frozenset(round((float(note) - base_tuning) * edo / 12.0) % edo for note in notes)
 
 
 def _best_chord_token(
@@ -63,11 +76,15 @@ def _head_id_for_melody(
     melody_pc = max(pitch_classes)
     if melody_pc == chord.root_pc % edo:
         return vocabularies.heads.token_for_label("root").id
-    if (chord.root_pc + 4) % edo in pitch_classes and melody_pc == (chord.root_pc + 4) % edo:
+    maj3 = (chord.root_pc + get_major_third_steps(edo)) % edo
+    min3 = (chord.root_pc + get_minor_third_steps(edo)) % edo
+    fifth = (chord.root_pc + get_fifth_steps(edo)) % edo
+    seventh = (chord.root_pc + round(10 * edo / 12)) % edo
+    if melody_pc in (maj3, min3):
         return vocabularies.heads.token_for_label("third").id
-    if (chord.root_pc + 7) % edo in pitch_classes and melody_pc == (chord.root_pc + 7) % edo:
+    if melody_pc == fifth:
         return vocabularies.heads.token_for_label("fifth").id
-    if (chord.root_pc + 10) % edo in pitch_classes and melody_pc == (chord.root_pc + 10) % edo:
+    if melody_pc == seventh:
         return vocabularies.heads.token_for_label("seventh").id
     return vocabularies.heads.token_for_label("extension").id
 
@@ -116,25 +133,36 @@ def annotate_beat_grid(
     edo: int = 12,
 ) -> Tuple[BeatState, ...]:
     """Convert a beat grid into BeatState annotations using vocabulary-aware heuristics."""
-    return tuple(state for _, state in annotate_beat_grid_indexed(grid, vocabularies, edo=edo))
+    return tuple(state for _, state in annotated_beats(grid, vocabularies, edo=edo))
 
 
 def annotate_beat_grid_indexed(
     grid: MidiBeatGrid, vocabularies: Vocabularies, *, edo: int = 12,
 ) -> tuple[tuple[int, BeatState], ...]:
     """Keep pulse indexes so training can distinguish skipped windows from adjacency."""
-    states: list[tuple[int, BeatState]] = []
+    return tuple(annotated_beats(grid, vocabularies, edo=edo))
+
+
+def annotated_beats(
+    grid: MidiBeatGrid, vocabularies: Vocabularies, *, edo: int = 12,
+) -> Iterator[tuple[int, BeatState]]:
+    """Retain beat indices so corpus training can exclude gaps in the annotations."""
     prev_chord: Optional[ChordToken] = None
 
     meter_labels = {token.label: token.id for token in vocabularies.meters}
 
+    chord_by_pitches: dict[frozenset[int], Optional[ChordToken]] = {}
     for beat in grid.beats:
         meter_id = meter_labels.get(beat.meter_signature)
         if meter_id is None:
             continue
 
-        pitch_classes = _pitch_classes_from_midi_notes(beat.harmonic_pitches, edo=edo)
-        chord = _best_chord_token(pitch_classes, vocabularies, edo=edo)
+        pitch_classes = _pitch_classes_from_midi_notes(
+            beat.harmonic_pitches, edo=edo, midi_pitches=beat.harmonic_midi_pitches,
+        )
+        if pitch_classes not in chord_by_pitches:
+            chord_by_pitches[pitch_classes] = _best_chord_token(pitch_classes, vocabularies, edo=edo)
+        chord = chord_by_pitches[pitch_classes]
         if chord is None:
             continue
 
@@ -152,7 +180,5 @@ def annotate_beat_grid_indexed(
             head_id=_head_id_for_melody(pitch_classes, chord, vocabularies, edo=edo),
             groove_id=_groove_id(beat, vocabularies),
         )
-        states.append((beat.beat_index, state))
+        yield beat.beat_index, state
         prev_chord = chord
-
-    return tuple(states)

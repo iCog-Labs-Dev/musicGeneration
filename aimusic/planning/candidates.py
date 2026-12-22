@@ -14,7 +14,7 @@ from aimusic.core.core_types import BeatState
 from aimusic.core.rng import RNGKey, shuffle
 from aimusic.planning.sections import key_ids_for_pcs
 from aimusic.scoring.gttm_features import beats_per_bar
-from aimusic.scoring.priors import NullPrior, Prior, PriorContext, PriorQuery, prior_logps
+from aimusic.scoring.priors import NullPrior, Prior, PriorContext, PriorQuery, prior_logps, supports_prior_target
 from aimusic.theory.tonal import get_fifth_steps, nearest_roots_for_metric
 from aimusic.core.vocab import (
     ChordToken,
@@ -148,6 +148,26 @@ def _chord_ids_for_root(
     return tuple(ids)
 
 
+def _resolve_query_time(time_index: Optional[int], t: Optional[int]) -> int:
+    """Absolute graph time of a prior query.
+
+    ``time_index`` and ``t`` are two spellings of the same value. At least one must be
+    given; if both are, they must agree. There is no default: a placeholder time of 0 is
+    exactly what proposal guidance used to send. Agreement with the context's
+    ``graph_time`` is enforced by ``PriorQuery``.
+    """
+    if time_index is not None:
+        if t is not None and time_index != t:
+            raise ValueError(f"time_index={time_index} and t={t} disagree.")
+        return time_index
+    if t is None:
+        raise ValueError(
+            "A prior query needs the graph time: pass time_index (or t); there is no default."
+        )
+    return t
+
+
+
 def _top_k_prior_chord_ids(
     prev_state: BeatState,
     next_meter_id: int,
@@ -161,9 +181,13 @@ def _top_k_prior_chord_ids(
     context: Optional[PriorContext],
     vocabularies: Vocabularies,
     top_k: int = 3,
+    time_index: Optional[int] = None,
+    t: Optional[int] = None,
 ) -> Tuple[int, ...]:
-    if isinstance(prior, NullPrior):
-        return ()
+    if not supports_prior_target(prior, "chord"):
+        return ()  # complete-candidate scoring remains available
+
+    resolved_time = _resolve_query_time(time_index, t)
 
     anchor_head_id = _head_id("root", vocabularies)
     queries = tuple(
@@ -179,8 +203,9 @@ def _top_k_prior_chord_ids(
                 head_id=anchor_head_id,
                 groove_id=groove_id,
             ),
-            time_index=0,
+            time_index=resolved_time,
             context=context,
+            target_streams=("chord",),
         )
         for chord in vocabularies.chords
     )
@@ -510,6 +535,8 @@ def propose_chord_ids(
     vocabularies: Vocabularies,
     top_k_prior: int = 3,
     edo: Optional[int] = None,
+    t: Optional[int] = None,
+    time_index: Optional[int] = None,
     *,
     tonal_metric: TonalMetric | None = None,
 ) -> Tuple[int, ...]:
@@ -533,8 +560,19 @@ def propose_chord_ids(
 
     proposals.extend(
         _top_k_prior_chord_ids(
-            prev_state, next_meter_id, next_beat_in_bar, next_boundary_lvl, key_id,
-            next_role_id, groove_id, prior=prior, context=context, vocabularies=vocabularies, top_k=top_k_prior
+            prev_state,
+            next_meter_id,
+            next_beat_in_bar,
+            next_boundary_lvl,
+            key_id,
+            next_role_id,
+            groove_id,
+            prior=prior,
+            context=context,
+            vocabularies=vocabularies,
+            top_k=top_k_prior,
+            time_index=time_index,
+            t=t,
         )
     )
     return tuple(dict.fromkeys(proposals))
@@ -584,25 +622,28 @@ def propose_groove_ids(
     next_role_id: int,
     vocabularies: Vocabularies,
     section: Optional["PlanningSection"] = None,
+    *,
+    allowed_families: Optional[Tuple[str, ...]] = None,
 ) -> Tuple[int, ...]:
     prev_groove = _groove_token_by_id(prev_state.groove_id, vocabularies)
     next_role = vocabularies.roles.token_for_id(next_role_id).label
 
-    proposals = [prev_state.groove_id]
-    for groove in vocabularies.grooves:
+    grooves = tuple(g for g in vocabularies.grooves if allowed_families is None or g.family in allowed_families)
+    proposals = [prev_state.groove_id] if allowed_families is None or prev_groove.family in allowed_families else []
+    for groove in grooves:
         if groove.family == prev_groove.family:
             proposals.append(groove.id)
 
     if next_boundary_lvl > 0 or next_role in {"change", "cad"}:
         seen_families = {prev_groove.family}
-        for groove in vocabularies.grooves:
+        for groove in grooves:
             if groove.family not in seen_families:
                 proposals.append(groove.id)
                 seen_families.add(groove.family)
 
     if section is not None and section.groove_family:
         sec_family = section.groove_family
-        sec_grooves = [g.id for g in vocabularies.grooves if g.family == sec_family]
+        sec_grooves = [g.id for g in grooves if g.family == sec_family]
         if sec_grooves:
             proposals = sec_grooves + [g for g in proposals if g not in sec_grooves]
 
@@ -618,11 +659,12 @@ def _candidate_generator(
     key: RNGKey,
     edo: int,
     key_state: Optional[list[RNGKey]] = None,
+    time_index: Optional[int] = None,
     section_view: Optional[EdgeSectionView] = None,
     section: Optional[PlanningSection] = None,
     section_guided_proposals: bool = False,
-    t: Optional[int] = None,
     *,
+    t: Optional[int] = None,
     tonal_metric: TonalMetric | None = None,
     neighbor_cache: NeighborCache | None = None,
     boundary_cap: int = 3,
@@ -710,7 +752,10 @@ def _candidate_generator(
             if style.strict_phrase_grid and meter_id != prev_state.meter_id and bound_lvl < 2:
                 continue
             for role_id in _shuffled_prioritized(propose_role_ids(prev_state, meter_id, beat_in_bar, bound_lvl, vocabs, section=sec_arg), sec_role_ids):
-                for groove_id in _shuffled_prioritized(propose_groove_ids(prev_state, bound_lvl, role_id, vocabs, section=sec_arg), sec_groove_ids):
+                grooves = propose_groove_ids(
+                    prev_state, bound_lvl, role_id, vocabs, section=sec_arg, allowed_families=style.groove_families,
+                )
+                for groove_id in _shuffled_prioritized(grooves, sec_groove_ids):
                     for key_id in _shuffled_prioritized(
                         propose_key_ids(
                             prev_state, bound_lvl, role_id, vocabs,edo=edo,section=sec_arg,tonal_metric=tonal_metric
@@ -719,7 +764,8 @@ def _candidate_generator(
                     ):
                         chord_ids = ((form_chord_id,) if form_chord_id is not None else propose_chord_ids(
                             prev_state, key_id, meter_id, beat_in_bar, bound_lvl,
-                            role_id, groove_id, prior, context, vocabs, edo=edo, tonal_metric=tonal_metric
+                            role_id, groove_id, prior, context, vocabs, edo=edo,
+                            time_index=time_index, t=t, tonal_metric=tonal_metric,
                         ))
                         for chord_id in _shuffled_prioritized(chord_ids):
                             for head_id in _shuffled_prioritized(cache.head_ids(chord_id, meter_id, beat_in_bar, bound_lvl, role_id)):
@@ -840,7 +886,9 @@ def get_valid_next_states(
         key,
         resolved_edo,
         key_state,
-        neighbor_cache=neighbor_cache, boundary_cap=boundary_cap,
+        time_index=t,
+        neighbor_cache=neighbor_cache,
+        boundary_cap=boundary_cap,
         form_meter_id=form_meter_id,
         form_chord_id=form_chord_id,
         form_join=form_join,
@@ -904,14 +952,16 @@ def get_valid_next_states(
                     prev_state, m_id, b_in_bar, target_bnd, resolved_vocabs, section=sec_arg
                 ):
                     for g_id in propose_groove_ids(
-                        prev_state, target_bnd, r_id, resolved_vocabs, section=sec_arg
+                        prev_state, target_bnd, r_id, resolved_vocabs, section=sec_arg,
+                        allowed_families=resolved_style.groove_families,
                     ):
                         for k_id in propose_key_ids(
                             prev_state, target_bnd, r_id, resolved_vocabs, edo=resolved_edo, section=sec_arg
                         ):
                             for c_id in propose_chord_ids(
                                 prev_state, k_id, m_id, b_in_bar, target_bnd,
-                                r_id, g_id, resolved_prior, context, resolved_vocabs, edo=resolved_edo
+                                r_id, g_id, resolved_prior, context, resolved_vocabs,
+                                edo=resolved_edo, t=t, tonal_metric=tonal_metric,
                             ):
                                 for h_id in propose_head_ids(
                                     c_id, m_id, b_in_bar, target_bnd, r_id, resolved_vocabs
@@ -1000,7 +1050,6 @@ def get_valid_next_states(
     )
     # Only proposal work actually performed advances the supplied stream.
     return result, key_state[0]
-
 
 @dataclass(frozen=True)
 class MetricBoundCandidates:

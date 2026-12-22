@@ -55,7 +55,7 @@ from aimusic.progressive_rock import (
 from aimusic.render import render_midi
 from aimusic.render.midi_adapter import MidiRenderSettings
 from aimusic.render.package import write_render_package
-from aimusic.scoring.priors import NullPrior, Prior
+from aimusic.scoring.priors import NeuralPrior, NullPrior, Prior, validate_prior_compatibility
 from aimusic.scoring.projected_prior import ProjectedCountPrior
 from aimusic.scoring.tension import compare_tension_curves, realized_tension_curve, target_tension_curve
 from aimusic.theory.edo import EDO
@@ -97,6 +97,12 @@ class GenerateRequest:
     prior_bundle: Optional[str] = None
     prior: bool = True
     null_prior: bool = False
+    prior_genre: Optional[str] = None
+    prior_device: str = "cpu"
+    prior_dtype: str = "float32"
+    prior_batch_size: int = 32
+    prior_cache_size: int = 512
+    prior_on_unavailable: str = "error"
     lambda_data: float = 1.0
     lambda_gttm: float = 1.0
     head_motion: float = 0.0
@@ -418,6 +424,80 @@ def _load_sections_file(path: Path) -> tuple[PlanningSection, ...]:
     return tuple(sections)
 
 
+@dataclass(frozen=True)
+class _PriorSelection:
+    """The prior a run scores with, and what its bundle sets for planning."""
+
+    prior: Prior | None
+    genre: str | None
+    details: dict[str, object] = dataclasses.field(default_factory=lambda: {"mode": "algorithmic_neutral"})
+    memory_order: int = 1
+    bundle: NeuralPrior | None = None  # Loaded even with ``--no-prior``, which keeps its vocabulary.
+
+    @property
+    def trained(self) -> bool:
+        return self.bundle is not None and not isinstance(self.prior, NullPrior)
+
+
+def _select_prior(
+    req: GenerateRequest, bundle: str | None, *, preset_genre: str | None = None, edo: int | None = None,
+) -> _PriorSelection:
+    """Load ``bundle`` and settle the genre, memory order and ``--no-prior`` for one run."""
+    if not bundle:
+        return _PriorSelection(NullPrior() if req.null_prior or not req.prior else None, req.prior_genre)
+    if req.null_prior:
+        raise ValueError("--null-prior and --prior-bundle are mutually exclusive.")
+    from aimusic.ml.inference import InferenceConfig, describe_prior, load_trained_neural_prior
+
+    loaded = load_trained_neural_prior(bundle, edo=edo, inference=InferenceConfig(
+        device=req.prior_device, dtype=req.prior_dtype, batch_size=req.prior_batch_size,
+        cache_size=req.prior_cache_size, on_unavailable=req.prior_on_unavailable,
+    ))
+    genre = req.prior_genre
+    if not isinstance(loaded, NeuralPrior):  # Bundle missing, with ``--prior-on-unavailable neutral``.
+        return _PriorSelection(loaded, genre, describe_prior(loaded if req.prior else None))
+    assert loaded.manifest is not None
+    genres = loaded.manifest.genres
+    if genre is None:
+        genre = preset_genre if preset_genre in genres else None
+    elif not genres:
+        raise GenerationError(f"prior bundle '{bundle}' does not support genre conditioning (--prior-genre {genre!r}).")
+    elif genre not in genres:
+        raise GenerationError(f"unsupported prior genre {genre!r}; expected one of {genres}.")
+    if not req.prior:
+        return _PriorSelection(NullPrior(), genre, bundle=loaded)
+    return _PriorSelection(loaded, genre, describe_prior(loaded), loaded.manifest.memory_order or 1, loaded)
+
+
+def _match_vocabularies(
+    run: ResolvedRequest, style: StyleConfig, selection: _PriorSelection,
+) -> tuple[Prior | None, Vocabularies | None]:
+    """The prior and vocabularies to plan with, once the bundle is known to fit the run."""
+    bundle = selection.bundle
+    if bundle is None:
+        return selection.prior, None
+    trained = bundle.expected_vocabularies
+    assert trained is not None and bundle.manifest is not None
+    covered = (set(style.allowed_meters) <= trained.meters.label_map.keys()
+               and set(style.groove_families) <= {groove.family for groove in trained.grooves})
+    if run.arrangement != "fusion-prog":
+        if covered:
+            return selection.prior, trained
+        validate_prior_compatibility(bundle, bundle.manifest.memory_order or 1, run.edo,
+                                     build_default_vocabularies(style, edo=run.edo))
+        return selection.prior, None
+    trained_edo = len(trained.keys)
+    if not covered or bundle.manifest.expected_edo not in (None, trained_edo):
+        raise GenerationError(f"fusion-prog needs a compatible prior with {run.meter} and straight/syncopated grooves.")
+    if trained_edo == run.edo:
+        return selection.prior, trained
+    if run.edo == 19 and trained_edo == 12 and bundle.manifest.model_family == "jax_count_prior":
+        vocabularies = build_default_vocabularies(style, edo=run.edo)
+        projected = ProjectedCountPrior(bundle, vocabularies, trained)
+        return projected if selection.trained else selection.prior, vocabularies
+    raise GenerationError("prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.")
+
+
 def _generate_progressive_rock(
     req: GenerateRequest, sections: tuple[PlanningSection, ...] | None, *,
     drum_humanize: float, rough_mix_profile: Path | str | None,
@@ -434,23 +514,15 @@ def _generate_progressive_rock(
         raise GenerationError("track density must be in [0, 1].", exit_code=2)
     muted = frozenset(name for name, value in densities.items() if value == 0.0)
     tempo = DEFAULT_TEMPO if req.tempo_bpm is None else req.tempo_bpm
+    selection = _select_prior(req, req.prior_bundle, preset_genre="progressive_rock")
     vocab = None
-    prior = None
-    if req.prior_bundle:
-        try:
-            from aimusic.ml.bundle import load_vocabularies_json
-            from aimusic.ml.inference import load_trained_neural_prior
-            from aimusic.ml.midi_ingest import METER_GRID
-        except ImportError:
-            raise GenerationError("loading the trained prior requires JAX and Orbax in this Python environment.", exit_code=1)
-        bundle = Path(req.prior_bundle)
-        loaded_prior = load_trained_neural_prior(str(bundle))
-        if req.prior:
-            prior = loaded_prior
-        _, _, vocab = load_vocabularies_json(bundle / "vocabularies.json")
-        assert loaded_prior.manifest is not None
-        metadata = dict(loaded_prior.manifest.metadata)
-        if (loaded_prior.manifest.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
+    if selection.bundle is not None:
+        from aimusic.ml.midi_ingest import METER_GRID
+
+        vocab, trained = selection.bundle.expected_vocabularies, selection.bundle.manifest
+        assert vocab is not None and trained is not None
+        metadata = dict(trained.metadata)
+        if (trained.expected_edo != 12 or metadata.get("meter_grid") != METER_GRID
                 or not metadata.get("7/8_transitions", "").isdigit()
                 or int(metadata["7/8_transitions"]) <= 0
                 or not set(METERS).issubset(vocab.meters.label_map)
@@ -474,7 +546,7 @@ def _generate_progressive_rock(
             sigma_tension=req.sigma_tension,
         )
         arrangement = compose_progressive_rock(
-            RNGKey(req.seed), tempo_bpm=tempo, muted=muted, vocabularies=vocab, prior=prior,
+            RNGKey(req.seed), tempo_bpm=tempo, muted=muted, vocabularies=vocab, prior=selection.prior,
             harmony_name=req.harmony, form_beats=form_beats, rhythm_mode=rhythm_mode,
             motif_lead=motif_lead, section_targets=sections, prior_weights=weights,
             bridge_performance=req.bridge_performance is not False,
@@ -484,6 +556,7 @@ def _generate_progressive_rock(
             fill_mode=req.fill_mode, fill_humanize=drum_humanize,
             ensemble_groove=req.ensemble_groove,
             tension_phrasing=req.prog_tension_phrasing,
+            memory_order=selection.memory_order, genre=selection.genre,
         )
     except ValueError as exc:
         raise GenerationError(str(exc)) from exc
@@ -519,7 +592,9 @@ def _generate_progressive_rock(
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
                                  "beats": form_beats, "tempo_bpm": tempo, "muted_tracks": sorted(muted),
                                  "path_timebase": "meter-denominator-pulse", "path_pulses": pulse,
-                                 "prior_bundle": req.prior_bundle, "prior_type": "trained" if prior else "null",
+                                 "prior_bundle": req.prior_bundle, "prior": selection.details,
+                                 "prior_type": "trained" if selection.trained else "null",
+                                 **({"prior_genre": selection.genre} if selection.genre else {}),
                                  "track_instruments": mix,
                                  **({"ensemble_groove": True} if req.ensemble_groove else {}),
                                  **({"bridge_comping": arrangement.comping_report} if arrangement.comping_report else {}),
@@ -754,6 +829,13 @@ def generate(
         allowed_meters=(run.meter,),
         groove_families=("straight", "syncopated") if fusion_prog else (run.groove_family,),
     )
+    prior_bundle = run.prior_bundle
+    if (prior_bundle is None and not run.null_prior and run.edo == 12 and run.meter in ("4/4", "5/4", "7/4")
+            and set(style_config.groove_families) <= {"straight", "syncopated"}):
+        prior_bundle = "main_model"
+    selection = _select_prior(run, prior_bundle, preset_genre="jazz_fusion" if fusion_prog else None,
+                              edo=None if fusion_prog else run.edo)
+    prior, bundle_vocab = _match_vocabularies(run, style_config, selection)
     decode_config = DecodeConfig(
         decoder_style=run.decoder_style,
         humanize=not run.no_humanize,
@@ -778,6 +860,7 @@ def generate(
         proposal_budget=96 if fusion_prog else SBConfig().proposal_budget,
         max_horizon_per_solve=run.max_horizon_per_solve,
         section_guided_proposals=bool(run.section_guided_proposals),
+        memory_order=selection.memory_order,
     )
     prior_weights = PriorWeights(
         lambda_data=run.lambda_data,
@@ -804,39 +887,8 @@ def generate(
         sb_config=sb_config,
         edo=run.edo,
         sections=sections,
+        genre=selection.genre,
     )
-    prior_enabled = run.prior
-    prior: Prior | None = NullPrior() if run.null_prior else None
-    bundle_vocab = None
-    projected_prior = False
-    prior_bundle = run.prior_bundle
-    if prior_bundle:
-        try:
-            from aimusic.ml.inference import load_trained_neural_prior
-        except ImportError:
-            raise GenerationError("loading the trained prior requires JAX and Orbax in this Python environment.", exit_code=1)
-        loaded_prior = load_trained_neural_prior(prior_bundle)
-        prior = loaded_prior
-        if fusion_prog:
-            from aimusic.ml.bundle import load_vocabularies_json
-
-            _, _, trained_vocab = load_vocabularies_json(Path(prior_bundle) / "vocabularies.json")
-            assert loaded_prior.manifest is not None
-            trained_edo = len(trained_vocab.keys)
-            if (loaded_prior.manifest.expected_edo not in (None, trained_edo)
-                    or run.meter not in trained_vocab.meters.label_map
-                    or not {"straight", "syncopated"}.issubset({g.family for g in trained_vocab.grooves})):
-                raise GenerationError(f"fusion-prog needs a compatible prior with {run.meter} and straight/syncopated grooves.", exit_code=2)
-            if trained_edo == run.edo:
-                bundle_vocab = trained_vocab
-            elif run.edo == 19 and trained_edo == 12 and loaded_prior.manifest.model_family == "jax_count_prior":
-                bundle_vocab = build_default_vocabularies(style_config, edo=run.edo)
-                prior = ProjectedCountPrior(loaded_prior, bundle_vocab, trained_vocab)
-                projected_prior = True
-            else:
-                raise GenerationError("prior tuning must match the run or be a 12-EDO count prior for 19-EDO fusion.", exit_code=2)
-    if not prior_enabled:
-        prior = NullPrior()
     if component_config is not None and run.components is not None:
         raise ValueError("supply one component configuration, not both an object and a file.")
     track_instruments = _build_track_instruments(run.track_program, run.drum_track)
@@ -914,15 +966,18 @@ def generate(
                 "pitch_bend_range": run.pitch_bend_range,
                 "rendering_method": run.rendering_method,
                 "track_instruments": track_instruments,
-                **({"arrangement": "fusion-prog", "prior_bundle": prior_bundle} if fusion_prog else {}),
+                **({"arrangement": "fusion-prog"} if fusion_prog else {}),
+                **({"prior_bundle": prior_bundle} if prior_bundle or fusion_prog else {}),
                 **({"harmony": "autonomous", "harmonic_plan": harmonic_plan}
                    if autonomous else {"harmony": harmony_name} if harmony else {}),
                 **({"drum_mode": "fusion-contour"} if expressive_drums else {}),
                 **({"bass_kick_mode": bass_kick_mode, "pocket_ms": pocket_ms or 0.0} if bass_kick_mode else {}),
                 **({"fusion_flow": True} if flow else {}),
                 **({"final_chord": tonic} if finale else {}),
-                **({"prior_pitch_projection": "19-edo-to-12-edo"} if projected_prior and prior_enabled else {}),
-                "prior_type": "trained" if prior_bundle and prior_enabled else "null" if isinstance(prior, NullPrior) else "configured",
+                **({"prior_pitch_projection": "19-edo-to-12-edo"} if isinstance(prior, ProjectedCountPrior) else {}),
+                "prior": selection.details,
+                "prior_type": "trained" if selection.trained else "null" if isinstance(prior, NullPrior) else "configured",
+                **({"prior_genre": selection.genre} if selection.genre else {}),
                 "components": components.provenance,
             }
         ),

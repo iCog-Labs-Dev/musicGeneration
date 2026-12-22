@@ -1,0 +1,74 @@
+{
+  "manifest_version": 2,
+  "model_family": "symbolic_mlp",
+  "model_version": "1",
+  "factorization_mode": "factorized",
+  "token_streams": [
+    "meter",
+    "beat_position",
+    "boundary",
+    "key",
+    "chord",
+    "role",
+    "head",
+    "groove"
+  ],
+  "checkpoint_path": "weights.npz",
+  "checkpoint_sha256": "5183bb31ad78d988c2f6aacd10a35e85e917ca1358cbc8701f66a00e8d62a0c8",
+  "tokenizer_path": "vocabularies.json",
+  "tokenizer_sha256": "f046451c5d4d95c55667eff0453d15a7d3eac62f83a612ef7158669de2527edd",
+  "expected_edo": 12,
+  "memory_order": 1,
+  "supports_batch_scoring": true,
+  "max_batch_size": 128,
+  "metadata": [
+    [
+      "training_source",
+      "prog_rock_jazz_fusion_v1.0.zip"
+    ],
+    [
+      "training_transitions",
+      "105013"
+    ],
+    [
+      "seed",
+      "29"
+    ],
+    [
+      "epochs",
+      "24"
+    ],
+    [
+      "parent_checkpoint_sha256",
+      "28b0a1fe4100322228dffc5ca7e5d152ec565a6e9bfae8b38a6d8bb90bf4c44c"
+    ],
+    [
+      "parent_epochs",
+      "12"
+    ],
+    [
+      "archive_sha256",
+      "d2c8e7ab78501d4ea8947e15a5fc23c18d03d3175a7ecbaf7cb17531dfe2f050"
+    ],
+    [
+      "split",
+      "song_title_sha256_mod5_v1"
+    ],
+    [
+      "training_batch_size",
+      "256"
+    ],
+    [
+      "learning_rate",
+      "0.05"
+    ],
+    [
+      "meter_grid",
+      "denominator-v1"
+    ],
+    [
+      "stage_epochs",
+      "12"
+    ]
+  ]
+}

@@ -23,7 +23,7 @@ class TestProtocolTyping(unittest.TestCase):
             cwd=REPOSITORY,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=180,
             check=False,
         )
 

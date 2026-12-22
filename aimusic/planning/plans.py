@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, cast
 
 import numpy as np
 
@@ -24,7 +24,7 @@ from aimusic.core.rng import RNGKey, allocate_named_keys, random_unit
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
 from aimusic.core.component_types import RenderResult
 from aimusic.planning.protocols import CandidateGenerator
-from aimusic.planning.performance import Performance, PlayingState, expand_performance
+from aimusic.planning.performance import Performance, PlayingState, expand_performance, without_history
 from aimusic.core.vocab import TonalContext, Vocabularies, build_tonal_context
 from aimusic.planning.graph import EdgeScoreDiagnostics, SparseGraph, build_sparse_graph
 from aimusic.planning.endpoint_feasibility import (  # noqa: F401  (re-exported)
@@ -153,6 +153,7 @@ class MethodARunConfig:
     max_fallback_iterations: int = 100
     endpoint_interior_margin: float = 1e-2
     endpoint_marginal_tolerance: float = 1e-6
+    genre: Optional[str] = None
 
     def __post_init__(self) -> None:
         # Validates positivity and the tolerance relations in one place.
@@ -577,6 +578,7 @@ class MethodAPlanDiagnostics:
     endpoint_modifications: Tuple[str, ...] = ()
     endpoint_start_feasible_mass: Optional[float] = None
     endpoint_end_feasible_mass: Optional[float] = None
+    memory_order: int = 1
 
 
 @dataclass(frozen=True)
@@ -1088,7 +1090,8 @@ def _build_endpoint_distribution(
     sw = run_config.prior_weights.style_weights if run_config.prior_weights else SectionStyleWeights()
 
     groove_ids = list(_groove_anchor_ids(run_config.style_config, vocabularies))
-    if has_style_guidance and sec is not None and sec.groove_family and sw.groove_family > 0.0:
+    if (has_style_guidance and sec is not None and sec.groove_family in run_config.style_config.groove_families
+            and sw.groove_family > 0.0):
         sec_grooves = [g.id for g in vocabularies.grooves if g.family == sec.groove_family]
         if sec_grooves:
             groove_ids = list(dict.fromkeys(sec_grooves + groove_ids))
@@ -1538,6 +1541,7 @@ def build_method_a_graph(
         stitch_policy=stitch_policy,
         tonal_metric=tonal_metric,
         candidate_generator=candidate_generator,
+        genre=run_config.genre,
     )
     if performance is not None:
         graph = expand_performance(graph, performance, resolved_vocabs)
@@ -1603,9 +1607,9 @@ def run_method_a(
         policy=run_config.unreachable_policy,
         flow_tolerance=run_config.endpoint_flow_tolerance,
         max_fallback_iterations=run_config.max_fallback_iterations,
+        interior_margin=run_config.endpoint_interior_margin,
         marginal_tolerance=run_config.endpoint_marginal_tolerance,
         capacity_epsilon=run_config.endpoint_capacity_epsilon,
-        interior_margin=run_config.endpoint_interior_margin,
     )
     graph = solved.graph  # restricted: zero-mass boundary states and dead paths pruned
     resolution = solved.resolution
@@ -1699,8 +1703,8 @@ def run_method_a(
             section_name=sec.name,
             section_index=sec_idx,
             is_section_start=is_start,
-            source_state=edge.source,
-            target_state=edge.target,
+            source_state=without_history(edge.source),
+            target_state=without_history(edge.target),
             data_logp=float(edge_diag.data_logp),
             data_contribution=float(edge_diag.data_contribution),
             gttm_raw_features=dict(edge_diag.raw_feature_contributions),
@@ -1731,7 +1735,22 @@ def run_method_a(
             ) from exc
         trans_diags.append(diag)
 
-
+    path_edge_diagnostics = graph.diagnostics_for_path(path)
+    if resolved_sb.memory_order > 1:
+        path = tuple(without_history(state) for state in path)
+        path_edge_diagnostics = tuple(
+            replace(item, source=without_history(item.source), target=without_history(item.target))
+            for item in path_edge_diagnostics
+        )
+        if sampled_path is not None:
+            sampled_path = replace(
+                sampled_path,
+                path=path,
+                edges=tuple(replace(edge, source=without_history(edge.source),
+                                    target=without_history(edge.target)) for edge in sampled_path.edges),
+                debug=tuple({**item, "source": without_history(cast(BeatState, item["source"])),
+                             "target": without_history(cast(BeatState, item["target"]))} for item in sampled_path.debug),
+            )
     diagnostics = MethodAPlanDiagnostics(
         section_tags=tuple(section.name for section in endpoints.sections),
         target_tension_arcs=tuple(section.target_tension_arc for section in endpoints.sections),
@@ -1758,6 +1777,7 @@ def run_method_a(
         endpoint_modifications=resolution.modifications,
         endpoint_start_feasible_mass=start_mass.feasible_mass,
         endpoint_end_feasible_mass=end_mass.feasible_mass,
+        memory_order=resolved_sb.memory_order,
     )
     return MethodAPlanResult(
         run_config=run_config,
@@ -1772,7 +1792,7 @@ def run_method_a(
         path_score=path_score,
         sampled_path=sampled_path,
         diagnostics=diagnostics,
-        path_edge_diagnostics=graph.diagnostics_for_path(path),
+        path_edge_diagnostics=path_edge_diagnostics,
         timeline=timeline,
         start_mass=start_mass,
         end_mass=end_mass,
@@ -1938,10 +1958,9 @@ def run_section_wise(
                 ([0] if index > 0 else []) + ([horizon - 1] if index < len(sections) - 1 else [])
             )))
             context = PriorContext(section_name=section.name, metadata=(
-                ("section_index", str(index)), ("section_start", str(section.start_time)),
-                ("section_end", str(section.end_time)),
-                ("boundary_level", str(section.boundary_level)),
-                ("target_tension_arc", repr(section.target_tension_arc)),
+                ("section_index", str(index)),
+                ("section_count", str(len(sections))),
+                ("section_boundary_level", str(section.boundary_level)),
             ))
             stream_id = f"section.{index}.{section.name}"
             graph, _ = build_sparse_graph(
@@ -1960,6 +1979,7 @@ def run_section_wise(
                 stitch_policy=StitchPolicy(run_config.plan_config.stitching, vocabs,
                                           run_config.edo, edge_times),
                 preserve_start_support=True,
+                genre=run_config.genre,
             )
             pending.append((section, graph, local_sb, stream_id))
         except (ValueError, RuntimeError) as exc:
@@ -2163,8 +2183,8 @@ def run_section_wise(
                 section_name=sec.name,
                 section_index=sec_idx,
                 is_section_start=is_start,
-                source_state=edge.source,
-                target_state=edge.target,
+                source_state=without_history(edge.source),
+                target_state=without_history(edge.target),
                 data_logp=float(edge_diag.data_logp),
                 data_contribution=float(edge_diag.data_contribution),
                 gttm_raw_features=dict(edge_diag.raw_feature_contributions),
@@ -2184,7 +2204,7 @@ def run_section_wise(
                 target_groove_energy=edge_diag.target_groove_energy,
                 realized_groove_energy=edge_diag.realized_groove_energy,
                 final_log_weight=float(edge.log_weight),
-                right_context_states=tuple(edge_diag.right_contexts),
+                right_context_states=tuple(without_history(s) for s in edge_diag.right_contexts),
             )
             try:
                 diag.verify_decomposition(tol=1e-9)
@@ -2225,11 +2245,18 @@ def run_section_wise(
         ),
         endpoint_start_feasible_mass=results[0].start_mass.feasible_mass,
         endpoint_end_feasible_mass=results[-1].end_mass.feasible_mass,
+        memory_order=sb_config.memory_order,
     )
     edge_diagnostics = tuple(
         replace(item, time_index=item.time_index + result.section.start_time)
         for result in results for item in result.graph.diagnostics_for_path(result.path)
     )
+    if sb_config.memory_order > 1:
+        combined = tuple(without_history(state) for state in combined)
+        edge_diagnostics = tuple(
+            replace(item, source=without_history(item.source), target=without_history(item.target))
+            for item in edge_diagnostics
+        )
     effective_endpoints = MethodAEndpoints(
         pi0=results[0].start_mass.effective,
         piT=replace(

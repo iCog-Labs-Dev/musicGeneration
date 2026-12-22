@@ -112,6 +112,6 @@ No ablation cell has a matching `full` cell yet.
 - Endpoint-distribution evaluation is a correctness/fidelity check of Method A at small horizons (8/16 beats here), not a long-form quality benchmark; calibration compares repeated samples from one solved bridge and says nothing about MAP paths.
 - Method B start-middle-return planning (MUS-18): not implemented in `plans.py`; no A/B comparison.
 - Section-wise SB with soft stitching (MUS-16): not implemented; no monolithic vs section-wise comparison.
-- Factorized corpus NGramPrior (MUS-26) and a trained neural prior (MUS-27): `trained_prior` reports an explicit `prior_unavailable` failure unless a bundle is configured.
+- The `trained_prior` condition (MUS-27) reports `prior_unavailable` unless a bundle is configured.
 - Proposal recall (needs an exhaustive-search reference; see `scripts/benchmark_proposal_budget.py`), decoder-density ablation, ordinary Markov/Viterbi baselines, and the musical-structure metrics (cadence, motif recurrence, voice leading, groove continuity) are Milestone 2.
 - Listening-test package: Milestone 3.

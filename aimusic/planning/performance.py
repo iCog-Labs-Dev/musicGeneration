@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from math import log
 
-from aimusic.core.core_types import BeatState, Edge, Layer, ScoreSection
+from aimusic.core.core_types import AugmentedBeatState, BeatState, Edge, Layer, ScoreSection, musical_state
 from aimusic.core.rng import RNGKey
 from aimusic.core.vocab import Vocabularies
 from aimusic.planning.fusion_lead_form import FusionLeadSection, schedule_lead_form
@@ -82,6 +82,29 @@ class PlayingState(BeatState):
 
     def to_dict(self, vocabularies=None):
         return {**super().to_dict(vocabularies), "motif": self.motif}
+
+
+@dataclass(frozen=True, kw_only=True)
+class AugmentedPlayingState(AugmentedBeatState):
+    motif: str
+
+    def to_dict(self, vocabularies=None):
+        return {**super().to_dict(vocabularies), "motif": self.motif}
+
+
+def with_motif(state: BeatState, motif: str) -> BeatState:
+    if isinstance(state, AugmentedBeatState):
+        return AugmentedPlayingState(**vars(state), motif=motif)
+    return PlayingState(**vars(state), motif=motif)
+
+
+def without_history(state: BeatState) -> BeatState:
+    """Keep the chosen performance motif when projecting an order-k graph path."""
+    if isinstance(state, AugmentedPlayingState):
+        return PlayingState(**vars(musical_state(state)), motif=state.motif)
+    if isinstance(state, AugmentedBeatState):
+        return musical_state(state)
+    return state
 
 
 def _fusion_flow(pulses, segments, key):
@@ -211,7 +234,7 @@ def performance_form(
 
 
 def motif_for(state: BeatState, pulse: Pulse, vocab: Vocabularies) -> str:
-    if isinstance(state, PlayingState):
+    if isinstance(state, (PlayingState, AugmentedPlayingState)):
         return state.motif
     if not pulse.density or not pulse.limit or not pulse.gate or vocab.heads.token_for_id(state.head_id).label == "rest":
         return "space"
@@ -282,7 +305,7 @@ def expand_performance(graph: SparseGraph, form: Performance, vocab: Vocabularie
             current = {s: ((s, 0.),) for s in layer}
         else:
             p = form.pulses[t + 1]
-            current = {s: tuple((PlayingState(**vars(s), motif=m), cost)
+            current = {s: tuple((with_motif(s, m), cost)
                                 for m, cost in _choices(s, p, form.genre, vocab)) for s in layer}
         layers.append(Layer(t + 1, tuple(s for choices in current.values() for s, _ in choices)))
         lifted, details = [], []

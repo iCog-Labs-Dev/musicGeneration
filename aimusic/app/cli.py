@@ -142,6 +142,15 @@ def handle_inspect(args: argparse.Namespace) -> None:
             print(f"{label}  {report[observed]} / {report[planned]}")
         print("Motifs  " + ", ".join(f"{k} {v}" for k, v in report["motifs"].items()))
 
+    config = data.get("config")
+    prior_info = config.get("prior") if isinstance(config, dict) else None
+    if isinstance(prior_info, dict) and prior_info.get("mode"):
+        print(f"Prior mode:  {prior_info['mode']}")
+        if prior_info.get("model_family"):
+            print(f"Prior model: {prior_info['model_family']} {prior_info.get('model_version', '')}".rstrip())
+        if prior_info.get("reason"):
+            print(f"Prior status: {prior_info['reason']}")
+
     # --- Structural Timelines ---
     structure = data.get("structure", {})
     _print_timeline("Key Timeline", structure.get("key_timeline", []))
@@ -322,7 +331,8 @@ def main() -> None:
     gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
-    gen_parser.add_argument("--meter", choices=DEFAULT_METER_SIGNATURES, default="4/4")
+    gen_parser.add_argument("--meter", choices=(*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8"),
+                            default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")
@@ -413,8 +423,15 @@ def main() -> None:
         "--prior-bundle",
         type=str,
         default=None,
-        help="Path to a trained prior artifact bundle (requires optional [ml] extra).",
+        help="Select main_model (default for compatible 12-EDO runs), prog_rock_jazz_fusion_order2_epoch24, corpus_12edo_o2_genre, corpus_19edo_o2_genre, or a bundle directory.",
     )
+    gen_parser.add_argument("--prior-device", choices=("cpu",), default="cpu")
+    gen_parser.add_argument("--prior-dtype", choices=("float32", "float64"), default="float32")
+    gen_parser.add_argument("--prior-batch-size", type=int, default=32)
+    gen_parser.add_argument("--prior-cache-size", type=int, default=512)
+    gen_parser.add_argument("--prior-on-unavailable", choices=("error", "neutral"), default="error")
+    gen_parser.add_argument("--prior-genre", type=str, default=None,
+                            help="Optional genre label for genre-conditioned neural priors (e.g. jazz_fusion, progressive_rock).")
     gen_parser.add_argument("--prior", action=argparse.BooleanOptionalAction, default=True,
                             help="Use trained prior scores. --no-prior keeps the configured vocabulary for comparisons.")
     gen_parser.add_argument("--rough-mix", action=argparse.BooleanOptionalAction, default=None,
@@ -451,7 +468,13 @@ def main() -> None:
     midi_parser.set_defaults(func=handle_render_midi)
 
     args = parser.parse_args()
-    args.func(args)
+    if args.command == "generate":
+        try:
+            args.func(args)
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        args.func(args)
 
 if __name__ == "__main__":
     main()

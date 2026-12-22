@@ -1219,7 +1219,8 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                     with gr.Column(min_width=160):
                         advanced |= {
                             "prior": gr.Checkbox(label="prior", value=True, info="Off = --no-prior."),
-                            "prior_bundle": gr.Textbox(label="prior-bundle", placeholder="path to a trained bundle"),
+                            "prior_bundle": gr.Textbox(label="prior-bundle", placeholder="auto",
+                                                         info="Packaged bundle name or a folder."),
                         }
                         advanced |= {
                             name: gr.Number(label=name.replace("_", "-"), value=value, minimum=0)
