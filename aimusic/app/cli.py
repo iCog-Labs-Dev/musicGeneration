@@ -6,6 +6,7 @@ from typing import Any
 
 from aimusic.app.components import ComponentConfig, create_components, load_component_config
 from aimusic.app.generation import (
+    METER_CHOICES,
     GenerateRequest,
     GenerationError,
     _build_edo,
@@ -18,7 +19,7 @@ from aimusic.core.component_types import RenderRequest
 from aimusic.core.config import MicrotonalRendering
 from aimusic.core.core_types import Score, ScoreValidationError
 from aimusic.core.protocols import ScoreDecoder, ScoreRenderer, TonalMetric
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES
 from aimusic.fusion_prog import FUSION_BASS_KICK_MODES
 from aimusic.harmony import HARMONY_CHARTS
 from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES
@@ -331,8 +332,7 @@ def main() -> None:
     gen_parser.add_argument("--beats", type=int, help="Quarter-note beats (default: 8, or 174 for progressive-rock).")
     gen_parser.add_argument("--sections", nargs="+", help="Ordered section names; enables one SB solve per section.")
     gen_parser.add_argument("--max-horizon-per-solve", type=int, help="Maximum beat transitions in any one graph/SB solve.")
-    gen_parser.add_argument("--meter", choices=(*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8"),
-                            default="4/4")
+    gen_parser.add_argument("--meter", choices=METER_CHOICES, default="4/4")
     gen_parser.add_argument("--groove-family", choices=DEFAULT_GROOVE_FAMILIES, default="straight")
     gen_parser.add_argument("--tempo-bpm", type=float, help="Tempo (default: 120, or 110 for progressive-rock).")
     gen_parser.add_argument("--sample-path", action="store_true")
