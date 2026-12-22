@@ -70,7 +70,9 @@ class TestUiControls(unittest.TestCase):
             "method": "b", "loop_midpoint": 3, "sections": "", "sections_file": None,
             "max_horizon_per_solve": 4, "strict_phrase_grid": True, "section_guided_proposals": True,
             "decoder_style": "natural", "no_humanize": True, "swing_ratio": 0.6, "subbeats_per_beat": 2,
-            "drum_humanize": 0.3, "base_tuning": 2, "rough_mix": "off", "prior": False, "prior_bundle": "",
+            "drum_humanize": 0.3, "base_tuning": 2, "rough_mix": "off", "prior": False, "prior_bundle": "auto",
+            "prior_genre": "jazz_fusion", "prior_on_unavailable": "neutral", "prior_dtype": "float64",
+            "prior_batch_size": 16, "prior_cache_size": 0,
             "head_motion": 0.1, "phrase_periodicity": 0.2, "harmonic_rhythm": 0.3,
             "lambda_target_tension": 0.4, "lambda_groove_energy": 0.5, "lambda_section_style": 0.6,
             "sigma_tension": 0.7, "arrangement": "fusion-prog", "harmony_mode": "autonomous",
@@ -89,6 +91,8 @@ class TestUiControls(unittest.TestCase):
             "max_horizon_per_solve": 4, "strict_phrase_grid": True, "section_guided_proposals": True,
             "decoder_style": "natural", "no_humanize": True, "swing_ratio": 0.6, "subbeats_per_beat": 2,
             "drum_humanize": 0.3, "base_tuning": 2, "rough_mix": False, "prior": False, "prior_bundle": None,
+            "prior_genre": "jazz_fusion", "prior_on_unavailable": "neutral", "prior_dtype": "float64",
+            "prior_batch_size": 16, "prior_cache_size": 0,
             "head_motion": 0.1, "phrase_periodicity": 0.2, "harmonic_rhythm": 0.3,
             "lambda_target_tension": 0.4, "lambda_groove_energy": 0.5, "lambda_section_style": 0.6,
             "sigma_tension": 0.7, "arrangement": "fusion-prog", "harmony_mode": "autonomous", "harmony": None,
@@ -145,6 +149,21 @@ class TestUiControls(unittest.TestCase):
                                  "MPE", 34, 5, 88, ["drums"])
         with self.assertRaisesRegex(ValueError, "swing-ratio must be finite"):
             ui._normalize_inputs(*BASE_INPUTS, swing_ratio="inf")
+
+    def test_new_meter_and_packaged_genre_prior_generate(self) -> None:
+        import ui
+        from aimusic.ml.inference import PACKAGED_BUNDLES
+
+        self.assertLessEqual(set(ui.PRIOR_BUNDLES), set(PACKAGED_BUNDLES))
+        self.assertIn("7/8", ui.METER_CHOICES)
+        params = ui._normalize_inputs(11, 4, 12, "7/8", *BASE_INPUTS[4:], prior_bundle="corpus_12edo_o2_genre",
+                                      prior_genre="jazz_fusion")
+        with tempfile.TemporaryDirectory() as folder, patch.object(ui, "OUTPUT_DIR", Path(folder)):
+            result = ui._generate_artifacts(params)
+            config = json.loads(result.manifest_path.read_text(encoding="utf-8"))["config"]
+            summary = ui._score_summary(result.score_path, result.manifest_path)
+        self.assertEqual((config["meter"], config["prior_genre"]), ("7/8", "jazz_fusion"))
+        self.assertIn("- Prior: trained", summary)
 
     def test_custom_section_names_drive_section_wise_planning(self) -> None:
         import ui
