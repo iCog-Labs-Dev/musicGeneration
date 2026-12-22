@@ -25,6 +25,7 @@ import numpy as np
 from aimusic.app.components import ComponentConfig, load_component_config
 from aimusic.app.generation import (
     FUSION_DRUM_HUMANIZE,
+    METER_CHOICES,
     GenerateRequest,
     GenerationResult,
     generate,
@@ -32,7 +33,7 @@ from aimusic.app.generation import (
 )
 from aimusic.core.config import MicrotonalRendering
 from aimusic.core.protocols import ScoreRenderer, ScoreDecoder, TonalMetric
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES, DEFAULT_METER_SIGNATURES
+from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES
 from aimusic.evaluation.ui import build_evaluation_page
 from aimusic.fusion_prog import FUSION_BASS_KICK_MODES
 from aimusic.harmony import HARMONY_CHARTS
@@ -217,6 +218,10 @@ LEAD_MODES: dict[str, dict[str, Any]] = {
     **{f"fusion-vocabulary: {mode}": {"fusion_vocabulary": mode} for mode in FUSION_VOCABULARY_MODES},
 }
 ARRANGEMENTS = ("default", "fusion-prog", "progressive-rock")
+# Suggestions only: both fields also accept other text (a bundle folder, another bundle's genre).
+PRIOR_BUNDLES = ("main_model", "prog_rock_jazz_fusion_order2_epoch24", "corpus_12edo_o2_genre",
+                 "corpus_19edo_o2_genre")
+PRIOR_GENRES = ("jazz_fusion", "progressive_rock")
 
 # `GenerateRequest` fields the form sets beyond the main inputs, with their validators.
 # Keys are request field names, so labels and manifests line up with `cli generate` flags.
@@ -240,6 +245,11 @@ ADVANCED_INPUTS: dict[str, Callable[[str, Any], Any]] = {
     # Prior.
     "prior": _as_bool,
     "prior_bundle": _optional(lambda _label, value: str(value).strip()),
+    "prior_genre": _optional(lambda _label, value: str(value).strip()),
+    "prior_on_unavailable": _as_choice("error", "neutral"),
+    "prior_dtype": _as_choice("float32", "float64"),
+    "prior_batch_size": partial(_as_int, minimum=1),
+    "prior_cache_size": partial(_as_int, minimum=0),
     "head_motion": _as_positive_or_zero_float,
     "phrase_periodicity": _as_positive_or_zero_float,
     "harmonic_rhythm": _as_positive_or_zero_float,
@@ -890,11 +900,14 @@ def _score_summary(score_path: Path, manifest_path: Path) -> str:
     meters = dict.fromkeys(f"{s['numerator']}/{s['denominator']}" for s in score_data.get("sections", []))
     meter = ", ".join(meters) or manifest_data.get("config", {}).get("meter", "unknown")
     arrangement = manifest_data.get("config", {}).get("arrangement")
+    prior = manifest_data.get("config", {}).get("prior", {})
+    prior_text = " ".join(str(prior[key]) for key in ("mode", "model_family", "model_version") if prior.get(key))
 
     return (
         f"### Analysis{f' ({arrangement})' if arrangement else ''}\n"
         f"- Tempo: {tempo_bpm:g} BPM\n"
         f"- Meter: {meter}\n"
+        f"- Prior: {prior_text or 'unknown'}\n"
         f"- Track count: {len(track_counts)}\n"
         f"- Duration: {duration_seconds:.2f}s ({duration_beats:.2f} beats)"
     )
@@ -1066,7 +1079,7 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
             edo = gr.Number(label="edo", value=12, precision=0)
             meter = gr.Dropdown(
                 label="meter",
-                choices=list(DEFAULT_METER_SIGNATURES),
+                choices=list(METER_CHOICES),
                 value="4/4",
                 allow_custom_value=True,
             )
@@ -1219,8 +1232,18 @@ with gr.Blocks(title="MIDI Generator", fill_height=True) as demo:
                     with gr.Column(min_width=160):
                         advanced |= {
                             "prior": gr.Checkbox(label="prior", value=True, info="Off = --no-prior."),
-                            "prior_bundle": gr.Textbox(label="prior-bundle", placeholder="auto",
-                                                         info="Packaged bundle name or a folder."),
+                            "prior_bundle": gr.Dropdown([AUTO, *PRIOR_BUNDLES], value=AUTO, label="prior-bundle",
+                                                        allow_custom_value=True,
+                                                        info="Packaged bundle, or type a folder path."),
+                            "prior_genre": gr.Dropdown([AUTO, *PRIOR_GENRES], value=AUTO, label="prior-genre",
+                                                       allow_custom_value=True,
+                                                       info="Needs a bundle trained with genres (corpus_…_genre)."),
+                            "prior_on_unavailable": gr.Radio(["error", "neutral"], value="error",
+                                                             label="prior-on-unavailable",
+                                                             info="Neutral = run without a missing bundle."),
+                            "prior_dtype": gr.Radio(["float32", "float64"], value="float32", label="prior-dtype"),
+                            "prior_batch_size": gr.Number(label="prior-batch-size", value=32, precision=0),
+                            "prior_cache_size": gr.Number(label="prior-cache-size", value=512, precision=0),
                         }
                         advanced |= {
                             name: gr.Number(label=name.replace("_", "-"), value=value, minimum=0)
