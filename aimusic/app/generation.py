@@ -27,7 +27,7 @@ from aimusic.core.core_types import BeatState, Score, ScoreSection
 from aimusic.core.diagnostics import RunManifest, SBDiagnostics, StructuralDiagnostics, TimelineEvent
 from aimusic.core.protocols import ScoreDecoder, ScoreRenderer, TonalMetric
 from aimusic.core.rng import RNGKey
-from aimusic.core.vocab import Vocabularies, build_default_vocabularies
+from aimusic.core.vocab import DEFAULT_METER_SIGNATURES, Vocabularies, build_default_vocabularies
 from aimusic.fusion_prog import arrange_fusion_prog, fusion_track_mix
 from aimusic.harmony import HARMONY_CHARTS, HarmonyChord, harmony_pulses
 from aimusic.performance import audit_performance
@@ -72,6 +72,8 @@ class GenerationError(ValueError):
         super().__init__(message)
         self.exit_code = exit_code
 
+# The meters a run can ask for, shared by the CLI flag and the UI dropdown.
+METER_CHOICES = (*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8")
 
 @dataclass(frozen=True)
 class GenerateRequest:
