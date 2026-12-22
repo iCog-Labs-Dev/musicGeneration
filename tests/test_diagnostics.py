@@ -98,6 +98,8 @@ class TestDiagnostics(unittest.TestCase):
         mock_solution.trace.converged = True
         mock_solution.trace.final_max_delta = 1e-6
         
+        mock_solution.problem.sb_config.memory_order = 3
+        mock_solution.problem.sb_config.max_histories_per_state = 2
         mock_solution.problem.diagnostics.layer_sizes = (5, 10, 5)
         mock_solution.problem.diagnostics.zero_outdegree_count = 2
         mock_solution.problem.diagnostics.zero_indegree_count = 1
@@ -115,6 +117,8 @@ class TestDiagnostics(unittest.TestCase):
         #Verify Basic Stats
         self.assertEqual(stats.iterations_run, 42)
         self.assertTrue(stats.converged)
+        self.assertEqual(stats.to_dict()["memory_order"], 3)
+        self.assertEqual(stats.to_dict()["max_histories_per_state"], 2)
         self.assertEqual(stats.final_max_delta, 1e-6)
         self.assertEqual(stats.layer_sizes, [5, 10, 5])
         self.assertEqual(stats.pruned_nodes, 3) # 2 out + 1 in

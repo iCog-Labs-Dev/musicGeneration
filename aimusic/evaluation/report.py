@@ -22,8 +22,7 @@ MUS15_DISTRIBUTION = (
 
 DEFERRED = (
     "Method B start-middle-return planning (MUS-18): not implemented in `plans.py`; no A/B comparison.",
-    "Factorized corpus NGramPrior (MUS-26) and a trained neural prior (MUS-27): `trained_prior` "
-    "reports an explicit `prior_unavailable` failure unless a bundle is configured.",
+    "The `trained_prior` condition (MUS-27) reports `prior_unavailable` unless a bundle is configured.",
     "Proposal recall (needs an exhaustive-search reference; see `scripts/benchmark_proposal_budget.py`), "
     "decoder-density ablation, ordinary Markov/Viterbi baselines, and the musical-structure metrics "
     "(cadence, motif recurrence, voice leading, groove continuity) are Milestone 2.",

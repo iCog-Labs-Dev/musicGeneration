@@ -15,7 +15,7 @@ are zero-based. Use the same seed (default **11**) for all controlled sources.
 | Source | Producer | Current musical intent |
 |---|---|---|
 | Eight-bar 12-EDO arrangement | `aimusic.audio.demo_sources fixture-12` | 16 s; drums/bass/comping/lead = 96/16/48/64 notes (224 total); programs 0/33/0/81, channels 9/0/1/2. |
-| Fresh 12-EDO passage | Existing **Method A planner + decoder** CLI, seed **29**, **8 beats**, default MAP path | 4 s; bass/comping/drums/lead = 7/24/14/5 notes (50 total); programs 33/4/0/81, channels 1/2/9/3. Retain the RenderPackage. |
+| Fresh 12-EDO passage | Existing **Method A planner + decoder** CLI, seed **11**, **4 beats**, default MAP path | 2 s; programs 33/4/0/81 and channels 1/2/9/3. Retain the RenderPackage and compare exported MIDI counts with its `score.json`. |
 | Eight-bar 19-EDO reference | `demo_sources reference-19` | 16 s; monophonic lead projection of the shared score; 64 notes and 64 windows, one lead track, channel 5, program 81. |
 | Eight-bar 19-EDO arrangement | `demo_sources multitrack-19` | 16 s; the same 224 logical notes and 96/16/48/64 role counts as fixture-12; programs 0/33/0/81, drums channel 9, bass 1, comping 2–4, lead 5. |
 

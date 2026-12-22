@@ -80,11 +80,11 @@ class TestSparseGraphBuilder(unittest.TestCase):
                 )
 
     def test_endpoint_heuristic_is_computed_once_per_candidate_per_layer(self):
-        with patch.object(graph_module, "_pruning_score", wraps=graph_module._pruning_score) as heuristic:
+        with patch.object(graph_module, "_remaining_endpoint_cost", wraps=graph_module._remaining_endpoint_cost) as heuristic:
             build_sparse_graph(self.start_layer, self.end_layer, 3, sb_config=self.sb_config,
                                style_config=self.style, vocabularies=VOCABS, key=RNGKey(42),
                                d_max=self.sb_config.d_max)
-        keys = [(call.args[0], call.args[2]) for call in heuristic.call_args_list]
+        keys = [(call.args[0], call.args[1]) for call in heuristic.call_args_list]
         self.assertGreater(len(keys), 0)
         self.assertEqual(len(keys), len(set(keys)))
 

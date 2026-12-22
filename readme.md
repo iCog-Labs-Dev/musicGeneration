@@ -676,7 +676,7 @@ musicGeneration/
 | `aimusic.theory.edo` | EDO pitch math, pitch-class operations, and microtonal helper functions. |
 | `aimusic.theory.tonal` | Tonal-system definitions, chord templates, tonal distances, and harmonic utilities. |
 | `aimusic.scoring.gttm_features` | GTTM-inspired feature functions and weighted structural-energy computation. |
-| `aimusic.scoring.priors` | Prior model interfaces, including `NullPrior`, placeholder `NeuralPrior`, manifests, and prior scoring utilities. |
+| `aimusic.scoring.priors` | Prior model interfaces, including `NullPrior`, `NeuralPrior`, manifests, and prior scoring utilities. |
 | `aimusic.scoring.rhythm_features` | Rhythm-related scoring helpers and compatibility layer over beat-state scoring. |
 | `aimusic.planning.candidates` | Candidate proposal and hard-gating logic for valid beat-level states. |
 | `aimusic.planning.protocols` | Typed candidate-generator interface with the existing proposal inputs and result/key pair. |
@@ -708,8 +708,7 @@ The current implementation progress is tracked below.
   - [x] 12-EDO direct mapping implemented.
   - [x] 19-EDO MPE rendering and cent-accuracy validation implemented.
   - [x] MTS bulk tuning dump rendering and frequency validation implemented.
-- [ ] Add the placeholder `NeuralPrior` seam and artifact contract.
-- [ ] Integrate the external neural prior implementation when available.
+- [x] Add the `NeuralPrior` interface and a trained [symbolic neural checkpoint](docs/neural-symbolic-prior.md) (REQ-07).
 - [ ] Add section-wise Schrödinger Bridge generation and richer diagnostics.
 
 ---

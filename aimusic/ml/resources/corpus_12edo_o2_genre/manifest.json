@@ -1,0 +1,78 @@
+{
+  "manifest_version": 2,
+  "model_family": "symbolic_mlp",
+  "model_version": "1",
+  "factorization_mode": "factorized",
+  "token_streams": [
+    "meter",
+    "beat_position",
+    "boundary",
+    "key",
+    "chord",
+    "role",
+    "head",
+    "groove"
+  ],
+  "checkpoint_path": "weights.npz",
+  "checkpoint_sha256": "06f57774c37dd30d71234478f896c4f304ba38df9060b13c2045a9da1b12c84b",
+  "tokenizer_path": "vocabularies.json",
+  "tokenizer_sha256": "2c5b2af0a8ecc839936beb2b286b36c8265d9e97c37da14676163c92e83a1f9e",
+  "expected_edo": 12,
+  "memory_order": 2,
+  "supports_batch_scoring": true,
+  "max_batch_size": 128,
+  "metadata": [
+    [
+      "training_source",
+      "corpus_split:train"
+    ],
+    [
+      "training_transitions",
+      "111617"
+    ],
+    [
+      "seed",
+      "17"
+    ],
+    [
+      "epochs",
+      "25"
+    ],
+    [
+      "hidden_width",
+      "64"
+    ],
+    [
+      "batch_size",
+      "512"
+    ],
+    [
+      "learning_rate",
+      "0.01"
+    ],
+    [
+      "meter_grid",
+      "denominator-v1"
+    ],
+    [
+      "7/8_transitions",
+      "1640"
+    ],
+    [
+      "genre_dropout",
+      "0.15"
+    ],
+    [
+      "dataset_split_file",
+      "req07-corpus-splits.json"
+    ],
+    [
+      "dataset_split_sha256",
+      "e91b3d88fa109f038eb1502f10ac149c6b2c6575173c4dda11670237ee9e346d"
+    ]
+  ],
+  "genres": [
+    "jazz_fusion",
+    "progressive_rock"
+  ]
+}

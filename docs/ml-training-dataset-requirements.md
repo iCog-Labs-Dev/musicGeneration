@@ -22,8 +22,9 @@ MIDI corpus directory
 
 Each **transition example** mirrors Method A prior context:
 
-- **History length:** 1 prior beat
-- **Future hint length:** 1 upcoming beat
+- **History length:** 1 beat, the current source event
+- **Future hints:** empty by default. Endpoint-conditioned examples can carry
+  the terminal beat on earlier transitions and omit it on the terminal prediction.
 - **Factorization:** `PriorFactorization.FACTORIZED` (independent per-stream tables)
 
 The trained artifact bundle stores:

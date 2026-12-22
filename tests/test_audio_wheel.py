@@ -9,7 +9,6 @@ from packaging.requirements import Requirement
 from email import message_from_bytes
 from zipfile import ZipFile
 import shutil
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -20,6 +19,7 @@ import yaml
 
 from aimusic.audio.showcase_archive import assemble_archive
 from aimusic.audio.showcase_model import DEPENDENCIES
+from tests.audio_subprocess import run_audio_test_command
 from tests.test_audio_showcase_archive import payloads
 from tests.test_audio_review_matrix import synthetic_renderer
 
@@ -40,10 +40,8 @@ class TestAudioWheel(unittest.TestCase):
                    if key not in {"PYTHONPATH", "PYTHONHOME"}}
 
             def run(*args: str) -> None:
-                result = subprocess.run(
-                    [sys.executable, *args], cwd=root, env=env,
-                    text=True, capture_output=True, timeout=120,
-                )
+                result = run_audio_test_command([sys.executable, "-X", "utf8", *args],
+                                                cwd=root, env=env, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
             run("-I", "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
@@ -148,18 +146,19 @@ class TestAudioWheel(unittest.TestCase):
                 print('installed wheel profiles and self-contained listening review OK')
                 """), str(installed), str(REPO_ROOT))
             # Exercise the installed module command and real preview CLI with
-            # host audio dependencies, still without checkout/editable aimusic.
+            # copied audio dependencies, still without checkout/editable aimusic.
             run("-I", "-S", "-c", textwrap.dedent("""\
                 import os
                 import runpy
                 import sys
                 from pathlib import Path
-                installed, checkout = map(Path, sys.argv[1:])
+                installed, checkout = map(Path, sys.argv[1:3])
                 sys.path.insert(0, str(installed))
                 assert 'PYTHONPATH' not in os.environ
+                assert not Path.cwd().is_relative_to(checkout)
                 assert all(not Path(p).resolve().is_relative_to(checkout) for p in sys.path)
                 import aimusic
-                assert Path(aimusic.__file__).is_relative_to(installed)
+                assert Path(aimusic.__file__).resolve().is_relative_to(installed)
                 sys.path.insert(0, str(Path('dependencies').resolve()))
                 os.environ['AIMUSIC_AUDIO_BACKEND'] = 'native'
                 os.environ.pop('AIMUSIC_SOUNDFONT', None)

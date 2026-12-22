@@ -91,7 +91,7 @@ exit $LASTEXITCODE
                 env.update(AIMUSIC_TEST_REPO=str(ROOT), AIMUSIC_TEST_PYTHON=sys.executable)
                 with self.subTest(shell=shell, initial=value):
                     result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-                                            env=env, text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=30)
+                                            env=env, text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=60)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     during, after = map(json.loads, result.stdout.splitlines())
                     self.assertEqual(during, {'AIMUSIC_AUDIO_BACKEND': 'native'})

@@ -38,13 +38,28 @@ def save_vocabularies_json(path: Path, vocabularies: Vocabularies, style_config:
     path.write_text(
         json.dumps(export_vocabularies_json(vocabularies, style_config), indent=2, sort_keys=True),
         encoding="utf-8",
+        newline="\n",
     )
 
 
-def load_vocabularies_json(path: Path) -> tuple[dict[str, Any], StyleConfig, Vocabularies]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+def load_vocabularies_json(
+    path: Path, *, edo: int | None = None,
+) -> tuple[dict[str, Any], StyleConfig, Vocabularies]:
+    return decode_vocabularies_json(path.read_bytes(), edo=edo)
+
+def decode_vocabularies_json(
+    payload: bytes, *, edo: int | None = None,
+) -> tuple[dict[str, Any], StyleConfig, Vocabularies]:
+    data = json.loads(payload)
     export, style_config = vocabularies_from_export(data)
-    return export, style_config, build_default_vocabularies(style_config)
+    if edo is None:
+        edo = len(export["key"])
+    vocabularies = build_default_vocabularies(style_config, edo=edo)
+    rebuilt = export_vocabularies_json(vocabularies, style_config)
+    for stream, expected in rebuilt.items():
+        if stream != "style_config" and export.get(stream) != expected:
+            raise ValueError(f"Bundle vocabulary mapping for {stream} is incompatible.")
+    return export, style_config, vocabularies
 
 
 def save_count_state(checkpoint_dir: Path, count_state: Mapping[str, Any]) -> None:
@@ -103,6 +118,7 @@ def save_prior_bundle(
         tokenizer_path="vocabularies.json",
         supports_batch_scoring=manifest.supports_batch_scoring,
         expected_edo=manifest.expected_edo,
+        memory_order=manifest.memory_order,
         metadata=manifest.metadata,
     )
     save_neural_prior_manifest(manifest_to_save, str(manifest_path))
@@ -112,7 +128,9 @@ def save_prior_bundle(
 def load_prior_bundle(bundle_dir: str | Path) -> PriorBundle:
     root = Path(bundle_dir)
     manifest = load_neural_prior_manifest(str(root / "manifest.json"))
-    export, style_config, vocabularies = load_vocabularies_json(root / "vocabularies.json")
+    export, style_config, vocabularies = load_vocabularies_json(
+        root / "vocabularies.json", edo=manifest.expected_edo,
+    )
     counts_rel = manifest.checkpoint_path or "counts"
     count_state = load_count_state(root / counts_rel)
     return PriorBundle(

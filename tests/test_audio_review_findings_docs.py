@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.audio_subprocess import run_audio_test_command
 from tests.test_audio_review_archive import fixture
 from tests.test_audio_review_archive_docs import child_environment, install_wheel
 from tests.test_audio_review_findings import completed, supplementary_notes
@@ -44,8 +45,7 @@ class TestFindingRunbook(unittest.TestCase):
             env = {**child_environment(), 'TMPDIR': str(base), 'TMP': str(base), 'TEMP': str(base)}
 
             def run(*args):
-                result = subprocess.run(list(map(str, args)), cwd=base, env=env, capture_output=True,
-                                        text=True, encoding='utf-8', timeout=120)
+                result = run_audio_test_command(list(map(str, args)), cwd=base, env=env, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 return result.stdout
 
@@ -96,8 +96,10 @@ sys.addaudithook(audit)
                                                 capture_output=True, text=True, encoding='utf-8', timeout=120)
                     elif shell == 'powershell' and (shutil.which('pwsh') or shutil.which('powershell')):
                         program = '\n'.join('$' + k + "='" + v.replace("'", "''") + "'" for k, v in values.items()) + '\n' + code
-                        result = subprocess.run([shutil.which('pwsh') or shutil.which('powershell'), '-NoProfile', '-Command', program],
-                                                cwd=base, env=env, capture_output=True, text=True, encoding='utf-8', timeout=120)
+                        result = run_audio_test_command(
+                            [shutil.which('pwsh') or shutil.which('powershell'), '-NoProfile', '-NonInteractive',
+                             '-Command', program], cwd=base, env=env, timeout=120,
+                        )
                     else:
                         # Exact documented argv when PowerShell is unavailable; not native Windows evidence.
                         tokens = shlex.split(code.splitlines()[0])

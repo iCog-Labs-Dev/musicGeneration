@@ -13,7 +13,7 @@ import unittest
 
 class TestNativeReproductionDocs(unittest.TestCase):
     def setUp(self):
-        text = (Path(__file__).resolve().parents[1] / 'docs/audio-testing.md').read_text()
+        text = (Path(__file__).resolve().parents[1] / 'docs/audio-testing.md').read_text(encoding='utf-8')
         self.section = text.split('### Reproduce and locate the listening set', 1)[1].split(
             'Under the retained directory, listen to:', 1)[0]
         self.blocks = re.findall(r'```bash\n(.*?)\n```', self.section, re.S)
@@ -63,7 +63,7 @@ class TestNativeReproductionDocs(unittest.TestCase):
                         self.assertEqual(result.stdout, '', 'must not invoke Python with invalid paths')
 
     def test_imported_preview_evidence_uses_portable_scratch_path(self):
-        text = (Path(__file__).resolve().parents[1] / 'docs/audio-imported-midi.md').read_text()
+        text = (Path(__file__).resolve().parents[1] / 'docs/audio-imported-midi.md').read_text(encoding='utf-8')
         evidence = text.split('## Recorded local preview check', 1)[1]
         self.assertNotRegex(evidence, r'/(?:private/var/folders|Users|home)/')
         self.assertIn('$SCRATCH/', evidence)

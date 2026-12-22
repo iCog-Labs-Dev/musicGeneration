@@ -5,20 +5,28 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Dict, FrozenSet, Hashable, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 if TYPE_CHECKING:
-    from aimusic.planning.sections import EdgeSectionView, PlanningSection, SectionTimeline
+    from aimusic.planning.sections import EdgeSectionView, SectionTimeline
 
 _logger = logging.getLogger(__name__)
 
-from aimusic.planning.candidates import LEGAL_ROLE_SUCCESSORS, MetricBoundCandidates, NeighborCache, is_legal_transition
+from aimusic.planning.candidates import (
+    LEGAL_ROLE_SUCCESSORS,
+    MetricBoundCandidates,
+    NeighborCache,
+    is_legal_transition,
+)
 from aimusic.core.component_types import CandidateGenerationResult, CandidateRejection
 from aimusic.core.protocols import TonalMetric
 from aimusic.planning.protocols import CandidateGenerator
 from aimusic.core.config import PriorWeights, SBConfig, StyleConfig
-from aimusic.core.core_types import BeatState, Edge, Layer
+from aimusic.core.core_types import (
+    AugmentedBeatState, BeatState, Edge, Layer, StateSortKey, augment_state, musical_state,
+)
 from aimusic.core.rng import RNGKey
 from aimusic.planning.sections import interpolate_arc
 from aimusic.planning.stitching import StitchPolicy
 from aimusic.scoring.priors import (
+    APPROVED_CONTEXT_METADATA_KEYS,
     NeuralPrior,
     NeuralPriorSession,
     NeuralPriorScoringStats,
@@ -26,14 +34,18 @@ from aimusic.scoring.priors import (
     Prior,
     PriorContext,
     PriorQuery,
+    SectionSpan,
     TransitionScoreBreakdown,
+    build_prior_context,
     calculate_transition_log_weights,
     calculate_transition_score_breakdowns,
+    validate_prior_compatibility,
+    section_spans_from,
     with_section_terms,
 )
 from aimusic.scoring.gttm_features import FEATURE_REGISTRY, MeterSpec, TransitionWindow
 from aimusic.scoring.gttm_features import PHRASE_BARS, SECTION_BARS
-from aimusic.theory.tonal import chord_distance, root_distance
+from aimusic.theory.tonal import basic_space_distance, chord_distance, root_distance, tonal_distance
 from aimusic.core.vocab import (
     DEFAULT_VOCABULARIES,
     Vocabularies,
@@ -128,22 +140,8 @@ def _position(state: BeatState, bar: int, vocabularies: Vocabularies) -> Metrica
 ENDPOINT_RESERVE_DIVISOR = 4
 
 
-
-def _state_sort_key(state: BeatState) -> tuple[int, int, int, int, int, int, int, int]:
-    return (
-        state.meter_id,
-        state.beat_in_bar,
-        state.boundary_lvl,
-        state.key_id,
-        state.chord_id,
-        state.role_id,
-        state.head_id,
-        state.groove_id,
-    )
-
-
-def _edge_sort_key(edge: Edge) -> tuple[float, tuple[int, int, int, int, int, int, int, int]]:
-    return (-edge.log_weight, _state_sort_key(edge.target))
+def _edge_sort_key(edge: Edge) -> tuple[float, StateSortKey]:
+    return (-edge.log_weight, edge.target.sort_key())
 
 
 def _resolved_vocabs(vocabularies: Optional[Vocabularies]) -> Vocabularies:
@@ -178,15 +176,19 @@ def _estimate_endpoint_distance(
     for target in end_layer:
         target_key = vocabularies.keys.token_for_id(target.key_id)
         target_chord = vocabularies.chords.token_for_id(target.chord_id)
-        harmonic = chord_distance(
-            source_chord.root_pc,
-            source_chord.quality,
-            target_chord.root_pc,
-            target_chord.quality,
-            resolved_edo,
-            tonal_metric=tonal_metric,
+        chord_args = (
+            source_chord.root_pc, source_chord.quality,
+            target_chord.root_pc, target_chord.quality, resolved_edo,
         )
-        tonal = root_distance(source_key.root_pc, target_key.root_pc, resolved_edo, tonal_metric=tonal_metric)
+        if tonal_metric is None:
+            harmonic = basic_space_distance(*chord_args)
+            tonal = tonal_distance(source_key.root_pc, target_key.root_pc, resolved_edo)
+        else:
+            harmonic = chord_distance(*chord_args, tonal_metric=tonal_metric)
+            tonal = root_distance(
+                source_key.root_pc, target_key.root_pc, resolved_edo,
+                tonal_metric=tonal_metric,
+            )
         structural = (
             abs(state.boundary_lvl - target.boundary_lvl)
             + abs(state.beat_in_bar - target.beat_in_bar) * 0.25
@@ -198,9 +200,8 @@ def _estimate_endpoint_distance(
     return min(distances)
 
 
-def _pruning_score(
+def _remaining_endpoint_cost(
     state: BeatState,
-    best_incoming_log_mass: float,
     steps_remaining: int,
     end_layer: Layer,
     vocabularies: Vocabularies,
@@ -218,7 +219,7 @@ def _pruning_score(
         )[0]
         for endpoint in end_layer.states
     ):
-        return float("-inf")
+        return float("inf")
     endpoint_distance = _estimate_endpoint_distance(
         state,
         end_layer,
@@ -227,11 +228,12 @@ def _pruning_score(
         tonal_metric=tonal_metric,
     )
     horizon_scale = max(1, steps_remaining)
-    return float(best_incoming_log_mass - (endpoint_distance / horizon_scale))
+    return float(endpoint_distance / horizon_scale)
 
 
-def _edge_priority_score(
-    edge: Edge,
+def _pruning_score(
+    state: BeatState,
+    best_incoming_log_mass: float,
     steps_remaining: int,
     end_layer: Layer,
     vocabularies: Vocabularies,
@@ -239,30 +241,14 @@ def _edge_priority_score(
     edo: Optional[int] = None,
     *,
     tonal_metric: TonalMetric | None = None,
+    cached_remaining_cost: float | None = None,
 ) -> float:
-    if steps_remaining == 1 and not any(
-        is_legal_transition(
-            edge.target,
-            endpoint,
-            style_config=style_config,
-            vocabularies=vocabularies,
-        )[0]
-        for endpoint in end_layer.states
-    ):
-        return float("-inf")
-    return float(
-        edge.log_weight
-        - (
-            _estimate_endpoint_distance(
-                edge.target,
-                end_layer,
-                vocabularies,
-                edo=edo,
-                tonal_metric=tonal_metric,
-            )
-            / max(1, steps_remaining)
+    if cached_remaining_cost is None:
+        cached_remaining_cost = _remaining_endpoint_cost(
+            state, steps_remaining, end_layer, vocabularies, style_config,
+            edo=edo, tonal_metric=tonal_metric,
         )
-    )
+    return best_incoming_log_mass - cached_remaining_cost
 
 
 @dataclass(frozen=True)
@@ -479,35 +465,86 @@ def _build_prior_context(
     source_state: BeatState,
     end_layer: Layer,
     time_index: int,
+    sections: Sequence[object] = (),
+    memory_order: int = 1,
+    section_metadata: tuple[tuple[str, str], ...] = (),
     section=None,
     target_tension: Optional[float] = None,
     section_view: Optional[EdgeSectionView] = None,
     section_context: Optional[PriorContext] = None,
     section_guided_proposals: bool = False,
+    genre: Optional[str] = None,
 ) -> PriorContext:
-    future_hints = end_layer.states[: min(3, len(end_layer.states))]
-    section_name = None
-    if section_view is not None:
-        section_name = section_view.section.name
-    elif section is not None:
-        section_name = getattr(section, "name", None)
-    elif section_context is not None:
-        section_name = section_context.section_name
-
-    metadata: tuple[tuple[str, str], ...] = (("graph_time", str(time_index)),)
-    if section_context is not None:
-        metadata = metadata + section_context.metadata
-
-    return PriorContext(
-        history=(source_state,),
+    # A distribution over multiple terminals does not identify one known endpoint.
+    future_hints = end_layer.states if len(end_layer) == 1 else ()
+    source = musical_state(source_state)
+    context = build_prior_context(
+        source,
+        time_index=time_index,
+        end_time=end_layer.time_index,
         future_hints=future_hints,
-        section_name=section_name,
-        target_tension=target_tension,
-        section=section,
-        section_view=section_view,
-        metadata=metadata,
-        section_guided_proposals=section_guided_proposals,
+        sections=sections,
+        history=(source_state.history if isinstance(source_state, AugmentedBeatState)
+                 else ((source,) if memory_order > 1 else None)),
+        memory_order=memory_order,
+        genre=genre,
     )
+    resolved_view = section_view
+    if resolved_view is None and (section is not None or target_tension is not None):
+        from aimusic.planning.sections import EdgeSectionView, PlanningSection
+
+        if isinstance(section, PlanningSection):
+            resolved_view = EdgeSectionView(
+                section=section,
+                section_index=0,
+                offset_in_section=0,
+                is_section_start=False,
+                target_tension=float(target_tension) if target_tension is not None else 0.5,
+                arrival_time=time_index + 1,
+            )
+    resolved_section_name = context.section_name
+    if resolved_section_name is None:
+        if resolved_view is not None:
+            resolved_section_name = resolved_view.section.name
+        elif section is not None:
+            resolved_section_name = getattr(section, "name", None)
+        elif section_context is not None:
+            resolved_section_name = section_context.section_name
+    metadata = dict(context.metadata)
+    if section_metadata:
+        supplied = dict(section_metadata)
+        if "section_index" in supplied and "section_count" not in supplied:
+            metadata.pop("section_count", None)
+        metadata.update(supplied)
+    return replace(
+        context,
+        section_name=resolved_section_name,
+        section_view=resolved_view,
+        section_guided_proposals=section_guided_proposals,
+        metadata=tuple(metadata.items()),
+    )
+
+
+def _resolve_graph_sections(
+    sections: Sequence[object],
+    section_context: Optional[PriorContext],
+    start_layer: Layer,
+    end_layer: Layer,
+) -> tuple[tuple[SectionSpan, ...], tuple[tuple[str, str], ...]]:
+    """Adapt a single-section caller to the graph's time and metadata contract."""
+    if sections or section_context is None or section_context.section_name is None:
+        return section_spans_from(sections), ()
+    metadata = dict(section_context.metadata)
+    boundary_level = int(metadata.get("section_boundary_level", metadata.get("boundary_level", "0")))
+    span = SectionSpan(
+        section_context.section_name, start_layer.time_index, end_layer.time_index, boundary_level,
+    )
+    identity_metadata = tuple(
+        (name, metadata[name])
+        for name in APPROVED_CONTEXT_METADATA_KEYS
+        if name in ("section_index", "section_count") and name in metadata
+    )
+    return (span,), identity_metadata
 
 
 def _mean_score_breakdowns(
@@ -562,12 +599,15 @@ def _rescore_retained_edges_with_windows(
     vocabularies: Vocabularies,
     edo: int,
     timeline: Optional[SectionTimeline] = None,
-    sections: Optional[Union[SectionTimeline, Sequence[PlanningSection]]] = None,
+    sections: Optional[Union[SectionTimeline, Sequence[object]]] = None,
+    memory_order: int = 1,
+    section_metadata: tuple[tuple[str, str], ...] = (),
     tonal_metric: TonalMetric | None = None,
     section_context: Optional[PriorContext] = None,
-    stitch_policy: Optional[StitchPolicy] = None,
+    stitch_costs: Mapping[tuple[int, BeatState, BeatState], float] | None = None,
     meters: Mapping[int, MeterSpec] | None = None,
     time_offset: int = 0,
+    genre: Optional[str] = None,
     bar_indices: tuple[int, ...] = (),
     state_bars: Sequence[Mapping[BeatState, int]] = (),
 ) -> tuple[Tuple[Tuple[Edge, ...], ...], Tuple[Tuple[EdgeScoreDiagnostics, ...], ...]]:
@@ -582,11 +622,14 @@ def _rescore_retained_edges_with_windows(
     """
     resolved_timeline = timeline
     if resolved_timeline is None and sections is not None:
-        from aimusic.planning.sections import SectionTimeline
+        from aimusic.planning.sections import PlanningSection, SectionTimeline
         if isinstance(sections, SectionTimeline):
             resolved_timeline = sections
-        else:
-            resolved_timeline = SectionTimeline(tuple(sections), total_beats=len(edge_layers))
+        elif sections and all(isinstance(s, PlanningSection) for s in sections):
+            resolved_timeline = SectionTimeline(
+                tuple(s for s in sections if isinstance(s, PlanningSection)),
+                total_beats=len(edge_layers),
+            )
 
     resolved_weights = PriorWeights() if weights is None else weights
     provisional_layers = tuple(tuple(layer) for layer in edge_layers)
@@ -601,7 +644,7 @@ def _rescore_retained_edges_with_windows(
             for successor_edge in provisional_layers[time_index + 1]:
                 grouped.setdefault(successor_edge.source, set()).add(successor_edge.target)
             successor_targets = {
-                source: tuple(sorted(targets, key=_state_sort_key))
+                source: tuple(sorted(targets, key=BeatState.sort_key))
                 for source, targets in grouped.items()
             }
 
@@ -609,12 +652,28 @@ def _rescore_retained_edges_with_windows(
         flattened_windows: list[TransitionWindow | None] = []
         group_sizes: list[int] = []
         contexts_by_edge: list[Tuple[BeatState, ...]] = []
+        # One context per source state in this layer (it depends only on source + time).
+        prior_contexts: dict[BeatState, PriorContext] = {}
         edge_views: list[Optional[EdgeSectionView]] = []
         for edge in edges:
             if state_bars:
                 bar = state_bars[time_index][edge.target]
             right_contexts = successor_targets.get(edge.target, ())
             contexts_by_edge.append(right_contexts)
+            sec_view = (
+                resolved_timeline.edge_view(edge.time_index + time_offset)
+                if resolved_timeline is not None
+                else None
+            )
+            edge_views.append(sec_view)
+            if edge.source not in prior_contexts:
+                prior_contexts[edge.source] = _build_prior_context(
+                    edge.source, end_layer, edge.time_index,
+                    sections=sections if isinstance(sections, Sequence) else (),
+                    memory_order=memory_order, section_metadata=section_metadata,
+                    section_view=sec_view, section_context=section_context,
+                    genre=genre,
+                )
             windows: tuple[TransitionWindow | None, ...]
             if right_contexts:
                 windows = tuple(
@@ -625,23 +684,11 @@ def _rescore_retained_edges_with_windows(
                 windows = (None if bar is None else TransitionWindow(bar_index=bar),)
             group_sizes.append(len(windows))
 
-            sec_view = (
-                resolved_timeline.edge_view(edge.time_index + time_offset)
-                if resolved_timeline is not None
-                else None
-            )
-            edge_views.append(sec_view)
             query = PriorQuery(
                 prev_state=edge.source,
                 next_state=edge.target,
                 time_index=edge.time_index,
-                context=_build_prior_context(
-                    edge.source,
-                    end_layer,
-                    edge.time_index,
-                    section_view=sec_view,
-                    section_context=section_context,
-                ),
+                context=prior_contexts[edge.source],
             )
             flattened_queries.extend(query for _ in windows)
             flattened_windows.extend(windows)
@@ -716,8 +763,8 @@ def _rescore_retained_edges_with_windows(
                 section_style_energy=final_breakdown.section_style_energy,
                 section_style_contribution=final_breakdown.section_style_contribution,
             )
-            if stitch_policy is not None:
-                cost = stitch_policy.cost(edge.source, edge.target, edge.time_index)
+            if stitch_costs is not None:
+                cost = stitch_costs[(edge.time_index, edge.source, edge.target)]
                 diagnostic = replace(
                     diagnostic, stitch_cost=cost,
                     final_log_weight=diagnostic.final_log_weight - cost,
@@ -811,7 +858,9 @@ def _validate_supplied_candidates(
         raise TypeError("candidate_generator must return a CandidateGenerationResult.")
     if not isinstance(key, RNGKey):
         raise TypeError("candidate_generator must return an RNGKey.")
-    result.validate()
+    validate = getattr(result, "validate", None)
+    if validate is not None:
+        validate()
     if result.source_state != source or result.time_index != time_index:
         raise ValueError("candidate_generator result must match the requested source and time.")
     if result.proposed_count > proposal_budget:
@@ -820,6 +869,8 @@ def _validate_supplied_candidates(
             f"exceeds proposal_budget ({proposal_budget})."
         )
     for candidate in result.states:
+        if isinstance(candidate, AugmentedBeatState):
+            raise ValueError("candidate_generator must return plain musical states.")
         identifiers = (
             (vocabularies.meters, candidate.meter_id),
             (vocabularies.keys, candidate.key_id),
@@ -828,6 +879,7 @@ def _validate_supplied_candidates(
             (vocabularies.heads, candidate.head_id),
             (vocabularies.grooves, candidate.groove_id),
             (vocabularies.boundaries, candidate.boundary_lvl),
+            (vocabularies.beat_positions, candidate.beat_in_bar),
         )
         if any(not vocabulary.has_id(identifier) for vocabulary, identifier in identifiers):
             raise ValueError("candidate_generator returned an unknown vocabulary identifier.")
@@ -890,7 +942,7 @@ def build_sparse_graph(
     proposal_budget: Optional[int] = None,
     prior_guided_proposals: Optional[bool] = None,
     section_guided_proposals: Optional[bool] = None,
-    sections: Optional[Union[SectionTimeline, Sequence[PlanningSection]]] = None,
+    sections: Optional[Union[SectionTimeline, Sequence[object]]] = None,
     timeline: Optional[SectionTimeline] = None,
     tonal_metric: TonalMetric | None = None,
     candidate_generator: CandidateGenerator | None = None,
@@ -901,6 +953,7 @@ def build_sparse_graph(
     section_starts: frozenset[int] = frozenset(),
     preserve_start_support: bool = False,
     time_offset: int = 0,
+    genre: Optional[str] = None,
 ) -> tuple[SparseGraph, RNGKey]:
     """Build a bounded sparse graph of BeatState transitions.
 
@@ -916,13 +969,18 @@ def build_sparse_graph(
     ``sb_config.proposal_budget``). The full budgeted, deduplicated, legal
     candidate pool is batch-scored here via ``calculate_transition_log_weights``
     and only *then* trimmed to ``d_max`` by score, with deterministic
-    tie-breaking (``_state_sort_key``).
+    tie-breaking. For fixed-order interiors, an optional per-musical-state
+    quota limits how many histories can occupy the global ``k_max`` slots.
     """
     if not isinstance(start_layer, Layer):
         raise TypeError("start_layer must be a Layer.")
     if not isinstance(end_layer, Layer):
         raise TypeError("end_layer must be a Layer.")
-    if not isinstance(total_beats, int) or total_beats < 1:
+    if any(isinstance(state, AugmentedBeatState) for state in start_layer):
+        raise ValueError("start_layer must contain plain BeatState values.")
+    if any(isinstance(state, AugmentedBeatState) for state in end_layer):
+        raise ValueError("end_layer must contain plain BeatState values.")
+    if isinstance(total_beats, bool) or not isinstance(total_beats, int) or total_beats < 1:
         raise ValueError("total_beats must be >= 1.")
     if not isinstance(key, RNGKey):
         raise TypeError("key must be an RNGKey.")
@@ -932,23 +990,22 @@ def build_sparse_graph(
     resolved_sb = SBConfig(d_max=d_max) if sb_config is None else sb_config
     if d_max != resolved_sb.d_max:
         raise ValueError("d_max must equal sb_config.d_max; proposal_budget controls proposals separately.")
-    if resolved_sb.max_horizon_per_solve is not None and total_beats > resolved_sb.max_horizon_per_solve:
-        raise ValueError(
-            f"Graph horizon {total_beats} exceeds max_horizon_per_solve="
-            f"{resolved_sb.max_horizon_per_solve}."
-        )
+    max_horizon = resolved_sb.max_horizon_per_solve
+    if max_horizon is not None and total_beats > max_horizon:
+        raise ValueError(f"Graph horizon {total_beats} exceeds max_horizon_per_solve={max_horizon}.")
+    history_quota = resolved_sb.max_histories_per_state if resolved_sb.memory_order > 1 else None
     resolved_style = StyleConfig() if style_config is None else style_config
     resolved_vocabs = _resolved_vocabs(vocabularies)
     resolved_prior = _resolved_prior(prior)
+    resolved_edo = _edo_size(resolved_vocabs) if edo is None else edo
+    validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
+    validate_prior_compatibility(
+        resolved_prior, resolved_sb.memory_order, resolved_edo, resolved_vocabs,
+    )
     session = NeuralPriorSession(resolved_prior) if isinstance(resolved_prior, NeuralPrior) else None
     if session is not None:
         resolved_prior = session
     cache = NeighborCache(resolved_vocabs) if candidate_generator is None else None
-    resolved_candidates: CandidateGenerator = (
-        MetricBoundCandidates(tonal_metric, cache) if candidate_generator is None else candidate_generator
-    )
-    resolved_edo = _edo_size(resolved_vocabs) if edo is None else edo
-    validate_vocabulary_compatibility(resolved_vocabs, resolved_edo)
     resolved_proposal_budget = (
         resolved_sb.proposal_budget if proposal_budget is None else proposal_budget
     )
@@ -971,11 +1028,14 @@ def build_sparse_graph(
 
     resolved_timeline = timeline
     if resolved_timeline is None and sections is not None:
-        from aimusic.planning.sections import SectionTimeline
+        from aimusic.planning.sections import PlanningSection, SectionTimeline
         if isinstance(sections, SectionTimeline):
             resolved_timeline = sections
-        else:
-            resolved_timeline = SectionTimeline(tuple(sections), total_beats=total_beats + time_offset)
+        elif sections and all(isinstance(s, PlanningSection) for s in sections):
+            resolved_timeline = SectionTimeline(
+                tuple(s for s in sections if isinstance(s, PlanningSection)),
+                total_beats=total_beats + time_offset,
+            )
 
     if meter_schedule and len(meter_schedule) != total_beats + 1:
         raise ValueError("Meter schedule must specify a meter for every layer.")
@@ -1000,6 +1060,20 @@ def build_sparse_graph(
     if len(end_layer) > resolved_sb.k_max:
         raise ValueError("end_layer size must be <= sb_config.k_max.")
 
+    section_seq: Sequence[object] = (
+        sections if isinstance(sections, Sequence)
+        else (resolved_timeline.sections if (resolved_timeline is not None and section_context is None) else ())
+    )
+    resolved_sections, section_metadata = _resolve_graph_sections(
+        section_seq, section_context, start_layer, end_layer,
+    )
+    if candidate_generator is not None:
+        resolved_candidates: CandidateGenerator = candidate_generator
+    else:
+        resolved_candidates = MetricBoundCandidates(tonal_metric, cache)
+    stitch_costs: dict[tuple[int, BeatState, BeatState], float] | None = (
+        {} if stitch_policy is not None else None
+    )
     layers = [start_layer]
     # Start-state lineage of each state in the current layer (guard only).
     lineage: dict[BeatState, frozenset[int]] = {
@@ -1039,12 +1113,13 @@ def build_sparse_graph(
         remaining_costs: dict[BeatState, float] = {}
 
         def remaining_cost(state: BeatState) -> float:
-            if state not in remaining_costs:
-                remaining_costs[state] = -_pruning_score(
-                    state, 0.0, steps_remaining, end_layer, resolved_vocabs,
+            current = state.history[-1] if isinstance(state, AugmentedBeatState) else state
+            if current not in remaining_costs:
+                remaining_costs[current] = _remaining_endpoint_cost(
+                    current, steps_remaining, end_layer, resolved_vocabs,
                     resolved_style, edo=resolved_edo, tonal_metric=tonal_metric,
                 )
-            return remaining_costs[state]
+            return remaining_costs[current]
 
         raw_candidate_count = 0
         raw_edge_count = 0
@@ -1057,6 +1132,14 @@ def build_sparse_graph(
 
         for source_state in current_layer.states:
             bar = next_bar_index(source_state, current_bars[source_state], resolved_vocabs) if strict else None
+            source_context = _build_prior_context(
+                source_state, end_layer, current_time, sections=resolved_sections,
+                memory_order=resolved_sb.memory_order, section_metadata=section_metadata,
+                section=current_section, target_tension=current_target_tension,
+                section_view=edge_sec_view, section_context=section_context,
+                section_guided_proposals=resolved_section_guided_proposals,
+                genre=genre,
+            )
             if final_step:
                 candidate_result = _candidate_result_for_target_layer(
                     source_state,
@@ -1072,19 +1155,10 @@ def build_sparse_graph(
                     style_config=resolved_style,
                     vocabularies=resolved_vocabs,
                     prior=resolved_prior,
-                    context=_build_prior_context(
-                        source_state,
-                        end_layer,
-                        current_time,
-                        section=current_section,
-                        target_tension=current_target_tension,
-                        section_view=edge_sec_view,
-                        section_context=section_context,
-                        section_guided_proposals=resolved_section_guided_proposals,
-                    ),
+                    context=source_context,
                     edo=resolved_edo,
                     key=current_key,
-                    d_max=resolved_sb.d_max,
+                    d_max=d_max,
                     proposal_budget=resolved_proposal_budget,
                     prior_guided_proposals=resolved_prior_guided_proposals,
                     **({
@@ -1096,27 +1170,16 @@ def build_sparse_graph(
                     } if isinstance(resolved_candidates, MetricBoundCandidates) and
                          (strict or meter_schedule or chord_schedule) else {}),
                 )
+
                 if candidate_generator is not None:
                     _validate_supplied_candidates(
                         candidate_result, current_key, source_state, current_time,
                         resolved_style, resolved_vocabs, resolved_proposal_budget,
                     )
-
-            if not final_step:
                 raw_candidate_count += candidate_result.proposed_count
             legal_candidate_count += candidate_result.legal_count
             scored_candidate_count += candidate_result.scored_count
             rejected.extend(candidate_result.rejections)
-
-            source_context = _build_prior_context(
-                source_state,
-                end_layer,
-                current_time,
-                section=current_section,
-                target_tension=current_target_tension,
-                section_view=edge_sec_view,
-                section_context=section_context,
-            )
             candidates = candidate_result.states
             if bar is not None:
                 # Keep one unambiguous phase per retained state. Endpoint boundaries
@@ -1156,27 +1219,33 @@ def build_sparse_graph(
                 if queries
                 else ()
             )
-            costs = tuple(
-                0.0 if stitch_policy is None else stitch_policy.cost(
-                    source_state, query.next_state, current_time
-                )
-                for query in queries
-            )
-            source_edges = [
-                Edge(
-                    time_index=current_time,
-                    source=source_state,
-                    target=query.next_state,
-                    log_weight=log_weight - cost,
-                )
-                for query, log_weight, cost in zip(queries, log_weights, costs)
-                if stitch_policy is None or cost <= stitch_policy.config.max_cost
-            ]
+            source_edges: list[Edge] = []
+            costs_by_target: dict[BeatState, float] = {}
+            for query, log_weight in zip(queries, log_weights):
+                target = query.next_state
+                if stitch_policy is not None:
+                    cost = stitch_policy.cost(query.prev_state, target, current_time)
+                    if cost > stitch_policy.config.max_cost:
+                        continue
+                else:
+                    cost = 0.0
+
+                if not final_step and resolved_sb.memory_order > 1:
+                    if isinstance(source_state, AugmentedBeatState):
+                        target = source_state.advance(target, resolved_sb.memory_order)
+                    else:
+                        target = augment_state(
+                            (query.prev_state, target), memory_order=resolved_sb.memory_order,
+                        )
+                source_edges.append(Edge(current_time, source_state, target, log_weight - cost))
+                if stitch_costs is not None:
+                    costs_by_target[target] = cost
+
             source_edges.sort(
                 key=lambda edge: (
                     strict and _position(edge.target, bar or 0, resolved_vocabs) not in feasible[next_time],
                     -(edge.log_weight - remaining_cost(edge.target)),
-                    _state_sort_key(edge.target),
+                    edge.target.sort_key(),
                 )
             )
             if len(source_edges) > resolved_sb.d_max:
@@ -1195,6 +1264,8 @@ def build_sparse_graph(
                 trimmed_edges = source_edges[: resolved_sb.d_max]
             kept_edges.extend(trimmed_edges)
             for edge in trimmed_edges:
+                if stitch_costs is not None:
+                    stitch_costs[(current_time, source_state, edge.target)] = costs_by_target[edge.target]
                 if bar is not None:
                     arrivals[edge.target] = bar
                 if edge.target not in best_incoming or edge.log_weight > best_incoming[edge.target]:
@@ -1206,13 +1277,13 @@ def build_sparse_graph(
             for edge in kept_edges:
                 collected.setdefault(edge.target, set()).update(lineage[edge.source])
             next_lineage = {state: frozenset(ids) for state, ids in collected.items()}
-        unique_candidates = tuple(sorted(best_incoming.keys(), key=_state_sort_key))
+        unique_candidates = tuple(sorted(best_incoming.keys(), key=lambda state: state.sort_key()))
         pruned_states: list[PrunedState] = []
 
         if final_step:
             kept_states = unique_candidates
             unreachable_endpoints = [
-                state for state in end_layer.states if state not in set(unique_candidates)
+                state for state in end_layer.states if state not in best_incoming
             ]
             for state in unreachable_endpoints:
                 pruned_states.append(
@@ -1223,58 +1294,122 @@ def build_sparse_graph(
                         heuristic_score=float("-inf"),
                     )
                 )
-        else:
-            if len(unique_candidates) > resolved_sb.k_max:
-                ranked_candidates = sorted(
-                    unique_candidates,
-                    key=lambda state: (
-                        -(best_incoming[state] - remaining_cost(state)),
-                        _state_sort_key(state),
+        elif len(unique_candidates) > resolved_sb.k_max or history_quota is not None:
+            scored_candidates = [
+                (
+                    _pruning_score(
+                        state, best_incoming[state], steps_remaining, end_layer, resolved_vocabs,
+                        resolved_style, edo=resolved_edo, tonal_metric=tonal_metric,
+                        cached_remaining_cost=remaining_cost(state),
                     ),
+                    state,
                 )
-                if (
-                    resolved_section_guided_proposals
-                    and edge_sec_view is not None
-                    and edge_sec_view.is_section_start
-                    and getattr(edge_sec_view.section, "boundary_level", 0) > 0
-                ):
-                    target_bnd = edge_sec_view.section.boundary_level
-                    matching_cands = [s for s in ranked_candidates if s.boundary_lvl == target_bnd]
-                    non_matching_cands = [s for s in ranked_candidates if s.boundary_lvl != target_bnd]
-                    ordered_candidates = matching_cands + non_matching_cands
-                else:
-                    ordered_candidates = ranked_candidates
-                if strict:
-                    def unreachable(state: BeatState) -> bool:
-                        return _position(state, arrivals[state], resolved_vocabs) not in feasible[next_time]
+                for state in unique_candidates
+            ]
+            scored_candidates.sort(key=lambda item: (-item[0], item[1].sort_key()))
+            score_by_state = {state: score for score, state in scored_candidates}
+            ranked_candidates = [state for _, state in scored_candidates]
+            if (
+                resolved_section_guided_proposals
+                and edge_sec_view is not None
+                and edge_sec_view.is_section_start
+                and getattr(edge_sec_view.section, "boundary_level", 0) > 0
+            ):
+                target_bnd = edge_sec_view.section.boundary_level
+                matching_cands = [s for s in ranked_candidates if s.boundary_lvl == target_bnd]
+                non_matching_cands = [s for s in ranked_candidates if s.boundary_lvl != target_bnd]
+                ordered_candidates = matching_cands + non_matching_cands
+            else:
+                ordered_candidates = ranked_candidates
+            if strict:
+                def unreachable(state: BeatState) -> bool:
+                    return _position(state, arrivals[state], resolved_vocabs) not in feasible[next_time]
 
-                    quota = resolved_sb.k_max // ENDPOINT_RESERVE_DIVISOR
-                    nearest = sorted(ordered_candidates, key=lambda c: (unreachable(c), remaining_cost(c)))
-                    reserve = set(nearest[:quota])
-                    ordered_candidates.sort(key=lambda c: (unreachable(c), c not in reserve))
-                if preserve_start_support:
+                quota = resolved_sb.k_max // ENDPOINT_RESERVE_DIVISOR
+                nearest = sorted(ordered_candidates, key=lambda c: (unreachable(c), remaining_cost(c)))
+                reserve = set(nearest[:quota])
+                ordered_candidates.sort(key=lambda c: (unreachable(c), c not in reserve))
+            if preserve_start_support:
+                if history_quota is None:
                     kept_states = _keep_every_start_lineage(
                         ordered_candidates, resolved_sb.k_max, next_lineage
                     )
-                else:
-                    kept_states = tuple(ordered_candidates[: resolved_sb.k_max])
-                kept_state_set = set(kept_states)
-                for state in ordered_candidates:
-                    if state in kept_state_set:
-                        continue
-                    pruned_states.append(
-                        PrunedState(
-                            time_index=next_time,
-                            state=state,
-                            reason="k_max_prune",
-                            heuristic_score=best_incoming[state] - remaining_cost(state),
+                    kept_state_set = set(kept_states)
+                    for state in ordered_candidates:
+                        if state in kept_state_set:
+                            continue
+                        pruned_states.append(
+                            PrunedState(
+                                time_index=next_time,
+                                state=state,
+                                reason="k_max_prune",
+                                heuristic_score=score_by_state[state],
+                            )
                         )
+                else:
+                    quota_filtered: list[BeatState] = []
+                    quota_histories_per_state: dict[BeatState, int] = {}
+                    quota_pruned: set[BeatState] = set()
+                    for state in ordered_candidates:
+                        if isinstance(state, AugmentedBeatState):
+                            current_state = state.history[-1]
+                            history_count = quota_histories_per_state.get(current_state, 0)
+                            if history_count < history_quota:
+                                quota_histories_per_state[current_state] = history_count + 1
+                                quota_filtered.append(state)
+                            else:
+                                quota_pruned.add(state)
+                        else:
+                            quota_filtered.append(state)
+                    # Ensure every start lineage has at least one candidate before k_max pruning.
+                    covered = {origin for s in quota_filtered for origin in next_lineage[s]}
+                    for state in ordered_candidates:
+                        if state in quota_pruned and any(o not in covered for o in next_lineage[state]):
+                            quota_filtered.append(state)
+                            quota_pruned.remove(state)
+                            covered.update(next_lineage[state])
+                    kept_states = _keep_every_start_lineage(
+                        quota_filtered, resolved_sb.k_max, next_lineage
                     )
+                    kept_state_set = set(kept_states)
+                    for state in ordered_candidates:
+                        if state in kept_state_set:
+                            continue
+                        reason = "history_quota_prune" if state in quota_pruned else "k_max_prune"
+                        pruned_states.append(
+                            PrunedState(
+                                time_index=next_time,
+                                state=state,
+                                reason=reason,
+                                heuristic_score=score_by_state[state],
+                            )
+                        )
                 kept_edges = [edge for edge in kept_edges if edge.target in kept_state_set]
             else:
-                kept_states = unique_candidates
+                retained: set[BeatState] = set()
+                histories_per_state: dict[BeatState, int] = {}
+                for state in ordered_candidates:
+                    score = score_by_state[state]
+                    if len(retained) >= resolved_sb.k_max:
+                        reason = "k_max_prune"
+                    elif history_quota is not None and isinstance(state, AugmentedBeatState):
+                        current_state = state.history[-1]
+                        history_count = histories_per_state.get(current_state, 0)
+                        if history_count < history_quota:
+                            histories_per_state[current_state] = history_count + 1
+                            retained.add(state)
+                            continue
+                        reason = "history_quota_prune"
+                    else:
+                        retained.add(state)
+                        continue
+                    pruned_states.append(PrunedState(next_time, state, reason, score))
+                kept_states = tuple(retained)
+                kept_edges = [edge for edge in kept_edges if edge.target in retained]
+        else:
+            kept_states = unique_candidates
 
-        next_layer = Layer(time_index=next_time, states=tuple(sorted(kept_states, key=_state_sort_key)))
+        next_layer = Layer(time_index=next_time, states=tuple(sorted(kept_states, key=BeatState.sort_key)))
         if strict:
             current_bars = {state: arrivals[state] for state in next_layer.states}
             state_bars.append(current_bars)
@@ -1308,11 +1443,15 @@ def build_sparse_graph(
         vocabularies=resolved_vocabs,
         edo=resolved_edo,
         timeline=resolved_timeline,
+        sections=resolved_sections,
+        memory_order=resolved_sb.memory_order,
+        section_metadata=section_metadata,
         tonal_metric=tonal_metric,
         section_context=section_context,
-        stitch_policy=stitch_policy,
+        stitch_costs=stitch_costs,
         meters=meters,
         time_offset=time_offset,
+        genre=genre,
         bar_indices=tuple(bars),
         state_bars=state_bars,
     )
