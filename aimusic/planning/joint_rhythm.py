@@ -40,6 +40,9 @@ class Bar:
     tonic_tag: bool
     funk: bool = False
     pattern: Pattern | None = None
+    meter: str = ""
+    grouping: tuple[int, ...] = ()
+    comp: tuple[int, ...] = ()
 
 
 def _bars(score, path, vocab, form, harmony, *, funk=False):
@@ -51,6 +54,7 @@ def _bars(score, path, vocab, form, harmony, *, funk=False):
     if funk and prog:
         raise ValueError("The funk backbeat requires fusion in 4/4 or 5/4.")
     guitar = {n.ton for n in score.note_events if n.track == "guitar"}
+    comping = {n.ton for n in score.note_events if n.track == "comping"}
     lead = [n for n in score.note_events if n.track == "lead"]
     while i < len(form.pulses):
         meter = vocab.meters.token_for_id(path[i].meter_id).label
@@ -72,6 +76,9 @@ def _bars(score, path, vocab, form, harmony, *, funk=False):
         changes = {(j-i)*stride for j in range(i+1, stop)
                    if (harmony[j] != harmony[j-1] if harmony else path[j].chord_id != path[j-1].chord_id)}
         riff = tuple(j for j in range(width) if tick + j*slot in guitar)
+        heads = sorted(groups)
+        grouping = tuple((b - a) // stride for a, b in zip(heads, heads[1:] + [width]))
+        comp = tuple(j for j in range(width) if tick + j*slot in comping)
         grooves = [vocab.grooves.token_for_id(s.groove_id) for s in path[i:stop]]
         occupancy = sum(max(0, min(tick + width*slot, n.toff) - max(tick, n.ton)) for n in lead)
         yield Bar(i, tick, width, stride, tuple(sorted(set(groups) | changes)), riff,
@@ -81,7 +88,8 @@ def _bars(score, path, vocab, form, harmony, *, funk=False):
                   pulses[-1].ending or (path[stop].boundary_lvl >= 2 and
                   vocab.roles.token_for_id(path[stop].role_id).label == "cad"), prog,
                   stop < len(form.pulses) and path[stop-1].chord_id != path[stop].chord_id,
-                  pulses[0].section == "Final chord" and not prog, funk)
+                  pulses[0].section == "Final chord" and not prog, funk,
+                  meter=meter, grouping=grouping, comp=comp)
         tick += width*slot
         i = stop
 
@@ -149,12 +157,47 @@ def _score(bar: Bar, pair: Pair, prev: BeatState) -> float:
     return value
 
 
-def _plan(bars, path, key):
+def _backbeats(bar: Bar) -> tuple[int, ...]:
+    """Snare slots exactly as the renderer places them (a test keeps the two in step)."""
+    if bar.pattern:
+        return bar.pattern.snare
+    if bar.funk:
+        return (4, 12)
+    return {14: (4, 10), 16: (4, 12), 20: (4, 14) if bar.prog else (8, 16)}[bar.width]
+
+
+def _planned_hats(bar: Bar) -> tuple[int, ...]:
+    return bar.pattern.hats if bar.pattern else tuple(range(0, bar.width, 2))
+
+
+def _rhythm_view(bar: Bar, pair: Pair, rhythm):
+    """The bar a candidate would play, in the learned prior's feature space."""
+    anchors = set(bar.anchors)
+    kick = {s: ((104 if s in anchors else 89) if bar.funk else (96 if s in anchors else 78))
+            for s in pair.kicks}
+    bass = {s: 93 if s in anchors else 74 for s in pair.notes}
+    return rhythm.features(
+        bar.meter, bar.grouping, kick=pair.kicks, bass=pair.notes, snare=_backbeats(bar),
+        hats=_planned_hats(bar), guitar=bar.riff, comping=bar.comp,
+        velocities={"kick": kick, "bass": bass})
+
+
+def _plan(bars, path, key, rhythm=None):
     layers = [Layer(0, (path[0],))]
     edges = []
     for i, bar in enumerate(bars):
         pairs = tuple(_candidates(bar, path[bar.pulse], i == len(bars)-1))
-        edges.append(tuple(Edge(i, a, b, _score(bar, b, a)) for a in layers[-1] for b in pairs))
+        if rhythm is None:
+            edges.append(tuple(Edge(i, a, b, _score(bar, b, a)) for a in layers[-1] for b in pairs))
+        else:
+            # The learned term only re-weights edges that already exist.
+            now = {b: _rhythm_view(bar, b, rhythm) for b in pairs}
+            before = {a: _rhythm_view(bars[i-1], a, rhythm) if i and isinstance(a, Pair) else None
+                      for a in layers[-1].states}
+            edges.append(tuple(
+                Edge(i, a, b, _score(bar, b, a)
+                     + (0. if b.kit == "land" else rhythm.score(now[b], before[a]).total))
+                for a in layers[-1] for b in pairs))
         layers.append(Layer(i+1, pairs))
     graph = SparseGraph(tuple(layers), tuple(edges), GraphDiagnostics(tuple(map(len, layers)), ()))
     problem = build_sb_problem(graph, EndpointDistribution(layers[0], (1.,)),
@@ -170,7 +213,7 @@ def joint_rhythm(
     score: Score, path: tuple[BeatState, ...], vocab: Vocabularies, form: Performance,
     harmony: tuple[HarmonyChord, ...], key: RNGKey, *, pocket_ms: float = 0., edo: int = 12,
     funk: bool = False, groove_mode: str = "current",
-    fill_mode: str = "current", fill_humanize: float = 0.,
+    fill_mode: str = "current", fill_humanize: float = 0., rhythm_prior=None,
 ) -> tuple[Score, dict]:
     """Generate both rhythm tracks together without resampling the lead or harmony."""
     bars = list(_bars(score, path, vocab, form, harmony, funk=funk))
@@ -178,9 +221,9 @@ def joint_rhythm(
         raise ValueError("Unknown groove mode.")
     progression = {}
     if groove_mode == "autonomous":
-        patterns, progression = plan_grooves(bars, key)
+        patterns, progression = plan_grooves(bars, key, rhythm_prior)
         bars = [replace(bar, pattern=p) for bar, p in zip(bars, patterns, strict=True)]
-    pairs, iterations = _plan(bars, path, key)
+    pairs, iterations = _plan(bars, path, key, rhythm_prior)
     slot = score.ticks_per_beat // 4
     offset = round(pocket_ms * score.tempo_bpm * score.ticks_per_beat / 60000)
     tracks = {n.track for n in score.note_events}
@@ -279,6 +322,15 @@ def joint_rhythm(
                     hit("drums", pitch, w-3+j, .75, 67 + level + 6*j)
         rows.append(dict(bar=number, bass=pair.bass, kit=pair.kit, bass_slots=pair.notes,
                          kick_slots=pair.kicks, shared=sorted(set(pair.notes) & set(pair.kicks))))
+        if rhythm_prior is not None and not closing:
+            now = _rhythm_view(bar, pair, rhythm_prior)
+            before = _rhythm_view(bars[number-2], pairs[number-2], rhythm_prior) if number > 1 else None
+            scored = rhythm_prior.raw_score(now, before)  # unweighted, for audit
+            rows[-1]["rhythm"] = dict(
+                groove=now.groove, logp=round(scored.total, 4), head_levels=now.head_levels,
+                lock_bin=now.lock_bin, shared_bin=now.shared_bin, anticipation_bin=now.anticipation_bin,
+                factors={name: round(v, 4) for name, v, _ in scored.parts},
+                depth={name: d for name, _, d in scored.parts})
     result = replace(score, note_events=tuple(sorted(notes, key=lambda n: (n.ton, n.track, n.h))))
     if fill_mode not in ("current", "autonomous"):
         raise ValueError("Unknown fill mode.")
@@ -289,4 +341,5 @@ def joint_rhythm(
     return result, dict(
         **({"fill_plan": fills} if fills else {}),
         mode="conditional", iterations=iterations, bars=rows,
-        **({"groove_plan": progression} if progression else {}), **({"funk": True} if funk else {}))
+        **({"groove_plan": progression} if progression else {}), **({"funk": True} if funk else {}),
+        **({"rhythm_prior": rhythm_prior.describe()} if rhythm_prior is not None else {}))

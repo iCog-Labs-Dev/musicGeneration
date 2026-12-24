@@ -259,6 +259,7 @@ def compose_progressive_rock(
     bridge_comping: bool = False, harmony_mode: str = "fixed", ensemble_groove: bool = False,
     groove_mode: str = "current", fill_mode: str = "current", fill_humanize: float = 0.,
     memory_order: int = 1, genre: str | None = None,
+    rhythm_prior=None,
 ) -> ProgressiveRockResult:
     if joint_rhythm is None:
         joint_rhythm = bridge_performance and rhythm_mode != "locked"
@@ -269,6 +270,8 @@ def compose_progressive_rock(
     bridge_comping = bridge_comping or ensemble_groove
     if bridge_comping and not bridge_performance:
         raise ValueError("Bridge comping requires bridge performance.")
+    if rhythm_prior is not None and not joint_rhythm:
+        raise ValueError("A rhythm prior needs joint rhythm.")
     if joint_rhythm and (not bridge_performance or rhythm_mode == "locked"):
         raise ValueError("Joint rhythm needs bridge performance and an unlocked rhythm section.")
     if form_beats not in PROG_FORMS:
@@ -526,7 +529,7 @@ def compose_progressive_rock(
         if joint_rhythm:
             score, rhythm_report = plan_joint_rhythm(
                 score, path, vocab, performance, harmony, key, groove_mode=groove_mode,
-                fill_mode=fill_mode, fill_humanize=fill_humanize)
+                fill_mode=fill_mode, fill_humanize=fill_humanize, rhythm_prior=rhythm_prior)
         if bridge_comping:
             from aimusic.planning.bridge_comping import bridge_comping as plan_keys
             score, comping_report = plan_keys(score, path, vocab, performance, harmony, key)
