@@ -26,12 +26,12 @@ from aimusic.audio.midi_events import MidiEvents
 from aimusic.audio.publication import validate_names
 from aimusic.audio.render.stems import isolate_source_stems, STEM_LAYOUT_VERSION, GENERATED
 from aimusic.audio.render.tuning import channel_pitch_evidence, required_tuning
-from aimusic.audio.render.util import render_frames
+from aimusic.audio.render.util import limit_peak, render_frames
 from aimusic.audio.review_bundle import (
     COMMON_GATES, MAX_FILE_BYTES, REQUIRED_METRICS, FileRef, GraphRecord, Metric, RenderNode,
     SourceNode, canonical_bytes, load_json, read_relative, safe_relative,
 )
-from aimusic.audio.review_identity import validate_render_identity
+from aimusic.audio.render_manifest import RENDER_SCHEMA, validate_render_manifest
 from aimusic.audio.scoring.tuning_check import ToneWindow, TuningCheckConfig, TuningReport, analyze_tuning
 
 
@@ -212,8 +212,7 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     manifest = reader.json(f'{out}/render.json')
     if reader.refs[f'{out}/render.json'].sha256 != request.manifest_sha256:
         raise ValueError('render manifest digest mismatch')
-    validate_render_identity(manifest.get('effective_config'), manifest.get('application_backend'),
-                             manifest.get('runtime'), manifest.get('renderers'))
+    manifest_schema = validate_render_manifest(manifest)
     cache_path = f'{out}/stems/cache_manifest.json'
     cache_bytes = reader.read(cache_path)
     if reader.refs[cache_path].sha256 != request.cache_manifest_sha256:
@@ -221,7 +220,8 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     cache = load_json(cache_bytes)
     canonical_bytes(cache)
     _equal(cache.get('fingerprint'), manifest, 'render/cache manifest')
-    if cache.get('schema_version') != 1 or cache.get('complete') is not True or cache.get('key') != fingerprint(manifest):
+    if (cache.get('schema_version') != (2 if manifest_schema == RENDER_SCHEMA else 1)
+            or cache.get('complete') is not True or cache.get('key') != fingerprint(manifest)):
         raise ValueError('incomplete or invalid render cache manifest')
     outputs = cache.get('outputs')
     _preflight_outputs(root / out / 'stems', outputs)
@@ -234,7 +234,7 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
                                                 'fallback_reason': None}, 'application backend')
     # Package parsers and reconciliation consume only our already bounded snapshot.
     with tempfile.TemporaryDirectory(prefix='review-source-') as tmp:
-        private = Path(tmp)
+        private = Path(tmp).resolve(strict=True)
         package = request.source_kind == 'render_package'
         names: tuple[str, ...] = ('score.mid', 'score.json', 'structure.json', 'tuning.json', 'manifest.json') if package else (Path(request.source).name,)
         if package and (root / request.source / 'beatstates.jsonl').exists():
@@ -292,6 +292,9 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
     else:
         expressive_sha = identity['midi_sha256']
     _equal(manifest.get('expressive_midi_sha256'), expressive_sha, 'expressive MIDI digest')
+    if manifest_schema == RENDER_SCHEMA and config['stages']['expressivization']:
+        _equal(manifest['transformation']['diff_sha256'], reader.refs[path + '.diff.json'].sha256,
+               'transformation diff digest')
     logical = isolate_source_stems(expressive, analysis=analysis)
     index = reader.json(f'{out}/stems/role_index.json')
     rows, choices = index['stems'], manifest['renderers']
@@ -380,9 +383,9 @@ def _read_candidate(root: Path, request: CandidateRequest) -> CandidateEvidence:
                   int(float(actual.tempo_map.seconds(max(n.end for n in notes))) * rate))
         waves.append(audio(wav, active=active))
     total = np.sum(np.stack(waves), axis=0)
-    total *= min(1, render_cfg['mix_peak'] / float(np.max(np.abs(total)))) if np.any(total) else 1
+    total, _ = limit_peak(total, render_cfg['mix_peak'])
     mixed = audio(f'{out}/stems/rough_mix.wav', active=(0, frames))
-    if not np.array_equal(mixed, total.astype(np.float32)):
+    if not np.array_equal(mixed, total):
         raise ValueError('rough mix differs from exact source sum (click excluded)')
     audio(f'{out}/stems/click.wav', active=(0, frames))
     evidence_refs = tuple(reader.refs.values())

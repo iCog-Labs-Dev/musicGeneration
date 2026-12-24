@@ -45,7 +45,7 @@ class TestRenderRoleStemsDuplicates(unittest.TestCase):
         from aimusic.audio.render.stems import render_role_stems
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             midi_path = tmp / "src.mid"
             _make_two_pianos_one_bass_midi(midi_path)
 
@@ -85,7 +85,7 @@ class TestRenderRoleStemsDuplicates(unittest.TestCase):
         from aimusic.audio.render.stems import render_role_stems
 
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             midi_path = tmp / "src.mid"
             _make_two_pianos_one_bass_midi(midi_path)
 
@@ -440,7 +440,7 @@ class TestStemNamespace(unittest.TestCase):
         names = ['Piano', 'Piano', 'click', 'rough_mix', 'bar_boundaries', '../escape',
                  '/absolute', r'..\escape', 'café', 'cafe', '音色', 'a' * 400, 'role_index']
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             midi = mido.MidiFile(type=1, charset='utf8')
             midi.tracks.append(_event_track((0, mido.MetaMessage('set_tempo', tempo=500000))))
             for i, name in enumerate(names):
@@ -484,7 +484,7 @@ class TestStemNamespace(unittest.TestCase):
         for name in artifacts:
             for kind in ('file', 'directory', 'inside_link', 'outside_link', 'dangling_link'):
                 with self.subTest(name=name, kind=kind), tempfile.TemporaryDirectory() as tmp_s:
-                    tmp = Path(tmp_s)
+                    tmp = Path(tmp_s).resolve(strict=True)
                     path = _make_two_pianos_one_bass_midi(tmp / 'src.mid')
                     out = tmp / 'stems'
                     out.mkdir()
@@ -518,7 +518,7 @@ class TestStemNamespace(unittest.TestCase):
     def test_output_root_symlink_is_refused(self):
         from aimusic.audio.render.stems import render_role_stems
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             path = _make_two_pianos_one_bass_midi(tmp / 'src.mid')
             outside = tmp / 'outside'
             outside.mkdir()
@@ -542,7 +542,7 @@ class TestStemNamespace(unittest.TestCase):
         from aimusic.audio.render.stems import render_role_stems
         from aimusic.audio.render.simple_r import render_stem
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             midi = _logical_fixture()
             # C5 now refuses lossy simple rendering. Event-fidelity tests above
             # retain the original MPE/MTS fixture; this preview is direct-12.
@@ -575,7 +575,7 @@ class TestStemNamespace(unittest.TestCase):
     def test_orchestrator_does_not_delete_existing_stem_outputs_on_cold_or_warm_copy(self):
         from aimusic.audio.orchestrator import Orchestrator
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(tmp / 'src.mid')
             cfg = {'stages': {'analysis': False, 'expressivization': False, 'render': True}}
             for warm in (False, True):
@@ -592,7 +592,7 @@ class TestStemNamespace(unittest.TestCase):
     def test_orchestrator_retains_unrelated_files_and_copies_index_on_cache_hit(self):
         from aimusic.audio.orchestrator import Orchestrator
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(tmp / 'src.mid')
             cfg = {'stages': {'analysis': False, 'expressivization': False, 'render': True}}
             for target in ('cold', 'warm'):
@@ -615,7 +615,7 @@ class TestStemNamespace(unittest.TestCase):
         import mido
         from aimusic.audio.render.stems import render_role_stems
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             midi = mido.MidiFile(type=1, ticks_per_beat=480)
             midi.tracks = [_event_track((480, mido.MetaMessage('set_tempo', tempo=750000))),
                            _event_track((0, mido.Message('note_on', note=60)),
@@ -631,7 +631,7 @@ class TestStemNamespace(unittest.TestCase):
         from unittest.mock import patch
         from aimusic.audio.render.stems import render_role_stems
         with tempfile.TemporaryDirectory() as tmp_s:
-            tmp = Path(tmp_s)
+            tmp = Path(tmp_s).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(tmp / 'src.mid')
             out = tmp / 'stems'
             with patch('aimusic.audio.render.stems.render_stem', side_effect=RuntimeError('render failed')):

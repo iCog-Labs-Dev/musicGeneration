@@ -347,4 +347,3 @@ within tolerance $\le 10^{-9}$.
 
 ### 8.4 Tension Tracking Reference Fixture & Tolerance
 A two-section generative planning fixture is tested under Method A (`Section A`: beats 0–4, boundary level 2, target tension arc `(0.1, 0.3)`; `Section B`: beats 4–8, boundary level 3, target tension arc `(0.8, 0.9)`) with `seed=42`, `lambda_target_tension=6.0`, `sigma_tension=0.1`, and `lambda_section_style=0.0`. Under this reference configuration, the realized path achieves a mean absolute error (MAE) of ~0.147 (maximum absolute error ~0.303) relative to the interpolated target tension curve. The regression acceptance threshold is set to $\text{MAE} \le 0.19$, which reflects the empirical baseline plus a 25% tolerance margin rounded up to two decimal places.
-

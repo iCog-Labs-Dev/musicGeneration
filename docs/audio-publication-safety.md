@@ -30,7 +30,27 @@ mutation handles are not exposed through this context value.
 
 Exception handling records rolling_back; incomplete rollback records recovery when possible. Journal writes are flushed and fsynced, but interruption can leave a partial or stale record.
 
-Any pre-commit exception, including one raised by the caller inside the context, replays ownership in reverse. A new public leaf is removed only while its identity matches. An original is restored only if its destination is absent or still has the identity published by this invocation. Unrelated and substituted entries are preserved. If restoration fails, publication fails and retains journal and recovery backups. A backup that may be the only old copy is never deleted merely to make cleanup succeed; the error identifies its transaction directory.
+Any pre-commit exception, including a caught `KeyboardInterrupt`, replays attempted
+staged ownership in reverse. The attempt is retained before publication enters
+the kernel, so a successful hard link interrupted before `journal.published` is
+updated is still reconciled. An incomplete success journal is not authority to
+leave an owned receipt, report or stem behind.
+
+POSIX rollback first moves a potentially owned public occupant into the trusted
+private workspace and classifies the identity actually moved. Only a matching
+owned object is deleted there. If a competitor won the check-to-move race, it is
+restored using a no-replace hard link, never overwritten or deleted as an owned
+output. If another writer blocks restoration (or the occupant cannot be safely
+hard-linked), the competitor remains in `.rollback-*` quarantine and the error
+identifies recovery residue. Quarantine can temporarily remove a competitor's
+public name; this is not an atomic compare-and-delete guarantee for unrestricted
+writers. The private workspace must remain trusted.
+
+Replacement rollback uses that same removal protocol and a no-replace link of
+the retained original backup. A competitor blocking restoration is preserved;
+the original backup remains for recovery. Windows removes the retained staged
+object by handle, including when a successful rename preceded the cached leaf
+name/public flag update. Unrelated and substituted entries are preserved. If restoration fails, publication fails and retains journal and recovery backups. A backup that may be the only old copy is never deleted merely to make cleanup succeed; the error identifies its transaction directory.
 
 ## Crash residue and explicit recovery
 
@@ -261,3 +281,100 @@ smoke on macOS passed all 30 selected archive tests outside the checkout, includ
 subprocess interruption, with no skips or FluidSynth binding. This verifies
 packaging and helper imports, **not native Windows execution**; the expanded
 Windows lane still needs its own run.
+
+
+## Native scoring run publication
+
+Enabled scoring executes privately after native stem rendering. The coordinated create-only
+root transaction contains `score.targets.json`, `score.report.json`, and bounded
+`audio.run.json` together with analysis/expression/render artifacts; the nested
+stem transaction contains the exact render inventory and cache envelope. Neither
+transaction starts until all required scoring gates pass. While both are open,
+readback rechecks candidate/report/receipt bytes, original inputs, renderer MIDI,
+transformation diff and render manifests. Public candidate/report/receipt reads
+require the exact transaction-owned file identity through the retained backend
+descriptor/handle before bounded hashing; matching decoy bytes are insufficient. Pre-commit scoring errors or injected
+publication failures remove newly owned outputs and preserve unrelated leaves.
+A valid below-floor orchestrated diagnostic is not published as a successful run.
+
+Run publication now keeps both root and stem workspaces open in a publication
+group. Each participant performs staged-link disposal, final ownership checks,
+and its commit-journal write while **both** participants can still roll back.
+Every generic participant retains the expected size/digest of its staged input
+and verifies public bytes through owned descriptors/handles. Group-wide retained
+byte validators run after preparation/staging of later participants, after each
+staged-link disposal and commit-journal operation, and again immediately before
+the shared commit decision. Scoring also registers its retained input/output
+checks for these gates. A late same-inode change to a rough mix, report or emitted
+MIDI therefore fails even when inode-only checks would pass.
+Only after every participant and the final validation succeed does the group
+make its shared in-process commit decision. A late root precommit error therefore rolls back owned stems as
+well as root artifacts; unrelated files and concurrent create-only winners remain
+untouched. Cache publication is outside this group and retains its own protocol.
+
+This is exception coordination, not a multi-directory crash-atomic filesystem
+operation. A crash between participant journal writes can leave different journal
+phases; there is no durable group journal or automatic group recovery. After the
+shared commit decision, cleanup failures retain committed output/recovery residue
+and raise; they do not roll back just one participant. A successful receipt is
+not a claim that cleanup cannot fail. Trusted-local custody limits still apply.
+`tests/test_audio_scoring_windows.py` uses the production Windows workspace with
+a simulated descriptor-backed handle API; it is not native Windows evidence.
+
+
+Scoring reads now collect payload bytes through bounded retained-identity reads,
+then compare the exact collected size and digest with the retained identity
+before constructing references or invoking the scorer. The same immutable bytes
+feed native admission, target derivation, scoring and independent validation.
+This includes the rough mix, isolated stems/MIDI, renderer and original MIDI,
+original documents, transformation diff, role index, manifests and renderer
+receipts. Rechecking a pathname after a transient change is not sufficient:
+a changed/read/restored payload must still fail the captured-byte comparison.
+
+
+### Validated output bytes and emitted MIDI
+
+A scoring cache capture retains immutable targets/report/envelope payloads and
+file identities together. Graph validation consumes those exact payloads, not a
+second read of the restored paths. Publication writes those same validated bytes;
+subsequent reads use the retained output identities and expected digests/sizes.
+An envelope-resigned noncanonical report cannot be admitted by briefly replacing
+the pathname with canonical bytes only during validation. Cold production follows
+the same discipline: validate the generated bytes before writing and retain the
+written identities against those bytes. Receipt serialization is captured once
+and its written bytes are checked against that value, not adopted afresh.
+
+ScoringEvidence includes every emitted renderer MIDI, the imported original
+`source.mid` when emitted, and the transformation diff, in addition to candidates,
+manifests, targets, report and receipt. Final readback checks each against the
+transaction-owned file identity **and** expected digest/size. Matching an inode
+alone does not admit an in-place MIDI mutation. Any such precommit failure rolls
+back the root and stem group while preserving unrelated files. MIDI that is only
+a private input is still retained/rechecked, but no extra public MIDI artifact is
+invented for raw or RenderPackage runs that do not emit one.
+
+
+These gates validate byte state at the checks; they do not lock every public file
+against arbitrary writers between checks or after commit. A second interruption
+during rollback, process exit, power loss, or private-workspace tampering can
+still require manual recovery. No durable multi-directory commit, automatic
+crash recovery, or unrestricted-writer atomicity is claimed. POSIX quarantine
+and Windows handle-disposal regressions exercise deterministic caught races;
+simulated Windows tests are not native platform certification.
+
+
+## Native M3 publication (2026-12-21)
+
+M3 extends the existing create-only `publication_group`; it does not introduce a
+parallel success path. A read-only destination check may reject an existing
+nonempty directory early. Actual root, `stems/` and `restyle/` pins are deferred
+until private source scoring, complete structural/material admission, candidate
+selection and receipt validation succeed. A second emptiness check rejects a
+competitor that appears during private work.
+
+All three participants retain ownership through exact-byte, input/configuration,
+cassette and final inventory scans. A participant failure or changed selected WAV
+rolls back only owned leaves; unrelated or substituted entries remain untouched.
+This is exception-transactional publication, not crash-atomic multi-file visibility.
+The root may retain empty directories after a publication-stage failure, but
+pre-admission rejection creates no public directory. See [M3 acceptance](audio-m3-acceptance-2026-12-21.md).

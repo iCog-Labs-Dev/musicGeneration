@@ -18,6 +18,7 @@ from aimusic.audio.from_midi import from_midi
 from aimusic.audio.midi_events import MidiEvents
 from aimusic.audio.orchestrator import Orchestrator
 from aimusic.audio.render.registry import file_digest
+from aimusic.audio.render.util import limit_peak
 from tests.audio_native_support import load_native_manifest, verify_native_runtime
 
 
@@ -41,7 +42,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
         original = source.read_bytes()
         context = from_midi(source)
         expected = [('drums', [9], 0, 96), ('bass', [0], 33, 16),
-                    ('comping', [1], 0, 48), ('lead', [2], 80, 64)]
+                    ('comping', [1], 0, 48), ('lead', [2], 81, 64)]
         self.assertEqual([(t['role'], t['channels'], t['program'], t['note_count'])
                           for t in context.analysis_document()['tracks']], expected)
         evidence = {'runtime': self.runtime, 'platform': platform.platform(), 'python': platform.python_version(),
@@ -88,9 +89,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
             mix, rate = sf.read(out / 'stems/rough_mix.wav')
             self.check_signal(mix, rate)
             evidence['signals']['rough_mix'] = self.metrics(mix)
-            total = sum(waves)
-            peak = float(np.max(np.abs(total)))
-            total *= min(1, .95 / peak)
+            total, _ = limit_peak(sum(waves), self.config['render']['mix_peak'])
             # Exact FLOAT result from source stems only, never click.
             np.testing.assert_array_equal(mix, total.astype(np.float32))
             click, rate = sf.read(out / 'stems/click.wav')
@@ -131,7 +130,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
         source = self.root / 'raw-reference.mid'
         source.write_bytes(payload)
         request = RenderRequest(source, self.root / 'raw-reference.wav', {}, 'channel_pitch',
-                                48000, 4.5, .25, Path(self.manifest['soundfont_path']), {})
+                                48000, 16, .25, Path(self.manifest['soundfont_path']), {})
         fluidsynth_r.render(request)
         pcm, rate = sf.read(request.output_path, always_2d=True)
         report = analyze_tuning(pcm.mean(axis=1), rate, tuple(ToneWindow(**w) for w in intent['windows']))
@@ -197,7 +196,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
             runner.run(from_midi(path), output_dir=out)
             if offset:
                 diff = json.loads((out / 'source.expressive.mid.diff.json').read_text())
-                self.assertEqual([(r['role'], r['offset_ticks']) for r in diff['note_diffs']], [('lead', 12)] * 3)
+                self.assertEqual([(r['role'], r['offset_ticks']) for r in diff['note_diffs']], [('lead', 12)] * len(intent['notes']))
             manifest = json.loads((out / 'render.json').read_text())
             cache_manifest = json.loads((out / 'stems/cache_manifest.json').read_text())
             self.assertEqual(cache_manifest['fingerprint'], manifest)
@@ -210,7 +209,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
             self.assertEqual(len(index['stems']), 1)
             wav = out / 'stems' / index['stems'][0]['wav']
             pcm, rate = sf.read(wav, always_2d=True)
-            self.assertEqual((len(pcm), rate), (228000, 48000))
+            self.assertEqual((len(pcm), rate), (780000, 48000))
             self.assertTrue(np.isfinite(pcm).all())
             self.assertLessEqual(float(np.max(np.abs(pcm))), .95)
             windows = tuple(ToneWindow(**{**w, 'start_sample': w['start_sample'] + offset,
@@ -306,7 +305,8 @@ class TestFluidSynthIntegration(unittest.TestCase):
             self.assertIsNone(choice['fallback_reason'])
             self.assertEqual(choice['soundfont_sha256'], self.manifest['soundfont_sha256'])
             self.assertEqual(dict(choice['backend']['native_versions']), self.runtime)
-            expected_mode = 'channel_pitch' if intent and intent['edo'] == 19 else 'direct_12'
+            expected_mode = ('channel_pitch' if intent and intent['edo'] == 19
+                             and row['role'] != 'drums' else 'direct_12')
             self.assertEqual(choice['required_tuning'], expected_mode)
             if expected_mode == 'channel_pitch':
                 expected = [n for n in intent['notes'] if n['track'] == row['source_track_index']]
@@ -333,8 +333,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
             self.assertLessEqual(metrics['peak'], .95)
             signals[row['wav']] = dict(metrics, frames=frames, sample_rate=rate, finite=True)
             waves.append(pcm.mean(axis=1))
-        total = sum(waves[:-1])
-        total *= min(1, .95 / float(np.max(np.abs(total))))
+        total, _ = limit_peak(sum(waves[:-1]), report['effective_config']['render']['mix_peak'])
         np.testing.assert_array_equal(waves[-1], total.astype(np.float32))
         click, rate = sf.read(out / 'stems/click.wav')
         self.assertEqual((len(click), rate), (frames, 48000))
@@ -376,7 +375,7 @@ class TestFluidSynthIntegration(unittest.TestCase):
                     'python': platform.python_version(), 'platform': platform.platform(),
                     'commands': commands, 'workflows': {}, 'human_listening': 'pending'}
         for name, frames in [('fixture-12', 780000), ('generated-12', 108000),
-                             ('reference-19', 228000), ('multitrack-19', 204000)]:
+                             ('reference-19', 780000), ('multitrack-19', 780000)]:
             generated = name == 'generated-12'
             if not generated:
                 command('aimusic.audio.demo_sources', name, '--seed', 11, '--out', root / name)
@@ -443,3 +442,29 @@ class TestFluidSynthIntegration(unittest.TestCase):
                                         'players': 4, 'embedded_wavs_byte_identical': True}
         evidence['checks_passed'] = True  # Published only after every assertion above passes.
         (root / 'evidence.json').write_text(json.dumps(evidence, indent=2, allow_nan=False))
+
+
+class TestMockedControlledIntegration(unittest.TestCase):
+    """Exercise fixture-coupled native assertions with synthetic PCM, not acceptance."""
+
+    def test_expanded_reference_and_multitrack_contracts_with_synthetic_backend(self):
+        from unittest.mock import patch
+        from aimusic.audio.render import registry
+        from tests.test_audio_review_matrix import BACKEND
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                registry._BACKENDS, {'fluidsynth': lambda asset: BACKEND}):
+            probe = TestFluidSynthIntegration()
+            probe.root = Path(tmp).resolve()
+            asset = probe.root / 'synthetic.sf2'
+            asset.write_bytes(b'synthetic test asset')
+            probe.manifest = {'soundfont_path': str(asset), 'soundfont_sha256': file_digest(asset)}
+            probe.runtime = dict(BACKEND.native_versions)
+            probe.config = load_audio_config('listening').to_dict()
+            probe.config['paths']['soundfont'] = str(asset)
+            probe.config['groove'] = {'spec': {}}
+            probe.test_production_19edo_original_groove_and_flattened_same_targets()
+            source = write_source('multitrack-19', probe.root / 'multitrack-19')
+            intent = json.loads((source.parent / 'expected.json').read_bytes())
+            out = probe.root / 'multi-render'
+            Orchestrator(probe.config, probe.root / 'multi-cache').run(from_midi(source), output_dir=out)
+            probe.check_listening_run(out, source, 780000, None, intent)

@@ -56,12 +56,13 @@ try {
     $Acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($User.SID, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     Set-Acl -LiteralPath $Scratch -AclObject $Acl
     . (Join-Path $PSScriptRoot 'windows-audio-standard-user-command.ps1')
-    $Encoded = New-AudioStandardUserCommand -Script (Join-Path $PSScriptRoot 'test-windows-audio.ps1') -Python $Python -Scratch $Scratch -Git $Git
+    $Launch = New-AudioStandardUserLaunch -Directory $Scratch -Script (Join-Path $PSScriptRoot 'test-windows-audio.ps1') -Python $Python -Scratch $Scratch -Git $Git
     $Stdout = Join-Path $Scratch 'standard-user.stdout.log'
     $Stderr = Join-Path $Scratch 'standard-user.stderr.log'
-    # Base64 has no quoting/metacharacters. Credential API handles the SecureString;
-    # UseNewEnvironment avoids inheriting runner auth/session variables into checks.
-    $Child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $Credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $Scratch -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $Encoded) -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr -Wait -PassThru
+    # The fixed argument line remains below CreateProcessWithLogonW's 1,024-char
+    # limit. Credential API handles the SecureString; UseNewEnvironment avoids
+    # inheriting runner auth/session variables into checks.
+    $Child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $Credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $Scratch -ArgumentList $Launch.ArgumentList -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr -Wait -PassThru
     # Logs are not commands; disable workflow command processing while printing them.
     $LogToken = [guid]::NewGuid().ToString('N')
     Write-Host "::stop-commands::$LogToken"

@@ -16,7 +16,7 @@ class TestRunPublication(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = _make_two_pianos_one_bass_midi(self.root / 'source.mid')
         self.config = {'groove': {'spec': {}}, 'render': {'sample_rate': 8000}}
 
@@ -150,7 +150,7 @@ class TestConsumedInputIdentity(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = _make_two_pianos_one_bass_midi(self.root / 'source.mid')
         self.config = {'stages': {'analysis': False, 'expressivization': False},
                        'render': {'sample_rate': 8000}}

@@ -1,7 +1,8 @@
 """Stage DAG, content-hash cache, and budget guard (M1 deterministic spine).
 
 Stages communicate only via files + JSON sidecars — never in-memory objects
-across the DAG boundary. Restyle / scoring / mixmaster remain gated off.
+across the DAG boundary. Native scoring is an opt-in post-render gate;
+restyle uses its own private M3 graph; mixmaster remains gated off.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import platform
 from importlib import metadata
 import tempfile
 from contextlib import ExitStack
-from copy import deepcopy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,9 +23,10 @@ from aimusic.audio.from_score import AudioPackageContext, ValidationReport, from
 from aimusic.audio.from_midi import ImportedMidiContext, from_midi
 from aimusic.audio.manifest import content_hash_files
 from aimusic.audio.inputs import InputSnapshot
-from aimusic.audio.cache import MANIFEST, cached_stage, fingerprint, restored_entry
-from aimusic.audio.render.registry import file_digest
+from aimusic.audio.spine import RenderEvidence
+from aimusic.audio.cache import MANIFEST, cached_stage
 from aimusic.audio.publication import pin_output
+from aimusic.audio.publication_transaction import publication_check, publication_group
 from aimusic.core.render_package import ContractViolation
 
 
@@ -33,9 +34,9 @@ STAGE_ORDER = (
     "analysis",
     "expressivization",
     "render",
+    "scoring",
     "prompts",
     "restyle",
-    "scoring",
     "mixmaster",
 )
 
@@ -74,6 +75,9 @@ class Orchestrator:
     cache_misses: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.config.get('stages', {}).get('restyle', False) or self.config.get('restyle', {}).get('mode') is not None:
+            from aimusic.audio.restyle_stage import preflight
+            preflight(self.config)
         self.cache_dir = Path(self.cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         budget_cfg = self.config.get("budget", {})
@@ -95,7 +99,7 @@ class Orchestrator:
 
     @staticmethod
     def _copy_stage_artifacts(
-        cached: Path, dest: Path, *sidecar_suffixes: str
+        cached: Path, dest: Path, *sidecar_suffixes: str, scratch_parent: Path | str | None = None
     ) -> None:
         """Exclusively publish the primary file and present sidecars as a bundle."""
         sources = {dest.name: cached}
@@ -107,8 +111,8 @@ class Orchestrator:
                 sources[dest.name + suffix] = source
         with pin_output(dest.parent) as root:
             root.check_new_files(list(sources))
-            with tempfile.TemporaryDirectory(prefix='.stage-') as tmp:
-                staging = Path(tmp).resolve()
+            with tempfile.TemporaryDirectory(prefix='.stage-', dir=scratch_parent) as tmp:
+                staging = Path(tmp).resolve(strict=True)
                 for name, source in sources.items():
                     shutil.copyfile(source, staging / name)
                 root.publish(staging, list(sources), replace=False)
@@ -151,11 +155,14 @@ class Orchestrator:
     def run(
         self, midi_path: Path | str | AudioPackageContext | ImportedMidiContext, *,
         output_dir: Path | str | None = None,
+        scratch_parent: Path | str | None = None,
     ) -> Path:
-        """Execute analysis → expressivization → render (M1 spine)."""
+        """Execute the native spine and optional scoring before run publication."""
+        self.cache_hits.clear()
+        self.cache_misses.clear()
         with ExitStack() as stack:
-            # The system temp directory can sit behind a platform alias such as /var.
-            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='.audio-run-'))).resolve()
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(
+                prefix='.audio-run-', dir=scratch_parent))).resolve(strict=True)
             return self._run_snapshot(midi_path, output_dir, scratch, stack)
 
     def _run_snapshot(self, midi_path: Path | str | AudioPackageContext | ImportedMidiContext, output_dir: Path | str | None,
@@ -196,6 +203,14 @@ class Orchestrator:
         from aimusic.audio.midi_events import MidiEvents
         from aimusic.audio.render.stems import isolate_source_stems, stem_artifact_names
         stages = self.config.get('stages', {})
+        restyle_enabled = stages.get('restyle', False)
+        if restyle_enabled and not isinstance(context, AudioPackageContext):
+            raise ValueError('M3 requires a verified RenderPackage, not event-only imported MIDI')
+        if stages.get('scoring', False):
+            from aimusic.audio.scoring.profile import load_fidelity_profile
+            load_fidelity_profile(self.config.get('scoring'), enabled=True)
+            if not stages.get('render', True):
+                raise ValueError('native scoring requires successful rendering')
         names = []
         if context:
             names += [f'{midi_path.stem}.reconciliation.json', f'{midi_path.stem}.analysis.json']
@@ -207,141 +222,112 @@ class Orchestrator:
             names += [f'{midi_path.stem}.expressive.mid{suffix}' for suffix in ('', '.diff.json', '.json')]
         if stages.get('render', True):
             names += ['render.json']
-        root = stack.enter_context(pin_output(out))
-        root.check_new_files(names)
+        if stages.get('scoring', False):
+            names += ['score.targets.json', 'score.report.json', 'audio.run.json']
+        if restyle_enabled:
+            names += ['restyle.json']
+        root = None
         stem_root = None
+        restyle_root = None
+        if restyle_enabled:
+            # Read-only preflight: no public directory creation before private
+            # source scoring, complete graph admission and receipt validation.
+            from aimusic.audio.restyle_cache import _safe_directory
+            _safe_directory(out)
+            if out.exists() and any(out.iterdir()):
+                raise FileExistsError('M3 publication requires an empty destination')
+        else:
+            root = stack.enter_context(pin_output(out))
+            root.check_new_files(names)
+            if stages.get('render', True):
+                metadata = ({'tracks': list(validation.reconciliation.tracks)} if validation else
+                            context.analysis_document() if context else None)
+                logical = isolate_source_stems(MidiEvents.load(midi_path), analysis=metadata)
+                stem_names = stem_artifact_names(logical) + ['render.json', MANIFEST]
+                stem_root = stack.enter_context(pin_output(out / 'stems'))
+                stem_root.check_new_files(stem_names)
+        evidence = self._run_stages(midi_path, scratch, context, validation, inputs.verify)
+        scoring_evidence = None
+        if stages.get('scoring', False):
+            from aimusic.audio.scoring.stage import run_scoring
+            if evidence is None:
+                raise ValueError('native scoring requires render evidence')
+            scoring_evidence = run_scoring(self, midi_path, scratch, context, evidence, inputs.verify)
+        restyle_evidence = None
+        restyle_names = []
+        if restyle_enabled:
+            from aimusic.audio.restyle_stage import run_restyle
+            from aimusic.audio.restyle_receipt import prepare_receipt
+            if scoring_evidence is None or scoring_evidence.source_gate is None:
+                raise ValueError('M3 requires complete private source scoring')
+            assert isinstance(context, AudioPackageContext)
+            runtime = self.config.get('restyle_runtime', {})
+            if runtime.get('cassette_path'):
+                from aimusic.audio.restyle_cassette import cassette_context
+                from aimusic.audio.scoring.stage import _retain
+                cassette = _retain(Path(runtime['cassette_path']))
+                # Validate cassette exit before publication, retaining its exact identity
+                # through the final shared transaction scan.
+                with cassette_context(Path(runtime['cassette_path'])):
+                    restyled = run_restyle(self, scoring_evidence.source_gate, scratch, context.structure.to_dict())
+                cassette.verify()
+            else:
+                cassette = None
+                restyled = run_restyle(self, scoring_evidence.source_gate, scratch, context.structure.to_dict())
+            restyle_names = list(restyled.files)
+        if evidence is not None:
+            evidence.verify(scratch)
+        inputs.verify()
         if stages.get('render', True):
-            metadata = ({'tracks': list(validation.reconciliation.tracks)} if validation else
-                        context.analysis_document() if context else None)
-            logical = isolate_source_stems(MidiEvents.load(midi_path), analysis=metadata)
-            stem_names = stem_artifact_names(logical) + ['render.json', MANIFEST]
+            stem_names = sorted(p.name for p in (scratch / 'stems').iterdir() if p.name != MANIFEST) + [MANIFEST]
+            if stem_root:
+                stem_root.check_new_files(stem_names)
+        if restyle_enabled:
+            assert scoring_evidence is not None
+            def verify_restyle_inputs() -> None:
+                assert scoring_evidence is not None
+                scoring_evidence.verify_config()
+                if cassette is not None:
+                    cassette.verify()
+            restyle_evidence = prepare_receipt(self, scratch, names, stem_names, restyle_names,
+                                              verify_inputs=verify_restyle_inputs)
+        if restyle_enabled:
+            root = stack.enter_context(pin_output(out))
+            root.check_new_files(names)
+            if root.backend.entries():
+                raise FileExistsError('M3 publication destination changed during private work')
             stem_root = stack.enter_context(pin_output(out / 'stems'))
             stem_root.check_new_files(stem_names)
-        self._run_stages(midi_path, scratch, context, validation, inputs.verify)
-        inputs.verify()
-        if stem_root:
-            stem_names = sorted(p.name for p in (scratch / 'stems').iterdir() if p.name != MANIFEST) + [MANIFEST]
-            stem_root.check_new_files(stem_names)
-        with root.publication(scratch, names, replace=False):
+            restyle_root = stack.enter_context(pin_output(out / 'restyle'))
+            restyle_root.check_new_files(restyle_names)
+        assert root is not None
+        with publication_group() as publications:
+            owners = publications.enter_context(root.publication(scratch, names, replace=False))
             if stem_root:
-                stem_root.publish(scratch / 'stems', stem_names, replace=False)
+                stem_owners = publications.enter_context(stem_root.publication(scratch / 'stems', stem_names, replace=False))
+                if evidence is not None:
+                    evidence.verify(scratch)
+                    publication_check(lambda: evidence.verify_published(root, owners, stem_root, stem_owners))
+                if scoring_evidence is not None:
+                    scoring_evidence.verify(scratch)
+                    publication_check(lambda: scoring_evidence.verify_published(root, owners, stem_root, stem_owners))
+                if restyle_evidence is not None and restyle_root is not None:
+                    restyle_owners = publications.enter_context(restyle_root.publication(
+                        scratch / 'restyle', restyle_names, replace=False))
+                    restyle_evidence.verify(scratch)
+                    publication_check(lambda: restyle_evidence.verify_published((
+                        ('', root, owners), ('stems/', stem_root, stem_owners), ('restyle/', restyle_root, restyle_owners))))
+                inputs.verify()
+            else:
+                inputs.verify()
         return out
 
     def _run_stages(self, midi_path: Path, out: Path, context: AudioPackageContext | ImportedMidiContext | None,
-                    validation: ValidationReport | None, verify_inputs: Callable[[], None]) -> None:
+                    validation: ValidationReport | None, verify_inputs: Callable[[], None]) -> RenderEvidence | None:
         """Compute/restore privately; only run() may publish into the user tree."""
-        stages = self.config.get("stages", {})
-        code_version = str(self.config.get("code_version", "0.1.0"))
-
-        from aimusic.audio.analysis.from_midi import analyze_midi
-        from aimusic.audio.groove.apply import apply_groove
-        from aimusic.audio.render.stems import (
-            STEM_LAYOUT_VERSION, prepare_stem_render, render_role_stems,
-        )
-
-        code_identity = {str(p.relative_to(Path(__file__).parent)): file_digest(p)
-                         for p in sorted(Path(__file__).parent.rglob('*.py'))}
-        source_identity = {'midi_sha256': file_digest(midi_path),
-                           **(context.verified_identity if context else {})}
-        if isinstance(context, AudioPackageContext):
-            source_identity['structure_sha256'] = file_digest(context.package.structure_path)
-            source_identity['tuning_sha256'] = file_digest(context.package.tuning_path)
-        analysis_doc: dict[str, Any] | None = None
-        expressive_midi = midi_path
-
-        if context is not None:
-            analysis_doc = context.analysis_document()
-            if isinstance(context, ImportedMidiContext):
-                shutil.copyfile(midi_path, out / 'source.mid')
-                (out / f"{midi_path.stem}.reconciliation.json").write_text(
-                    json.dumps(context.reconciliation, indent=2, sort_keys=True), encoding='utf-8')
-            if validation is not None:
-                analysis_doc["tracks"] = list(validation.reconciliation.tracks)
-                (out / f"{midi_path.stem}.reconciliation.json").write_text(
-                    json.dumps(validation.reconciliation.to_dict(), indent=2, sort_keys=True),
-                    encoding="utf-8",
-                )
-            (out / f"{midi_path.stem}.analysis.json").write_text(
-                json.dumps(analysis_doc, indent=2, sort_keys=True), encoding="utf-8"
-            )
-        elif stages.get("analysis", True):
-            identity: dict[str, Any] = {'source': source_identity, 'code': code_identity, 'runtime': _runtime_identity('analysis'),
-                        'code_version': code_version}
-            names = [f'{midi_path.stem}.analysis.json', f'{midi_path.stem}.analysis.json.json']
-            identity['artifacts'] = names
-            cached = self._cached_stage('analysis', identity, names,
-                                        lambda directory: analyze_midi(midi_path, config=self.config,
-                                                                       output_path=directory / names[0]),
-                                        verify_inputs=verify_inputs)
-            dest = out / f"{midi_path.stem}.analysis.json"
-            with restored_entry(cached, fingerprint(identity), names) as verified:
-                self._copy_stage_artifacts(verified / names[0], dest, '.json')
-            analysis_doc = json.loads(dest.read_text(encoding='utf-8'))
-
-        if stages.get("render", True):
-            # Admit original channel evidence before any transform/cache lookup
-            # can replace it. Expressive MIDI is independently checked below.
-            prepare_stem_render(midi_path, config=self.config, analysis=analysis_doc,
-                                score=context.score if isinstance(context, AudioPackageContext) else None)
-
-        if stages.get("expressivization", True):
-            groove_spec = self._load_groove_spec()
-            light = bool(self.config.get("groove", {}).get("light_cleanup", False))
-            identity = {'source': source_identity, 'groove': groove_spec, 'light_cleanup': light,
-                        'analysis': _semantic_analysis(analysis_doc), 'code': code_identity,
-                        'runtime': _runtime_identity('expressivization'), 'code_version': code_version}
-            names = [f'{midi_path.stem}.expressive.mid{suffix}' for suffix in ('', '.diff.json', '.json')]
-            identity['artifacts'] = names
-            cached = self._cached_stage('expressivization', identity, names,
-                lambda directory: apply_groove(midi_path, groove_spec, analysis=analysis_doc,
-                                                output_path=directory / names[0],
-                                                config=self.config, light_cleanup=light), verify_inputs=verify_inputs)
-            dest = out / f"{midi_path.stem}.expressive.mid"
-            with restored_entry(cached, fingerprint(identity), names) as verified:
-                self._copy_stage_artifacts(verified / names[0], dest, '.diff.json', '.json')
-            expressive_midi = dest
-
-        if stages.get("render", True):
-            plan = prepare_stem_render(expressive_midi, config=self.config, analysis=analysis_doc,
-                                       score=context.score if isinstance(context, AudioPackageContext) else None)
-            effective = deepcopy(plan.config)
-            effective.pop('source_path', None)
-            effective['paths'] = {k: v for k, v in effective.get('paths', {}).items()
-                                  if k not in ('cache_dir', 'output_dir', 'soundfont')}
-            for key in ('spec_path', 'spec_file'):
-                effective.get('groove', {}).pop(key, None)
-            if stages.get('expressivization', True):
-                effective.setdefault('groove', {})['spec'] = groove_spec
-            render_subset = {
-                'stem_layout_version': STEM_LAYOUT_VERSION, 'source': source_identity,
-                'expressive_midi_sha256': plan.source_sha256,
-                'analysis': _semantic_analysis(analysis_doc), 'effective_config': effective,
-                'application_backend': {'requested_backend': 'native', 'effective_backend': 'native',
-                                        'fallback_reason': None},
-                'renderers': [dict(choice.identity(), source_track_index=stem.source_track_index,
-                                   role=stem.role, role_source=stem.role_source, tuning_evidence=evidence)
-                              for stem, choice, evidence in zip(plan.stems, plan.renderers, plan.tuning_evidence)],
-                'duration_sec': plan.duration_sec, 'release_tail_sec': plan.release_tail_sec,
-                'code': code_identity, 'runtime': _runtime_identity('render'),
-            }
-
-            def verify_render_inputs() -> None:
-                verify_inputs()
-                plan.verify_inputs(expressive_midi)
-
-            def produce(directory: Path) -> None:
-                render_role_stems(expressive_midi, output_dir=directory, plan=plan)
-                (directory / 'render.json').write_text(json.dumps(render_subset, indent=2, sort_keys=True), encoding='utf-8')
-
-            with pin_output(out) as root:
-                root.check_new_files(['render.json'])
-                cached_dir = self._cached_stage('render', render_subset, plan.names + ['render.json'], produce,
-                                                verify_inputs=verify_render_inputs)
-                with restored_entry(cached_dir, fingerprint(render_subset), plan.names + ['render.json']) as verified:
-                    with pin_output(out / 'stems') as stem_root:
-                        stem_root.publish(verified, plan.names + ['render.json', MANIFEST], replace=False)
-                    verify_render_inputs()
-                    root.publish(verified, ['render.json'], replace=False)
+        from aimusic.audio.spine import run_spine
+        return run_spine(self, midi_path, out, context, validation, verify_inputs,
+                  runtime_identity=_runtime_identity)
 
 
 # Versions are stage-specific: an unrelated validator change must not invalidate

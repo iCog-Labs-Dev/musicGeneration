@@ -73,10 +73,10 @@ class TestOpaqueNames(unittest.TestCase):
 
     def test_public_inventory_does_not_reveal_private_pair_or_global_order(self):
         with tempfile.TemporaryDirectory() as tmp:
-            bundle = materialize(example_bundle(), Path(tmp))
+            bundle = materialize(example_bundle(), Path(tmp).resolve(strict=True))
             bundle = replace(bundle, stimuli=tuple(reversed(bundle.stimuli)), panels=tuple(
                 replace(p, stimuli=tuple(reversed(p.stimuli))) if len(p.stimuli) == 2 else p for p in bundle.panels))
-            projection = bundle.public_projection(root=Path(tmp), expected_sha256=bundle.sha256)
+            projection = bundle.public_projection(root=Path(tmp).resolve(strict=True), expected_sha256=bundle.sha256)
         self.assertEqual([s['id'] for s in projection['stimuli']], sorted(s.id for s in bundle.stimuli))
         for public, private in zip(projection['panels'], bundle.panels):
             self.assertEqual(public['stimuli'], sorted(private.stimuli) if len(private.stimuli) == 2 else list(private.stimuli))
@@ -88,13 +88,16 @@ def prepared_bundle(root):
     from aimusic.audio import review_blinding as blinding
     matrix = example_matrix()
     blind = blinding.create_blind_map(matrix, random_bytes=synthetic_entropy())
-    presentations = tuple(replace(p, output=replace(p.output, path=f'media/{s}.wav'))
-                          for p, (s, _) in zip(example_bundle().presentations, blind.conditions))
+    media = {f'media/{s}.wav': f'synthetic-media-{index}'.encode()
+             for index, (s, _) in enumerate(blind.conditions)}
+    presentations = tuple(replace(p, output=replace(
+        p.output, path=path, sha256=hashlib.sha256(media[path]).hexdigest(), size=len(media[path])))
+        for p, path in zip(example_bundle().presentations, media))
     bundle = blinding.bind_presentations(matrix, blind, presentations)
     for item in bundle.references():
         path = root / item.path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(blind.to_bytes() if item == bundle.blind_map else b'{}')
+        path.write_bytes(blind.to_bytes() if item == bundle.blind_map else media.get(item.path, b'{}'))
     return bundle, blind
 
 
@@ -205,12 +208,12 @@ class TestReviewerAssignments(unittest.TestCase):
                     doc.reference(self.bundle)  # Cannot rebase onto a different immutable bundle.
 
     def test_golden_ordering_vector(self):
-        # Independently calculated HMAC vector: timing ranks first, one reversal.
-        self.assertEqual(self.bundle.sha256, '7a81f7177b5ff9b8c9b52a8d723202942761143faa7ef13b263aacf685beaa0b')
+        # Independently calculated HMAC vector for this immutable bundle identity.
+        self.assertEqual(self.bundle.sha256, '054e51e926aad27e60a2c85bca869aa9fdc0235613f9af4c0a16c222a2dec0b4')
         doc = self.assignment('synthetic-r01')
         self.assertEqual(tuple(p.stimuli for p in doc.panels[2:]),
-                         (self.bundle.panels[2].stimuli, tuple(reversed(self.bundle.panels[3].stimuli)),
-                          self.bundle.panels[4].stimuli))
+                          (self.bundle.panels[2].stimuli, tuple(reversed(self.bundle.panels[3].stimuli)),
+                           tuple(reversed(self.bundle.panels[4].stimuli))))
 
     def test_reviewer_document_has_strict_allowlist_paths_and_exact_bundle_links(self):
         from aimusic.audio import review_blinding as blinding
@@ -243,10 +246,11 @@ class TestReviewerAssignments(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'digest'):
             blinding.create_assignment(self.bundle, 'synthetic-r01', root=self.root, expected_sha256='f' * 64)
         media = self.root / self.bundle.presentations[0].output.path
+        original_media = media.read_bytes()
         media.write_bytes(b'[]')
         with self.assertRaisesRegex(ValueError, 'digest'):
             self.assignment()
-        media.write_bytes(b'{}')
+        media.write_bytes(original_media)
         private_path = self.root / self.bundle.blind_map.path
         private_path.write_bytes(b'{}')
         with self.assertRaisesRegex(ValueError, 'digest'):
@@ -256,6 +260,34 @@ class TestReviewerAssignments(unittest.TestCase):
         bundle = replace(self.bundle, blind_map=replace(self.bundle.blind_map, sha256=legacy.sha256, size=len(legacy.to_bytes())))
         with self.assertRaisesRegex(ValueError, 'seed'):
             self.assignment(bundle=bundle)
+
+    def test_internally_consistent_assignment_with_reference_digest_oracle_is_rejected(self):
+        assignment = self.assignment()
+        canonical_id = assignment.panels[0].stimuli[0]
+        pair_id = assignment.panels[2].stimuli[0]
+        stimuli = {s.id: s for s in self.bundle.stimuli}
+        presentations = {p.sha256: p for p in self.bundle.presentations}
+        canonical_output = presentations[stimuli[canonical_id].presentation_sha256].output
+        pair = presentations[stimuli[pair_id].presentation_sha256]
+        unsafe_pair = replace(pair, output=replace(pair.output, sha256=canonical_output.sha256,
+                                                   size=canonical_output.size))
+        unsafe_presentations = tuple(unsafe_pair if p == pair else p for p in self.bundle.presentations)
+        unsafe_stimuli = tuple(replace(s, presentation_sha256=unsafe_pair.sha256) if s.id == pair_id else s
+                               for s in self.bundle.stimuli)
+        unsafe_bundle = replace(self.bundle, presentations=unsafe_presentations, stimuli=unsafe_stimuli)
+        unsafe_document = assignment.to_dict()
+        unsafe_document['bundle_sha256'] = unsafe_bundle.sha256
+        for stimulus in unsafe_document['stimuli']:
+            if stimulus['id'] == pair_id:
+                stimulus['media'] = unsafe_pair.output.to_dict()
+        with self.assertRaisesRegex(ValueError, 'digest oracle'):
+            type(assignment).from_bytes(canonical_bytes(unsafe_document))
+        pair_path = self.root / pair.output.path
+        original_pair = pair_path.read_bytes()
+        self.addCleanup(pair_path.write_bytes, original_pair)
+        pair_path.write_bytes((self.root / canonical_output.path).read_bytes())
+        with self.assertRaisesRegex(ValueError, 'digest oracle'):
+            unsafe_bundle.public_projection(root=self.root, expected_sha256=unsafe_bundle.sha256)
 
     def test_private_seed_is_validated_and_historical_maps_remain_readable(self):
         for seed in ('', 'abc', 'A' * 64, 'g' * 64, True):
@@ -318,7 +350,7 @@ class TestBlindedMediaIntegration(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            original = wav_bytes(np.full(80, .125))
+            original = wav_bytes(np.linspace(.05, .2, 80))
             source_wav = ref('renders/secret-backend-groove-on/raw.wav', original)
             matrix = example_matrix()
             renders = {r.sha256: replace(r, reports=(*r.reports, source_wav)) for r in matrix.renders}
@@ -330,9 +362,13 @@ class TestBlindedMediaIntegration(unittest.TestCase):
             (root / 'media').mkdir()
             blind = blinding.create_blind_map(matrix, random_bytes=synthetic_entropy())
             renders = {r.sha256: r for r in matrix.renders}
+            purposes = {condition: panel.purpose for panel in matrix.panels for condition in panel.stimuli}
             presentations = tuple(write_presentation(root, render=renders[e.render_sha256], source_wav=e.wav,
-                                                     output=f'media/{s}.wav', start_sample=8, stop_sample=72)
-                                  for e, (s, _) in zip(matrix.exposures, blind.conditions))
+                                                     output=f'media/{s}.wav',
+                                                     start_sample=40 if purposes[condition] in
+                                                     ('parity', 'timing', 'tuning') else 8,
+                                                     stop_sample=40 if purposes[condition] == 'canonical' else 72)
+                                  for e, (s, condition) in zip(matrix.exposures, blind.conditions))
             bundle = replace(blinding.bind_presentations(matrix, blind, presentations),
                              assignment_directory='sessions/reviewers')
             for item in bundle.references():

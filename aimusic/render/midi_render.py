@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
@@ -11,6 +10,7 @@ from aimusic.core.config import MicrotonalRendering
 from aimusic.core.component_types import SymbolicNote, TrackInstrumentConfig
 from aimusic.core.core_types import NoteEvent, Score
 from aimusic.theory.edo import EDO
+from aimusic.theory.mts import edo_mts_bulk_dump, encode_mts_bulk_dump
 
 
 DEFAULT_DRUM_CHANNEL = 9
@@ -154,49 +154,9 @@ def _mpe_setup_events(channels: Sequence[int], pb_range: int) -> List[Tuple[int,
 
 
 def _mts_tuning_sysex(edo: EDO) -> mido.Message:
-    """Build a MIDI Tuning Standard Bulk Dump SysEx for N-EDO.
-
-    MIDI key ``base_tuning + h`` represents EDO pitch height ``h``. Each
-    three-byte frequency entry contains an absolute 12-EDO semitone and a
-    14-bit fraction, as required by the MTS Bulk Tuning Dump format.
-
-    The synthesizer must support MTS for this to have audible effect;
-    otherwise playback falls back to its ordinary 12-EDO tuning.
-    """
-    n = edo.config.n
-    base = edo.config.base_tuning
-    anchor_midi_note = math.floor(base + 0.5)
-    name = f"{n}-EDO MTS".encode("ascii")[:16].ljust(16, b"\x00")
-
-    data = [0x7E, 0x7F, 0x08, 0x01, 0x00]
-    data.extend(name)
-
-    for midi_note in range(128):
-        pitch_height = midi_note - anchor_midi_note
-        target_pitch = base + pitch_height * (12.0 / n)
-        if not 0.0 <= target_pitch < 128.0:
-            data.extend([0x7F, 0x7F, 0x7F])
-            continue
-
-        semitone = int(target_pitch)
-        fraction = round((target_pitch - semitone) * 16384)
-        if fraction == 16384:
-            semitone += 1
-            fraction = 0
-        if semitone > 127:
-            data.extend([0x7F, 0x7F, 0x7F])
-            continue
-        if semitone == 127 and fraction == 16383:
-            fraction = 16382
-        data.extend([semitone, (fraction >> 7) & 0x7F, fraction & 0x7F])
-
-    checksum = 0
-    for value in data:
-        checksum ^= value
-    checksum &= 0x7F
-    data.append(checksum)
-
-    return mido.Message("sysex", data=data, time=0)
+    """Wrap pure MTS interchange bytes; native audio support is not implied."""
+    dump = edo_mts_bulk_dump(edo.config.n, edo.config.base_tuning)
+    return mido.Message("sysex", data=encode_mts_bulk_dump(dump), time=0)
 
 
 def _program_change_events(program: int, channels: Iterable[int]) -> List[Tuple[int, int, str, int, int, int]]:

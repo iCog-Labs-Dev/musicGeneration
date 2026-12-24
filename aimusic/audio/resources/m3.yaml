@@ -1,0 +1,16 @@
+# M3 is configured, never activated by selecting this profile alone.
+# Explicit restyle_mode selects mock/replay/live and enables its required stages.
+stages:
+  prompts: false
+  restyle: false
+  scoring: false
+restyle:
+  mode: null
+search:
+  strength_grid: [0.7]
+  prompt_variants: [0]
+  seeds: [11]
+  max_candidates: 1
+budget:
+  max_endpoint_calls: 8
+  max_usd_estimate: 1.0

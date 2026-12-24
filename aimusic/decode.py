@@ -962,4 +962,3 @@ def decode_path_to_score(
         ticks_per_beat=ticks_per_beat,
         tempo_bpm=tempo_bpm,
     ), next_key
-

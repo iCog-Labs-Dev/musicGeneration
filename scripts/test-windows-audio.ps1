@@ -53,6 +53,12 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $Repo 'tests') -Destination $Checks -Recurse
     Copy-Item -LiteralPath (Join-Path $Repo 'docs') -Destination $Checks -Recurse
+    $CheckScripts = Join-Path $Checks 'scripts'
+    New-Item -ItemType Directory -Path $CheckScripts | Out-Null
+    foreach ($Name in @('test-windows-audio-as-standard-user.ps1', 'test-windows-audio.ps1',
+                         'windows-audio-environment.ps1', 'windows-audio-standard-user-command.ps1')) {
+        Copy-Item -LiteralPath (Join-Path (Join-Path $Repo 'scripts') $Name) -Destination $CheckScripts
+    }
     $Venv = Join-Path $Root 'venv'
     Invoke-Checked $Python @('-m', 'venv', $Venv)
     $InstalledPython = Join-Path $Venv 'Scripts/python.exe'

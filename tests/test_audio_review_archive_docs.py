@@ -62,6 +62,12 @@ def install_wheel(base, run, *, audio=False):
     python = envroot / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     site = Path(run(python, '-I', '-X', 'utf8', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])").strip())
     run(sys.executable, '-I', '-X', 'utf8', '-m', 'pip', 'install', '--no-deps', '--no-index', '--target', site, built[0])
+    # Some distributors ship a stdlib ``sitecustomize`` (Homebrew Python 3.15
+    # does), which otherwise wins before this disposable venv's test hook. Put
+    # the explicit wheel-test site first while processing .pth files so the hook
+    # written by each caller is the module imported at the end of site startup.
+    (site / '00-wheel-test-site-precedence.pth').write_text(
+        'import sys; sys.path.insert(0, ' + ascii(str(site)) + ')\n', encoding='ascii')
     if audio:
         # Explicit offline test provisioning: reuse installed audio dependencies,
         # not their .pth files/editable checkout. The product itself is the wheel.
@@ -357,7 +363,9 @@ class TestGenerationRunbook(unittest.TestCase):
                 prepared = json.loads((root / 'prepared.json').read_bytes())
                 bundle = json.loads(Path(prepared['bundle']).read_bytes())
                 self.assertEqual(len(bundle['presentations']), 14)
-                self.assertTrue(all(p['gain'] == 1 and p['start_sample'] == 0 for p in bundle['presentations']))
+                self.assertTrue(all(p['gain'] == 1 for p in bundle['presentations']))
+                self.assertTrue(any(p['start_sample'] > 0 for p in bundle['presentations']))
+                self.assertTrue(any(p['start_sample'] == 0 for p in bundle['presentations']))
                 view = out / 'view'
                 run(python, '-m', 'aimusic.audio.review_archive', 'extract', '--archive', archive,
                     '--expected-sha256', digest, '--out', view)

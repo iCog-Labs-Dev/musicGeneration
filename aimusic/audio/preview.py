@@ -98,7 +98,7 @@ def render_midi_preview(midi_path: Path | str, output_path: Path | str, *, sampl
     with pin_output(output.parent) as root:
         root.check_new_files([output.name])
         with tempfile.TemporaryDirectory(prefix='aimusic-preview-') as tmp:
-            staging = Path(tmp)
+            staging = Path(tmp).resolve(strict=True)
             with wave.open(str(staging / output.name), "wb") as stream:
                 stream.setnchannels(2)
                 stream.setsampwidth(2)

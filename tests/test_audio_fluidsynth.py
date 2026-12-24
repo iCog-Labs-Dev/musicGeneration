@@ -21,7 +21,7 @@ class TestFluidSynth(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.asset = self.root / 'fake.sf2'
         self.asset.write_bytes(b'mock asset, not a SoundFont')
         self.source = self.root / 'source.mid'

@@ -97,3 +97,14 @@ and [docs/audio-pipeline.md](docs/audio-pipeline.md).
   (public `main` tip with M1–M3). Retag `v0.1.0` after pushing newer local m2a
   commits is a later chore, not a blocker.
 - **Rationale:** No tags existed on the public repo; SHA pins are reproducible.
+
+## 2026-12-21 — Bounded microtonal integrity completion
+
+- **Decision:** Scala/MTS interchange validity, native renderer certification,
+  and optional endpoint admission are separate contracts. Native MTS remains
+  unsupported; microtonal endpoints default to denied and require exact,
+  controlled tuning evidence before budget or provider effects.
+- **Rationale:** Wire-valid tuning data and event-level MIDI evidence do not prove
+  rendered frequencies. Central fail-closed ordering prevents unsupported
+  material from reaching future providers or their caches.
+- **Canonical record:** [ADR-010](docs/decisions/ADR-010-separate-microtonal-interchange-rendering-and-endpoint-admission.md).

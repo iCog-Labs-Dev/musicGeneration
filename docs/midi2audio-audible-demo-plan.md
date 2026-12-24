@@ -51,7 +51,7 @@ The relevant issues assigned to Arseniy Losev are:
 | MUS-32 — Groove, simple render, orchestrator, bridge | Done | Existing foundation |
 | MUS-33 — Upstream M1 integration | Done | Upstream PR #47 is attached and merged |
 | MUS-34 — FluidSynth backend and reconcile | Backlog | Primary implementation target |
-| MUS-35 — Microtonal spine and tuning check | Backlog | Implement dry-render integrity needed for examples |
+| MUS-35 — Microtonal spine and tuning check | Verified follow-up | Bounded Scala/MTS interchange, controlled tuning, and endpoint admission completed after this demo plan |
 | MUS-36 — Audio scorers and corruption suite | Backlog | Deferred from this branch |
 | MUS-37 — One restyle endpoint E2E | Backlog | Deferred; blocked on MUS-36 |
 | MUS-38 — References, mastering, endpoint breadth | Backlog | Deferred |
@@ -62,9 +62,10 @@ Required roadmap order remains:
 MUS-34 -> MUS-35 -> MUS-36 -> MUS-37 -> MUS-38
 ```
 
-This feature stops after the reliable audible-demo portion of MUS-35. MUS-35
-must not be marked fully complete if its remaining Scala or diffusion-gating
-acceptance criteria have not been delivered.
+This demo feature stopped after the reliable audible-demo portion of MUS-35.
+The later microtonal-integrity change delivered and verified the remaining
+bounded Scala, MTS, and diffusion-gating acceptance criteria. MUS-36 is the next
+dependency; this historical plan does not expand into scorer or restyle work.
 
 ## Gaps found during analysis
 

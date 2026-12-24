@@ -147,7 +147,31 @@ _render_config = _fields({
     'backend': _text, 'sample_rate': _number(1, 768000, integer=True),
     'allow_simple_fallback': _bool, 'routing': _map(_fields({}, {'default': _text, 'microtonal': _text})),
     'release_tail_sec': _nonnegative, 'mix_peak': _number(0, .95, positive=True),
-}, {'headroom_dbfs': _num, 'duration_sec': _nonnegative})
+}, {'headroom_dbfs': _num, 'duration_sec': _nonnegative,
+    'allow_environment_soundfont': _bool})
+# These are effective identities, not loader inputs: required fields are never
+# defaulted. Retain the old closed shape separately so mixed shapes cannot pass.
+_legacy_scoring = _fields({'weights': _map(_nonnegative), 'floors': _map(_nonnegative),
+                           'role_overrides': _map(_map(_nonnegative))})
+_fidelity_scoring = _fields({
+    'name': _text,
+    'weights': _fields({}, {key: _nonnegative for key in ('rhythm', 'notes', 'tuning')}),
+    'floors': _fields({'rhythm_f': _unit, 'notes_f1': _unit, 'tuning_cents_p95': _number(1e-12)}),
+    'tolerances': _fields({'onset_tolerance_sec': _number(1e-12), 'pitch_tolerance_cents': _number(1e-12),
+                           'activity_tolerance_sec': _nonnegative, 'numeric_epsilon': _nonnegative}),
+    'max_polyphony': _number(1, integer=True),
+}, {'enabled': _bool})
+
+
+def _scoring(value: Any) -> None:
+    if isinstance(value, Mapping) and 'role_overrides' in value:
+        _legacy_scoring(value)
+    else:
+        _fidelity_scoring(value)
+        if value.get('enabled', True):
+            _number(positive=True)(sum(value['weights'].values()))
+
+
 _stages = _fields({key: _bool for key in ('analysis', 'expressivization', 'render', 'prompts', 'restyle', 'scoring', 'mixmaster')})
 _config = _fields({'render': _render_config, 'stages': _stages, 'paths': _fields({}, {'reference_corpus': _array(_text)})}, {
     'version': _number(1, integer=True), 'mode': _enum('corpus', 'single_ref'), 'code_version': _text,
@@ -160,14 +184,25 @@ _config = _fields({'render': _render_config, 'stages': _stages, 'paths': _fields
     'restyle': _fields({'endpoints': _array(_text), 'strength_base': _map(_unit),
                         'microtonal_penalty': _unit, 'tension_gain': _num,
                         'chunk': _fields({'overlap_bars': _count, 'seam_on_boundary_lvl': _count})}),
-    'scoring': _fields({'weights': _map(_nonnegative), 'floors': _map(_nonnegative),
-                       'role_overrides': _map(_map(_nonnegative))}),
+    'scoring': _scoring,
     'search': _fields({'strength_grid': _array(_unit), 'prompt_variants': _count, 'seeds': _count,
                       'successive_halving': _bool}),
     'budget': _fields({'max_endpoint_calls': _count, 'max_usd_estimate': _nonnegative}),
     'mixmaster': _fields({'lufs_targets': _map(_num), 'master_reference': _nullable(_text),
                          'cover_blend': _fields({'enabled': _bool, 'level': _unit, 'highpass_hz': _nonnegative})}),
 })
+# New render-owned shape is separate and closed; do not accept mixed legacy/current fields.
+_render_only_config = _fields({
+    'schema': _enum('aimusic.render-config/2'), 'render': _fields({
+        'backend': _text, 'sample_rate': _number(1, 768000, integer=True),
+        'allow_simple_fallback': _bool, 'routing': _map(_fields({}, {'default': _text, 'microtonal': _text})),
+        'release_tail_sec': _nonnegative, 'mix_peak': _number(0, .95, positive=True),
+    }, {'headroom_dbfs': _num, 'peak_dbfs': _num, 'duration_sec': _nonnegative,
+        'allow_environment_soundfont': _bool, 'stereo_mix': _bool}),
+    'stages': _fields({'render': _bool, 'expressivization': _bool}),
+}, {'groove': _fields({'spec': _groove_spec, 'light_cleanup': _bool})})
+
+
 _selection_fields = {'requested_backend': _text, 'effective_backend': _text, 'fallback_reason': _nullable(_text)}
 _application = _fields({**_selection_fields, 'requested_backend': _enum('native', 'm2a'),
                        'effective_backend': _enum('native', 'm2a')})
@@ -198,17 +233,25 @@ def _selection(value: Mapping[str, Any]) -> None:
 
 def validate_render_identity(config: Any, application: Any, runtime: Any, renderers: Any) -> None:
     """Validate exact provenance shapes and cross-field consistency; never coerce."""
-    for label, check, value in (('effective_config', _config, config), ('application_backend', _application, application),
+    current = isinstance(config, Mapping) and config.get('schema') == 'aimusic.render-config/2'
+    for label, check, value in (('effective_config', _render_only_config if current else _config, config), ('application_backend', _application, application),
                                 ('runtime', _runtime, runtime), ('renderers', _array(_renderer, nonempty=True), renderers)):
         try:
             check(value)
         except ValueError as exc:
             raise ValueError(f'{label}: {exc}') from exc
+    scoring = config.get('scoring', {})
+    if not current and 'enabled' in scoring and scoring['enabled'] is not config['stages']['scoring']:
+        raise ValueError('effective_config: scoring: enabled flag contradicts scoring stage')
+    if not current and 'role_overrides' in scoring and config['stages']['scoring']:
+        raise ValueError('effective_config: scoring: legacy profile cannot enable fidelity scoring')
     _selection(application)
     if config['stages']['render'] is not True:
         raise ValueError('render identity requires an enabled render stage')
     if config['stages']['expressivization'] and 'spec' not in config.get('groove', {}):
         raise ValueError('expressivization requires effective groove spec')
+    if current and not config['stages']['expressivization'] and 'groove' in config:
+        raise ValueError('disabled transformation must not carry unused groove settings')
     tracks = set()
     for renderer in renderers:
         _selection(renderer)
