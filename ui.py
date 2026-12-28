@@ -279,13 +279,27 @@ ADVANCED_INPUTS: dict[str, Callable[[str, Any], Any]] = {
     "prog_motif_lead": _as_bool,
     "prog_tension_phrasing": _as_tri_state,
 }
+# Options shown for both genre presets; `fusion_*` and `prog_*` options belong to one preset each.
+PERFORMANCE_INPUTS = ("ensemble_groove", "bridge_comping", "fill_mode", "groove_mode",
+                      "joint_rhythm", "bridge_performance")
+
+
+def _hidden(name: str, arrangement: str) -> bool:
+    """Whether the form hides this option for ``arrangement``, as `_arrangement_defaults` does its group."""
+    if name.startswith("fusion_"):
+        return arrangement != "fusion-prog"
+    if name.startswith("prog_"):
+        return arrangement != "progressive-rock"
+    return arrangement == "default" and name in PERFORMANCE_INPUTS
 
 
 def _advanced_options(advanced: dict[str, Any]) -> GenerateRequest:
     unknown = advanced.keys() - ADVANCED_INPUTS.keys()
     if unknown:
         raise TypeError(f"unknown generation inputs: {', '.join(sorted(unknown))}")
-    values = {name: ADVANCED_INPUTS[name](name.replace("_", "-"), value) for name, value in advanced.items()}
+    arrangement = advanced.get("arrangement", CLI_DEFAULTS.arrangement)
+    values = {name: ADVANCED_INPUTS[name](name.replace("_", "-"), value) for name, value in advanced.items()
+              if not _hidden(name, arrangement)}  # A setting left over from another preset must not block this one.
     values |= LEAD_MODES[values.pop("lead_mode", DEFAULT_LEAD_MODE)]
     if values.get("fusion_lead_form") is not None:
         values["fusion_lead_form"] = Path(values["fusion_lead_form"])

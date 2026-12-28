@@ -13,8 +13,17 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from aimusic.app.cli import handle_generate
+from aimusic.app import generation
+from aimusic.app.cli import handle_generate, main
+from aimusic.app.components import ComponentConfig, ComponentSpec
 from aimusic.app.generation import GenerateRequest, GenerationError, ResolvedRequest, generate
+from aimusic.core.config import StyleConfig
+from aimusic.core.core_types import ScoreSection
+from aimusic.core.rng import RNGKey
+from aimusic.decode import decode_path_to_score
+from aimusic.planning.plans import MethodAPlanResult, MethodARunConfig, run_method_a
+from aimusic.progressive_rock import ProgressiveRockResult
+from tests.test_artifact_injection import RecordingRenderer
 
 
 BASE_INPUTS = (11, 8, 12, "4/4", "straight", 120, False, 0.75, 0.6, 0.55, 0.45, 2, "MPE", 34, 5, 88, ["drums"])
@@ -61,6 +70,66 @@ class TestGenerateRequest(unittest.TestCase):
             self.assertTrue(result.package_root.is_dir())
         self.assertIsNone(result.rough_mix_profile)
 
+    def test_every_rejected_setting_raises_generation_error(self) -> None:
+        rejected: tuple[dict[str, Any], ...] = (
+            {"loop_midpoint": 2},
+            {"method": "b", "arrangement": "fusion-prog"},
+            {"method": "b", "sections": ("a", "b")},
+            {"method": "b", "loop_midpoint": 9},
+            {"method": "b", "max_horizon_per_solve": 1},
+            {"beats": 0},
+            {"drum_density": 3.0},
+            {"rendering_method": "unknown"},
+            {"null_prior": True, "prior_bundle": "main_model"},
+            {"components": "missing.json"},
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            for settings in rejected:
+                with self.subTest(settings=settings), self.assertRaises(GenerationError):
+                    generate(GenerateRequest(**{"beats": 4, "out": folder, **settings}))
+
+
+def _one_bar_progressive_rock(*_args: Any, **_kwargs: Any) -> ProgressiveRockResult:
+    """A real but tiny plan: composing the shortest actual form takes minutes."""
+    style = StyleConfig(allowed_meters=("4/4",), groove_families=("straight",))
+    plan, key = run_method_a(MethodARunConfig(total_beats=4, seed=11, style_config=style), key=RNGKey(11))
+    assert isinstance(plan, MethodAPlanResult)
+    path = plan.path[:4]
+    score, _ = decode_path_to_score(plan.path, vocabularies=plan.vocabularies, key=key)
+    return ProgressiveRockResult(replace(score, sections=(ScoreSection("Riff", 4, 4, 1),)), path,
+                                 plan.sb_solution, plan.vocabularies)
+
+
+class TestPresetComponents(unittest.TestCase):
+    def test_renderer_override_writes_the_midi(self) -> None:
+        renderer = RecordingRenderer()
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(generation, "compose_progressive_rock", _one_bar_progressive_rock)):
+            result = generate(GenerateRequest(arrangement="progressive-rock", out=folder), renderer=renderer)
+            config = json.loads(result.manifest_path.read_text(encoding="utf-8"))["config"]
+            self.assertTrue(result.midi_path.is_file())
+        self.assertEqual(len(renderer.calls), 1)
+        self.assertEqual(config["components"]["renderer"]["source"], "runtime_override")
+
+    def test_unsupported_overrides_are_rejected_before_composing(self) -> None:
+        decoder = ComponentConfig(decoder=ComponentSpec("aimusic.app.components:default_decoder"))
+        overrides: dict[str, dict[str, Any]] = {
+            "tonal_metric": {"tonal_metric": object()}, "candidate_generator": {"candidate_generator": object()},
+            "decoder": {"component_config": decoder},
+        }
+        with patch.object(generation, "compose_progressive_rock") as compose:
+            for role, override in overrides.items():
+                with self.subTest(role=role), self.assertRaisesRegex(GenerationError, f"not {role}"):
+                    generate(GenerateRequest(arrangement="progressive-rock"), **override)
+        compose.assert_not_called()
+
+    def test_fusion_rejects_a_custom_decoder(self) -> None:
+        configured = ComponentConfig(decoder=ComponentSpec("aimusic.app.components:default_decoder"))
+        overrides: tuple[dict[str, Any], ...] = ({"decoder": decode_path_to_score}, {"component_config": configured})
+        for override in overrides:
+            with self.subTest(override=override), self.assertRaisesRegex(GenerationError, "custom decoder"):
+                generate(GenerateRequest(arrangement="fusion-prog"), **override)
+
 
 class TestUiControls(unittest.TestCase):
     def test_every_advanced_control_reaches_the_request(self) -> None:
@@ -100,11 +169,59 @@ class TestUiControls(unittest.TestCase):
             "groove_mode": "autonomous", "joint_rhythm": True, "bridge_performance": False,
             "fusion_lead_note_target": None, "fusion_lead_form": None, "fusion_comping_response": True,
             "fusion_bass_kick": "locked", "fusion_pocket_ms": -4.0, "fusion_groove_detail": True,
-            "fusion_drums": True, "prog_rhythm": None, "prog_motif_lead": True, "prog_tension_phrasing": True,
+            "fusion_drums": True, "prog_rhythm": None, "prog_motif_lead": False, "prog_tension_phrasing": None,
             "track_program": (("bass", 34), ("comping", 5), ("lead", 88)), "drum_track": ("drums",),
             "out": str(ui.OUTPUT_DIR),
         }
         self.assertEqual({name: getattr(request, name) for name in expected}, expected)
+
+    def test_switching_preset_omits_the_settings_it_hides(self) -> None:
+        import ui
+
+        left_on: dict[str, Any] = {"ensemble_groove": True, "fusion_drums": True, "fusion_pocket_ms": "not a number",
+                                   "prog_motif_lead": True}
+        for arrangement, kept in (("default", set()), ("progressive-rock", {"ensemble_groove", "prog_motif_lead"})):
+            with self.subTest(arrangement=arrangement):
+                request = ui._build_request(ui._normalize_inputs(*BASE_INPUTS, arrangement=arrangement, **left_on))
+                self.assertEqual({name for name in left_on if getattr(request, name)}, kept)
+
+    def test_omitted_settings_are_exactly_the_hidden_ones(self) -> None:
+        import ui
+
+        groups = (ui.performance_group, ui.fusion_group, ui.prog_group)
+        for arrangement in ui.ARRANGEMENTS:
+            shown = [update["visible"] for update in ui._arrangement_defaults(arrangement)[-3:]]
+            hidden_groups = [group for group, visible in zip(groups, shown) if not visible]
+            for name, control in ui.advanced.items():
+                parents, parent = [], control.parent
+                while parent is not None:
+                    parents.append(parent)
+                    parent = parent.parent
+                with self.subTest(arrangement=arrangement, name=name):
+                    self.assertEqual(ui._hidden(name, arrangement), any(group in parents for group in hidden_groups))
+
+    def test_cli_and_ui_write_the_same_music_for_the_same_settings(self) -> None:
+        import ui
+
+        def artifacts(folder: str) -> tuple[Any, bytes, Any]:
+            root = Path(folder)
+            config = json.loads(next(root.glob("*_manifest.json")).read_text(encoding="utf-8"))["config"]
+            config.pop("output_dir")
+            score = json.loads(next(root.glob("*_score.json")).read_text(encoding="utf-8"))
+            return score, next(root.glob("*.mid")).read_bytes(), config
+
+        for arrangement, humanize in (("default", 0.0), ("fusion-prog", ui.FUSION_DRUM_HUMANIZE)):
+            with (self.subTest(arrangement=arrangement), tempfile.TemporaryDirectory() as cli_out,
+                  tempfile.TemporaryDirectory() as ui_out, patch.object(ui, "OUTPUT_DIR", Path(ui_out))):
+                argv = ["aimusic", "generate", "--seed", "11", "--beats", "4", "--tempo-bpm", "105", "--arrangement",
+                        arrangement, "--track-program", "lead=88", "--drum-track", "drums", "--out", cli_out]
+                with patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                    main()
+                ui._generate_artifacts(ui._normalize_inputs(
+                    11, 4, 12, "4/4", "straight", 105, False, 0.75, 0.6, 0.55, 0.45, 2, "MPE", None, None, 88,
+                    ["drums"], arrangement=arrangement, drum_humanize=humanize,
+                ))
+                self.assertEqual(artifacts(cli_out), artifacts(ui_out))
 
     def test_blank_fields_defer_to_the_arrangement(self) -> None:
         import ui

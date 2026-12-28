@@ -7,9 +7,10 @@ import dataclasses
 import importlib
 import json
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 from aimusic.app.components import ComponentConfig, create_components, decode_path, load_component_config
 from aimusic.core.component_types import RenderRequest, RenderResult, TrackInstrumentConfig
@@ -71,6 +72,18 @@ class GenerationError(ValueError):
     def __init__(self, message: str, exit_code: int = 2) -> None:
         super().__init__(message)
         self.exit_code = exit_code
+
+
+@contextmanager
+def _invalid_request(*errors: type[Exception]) -> Iterator[None]:
+    """Re-raise ``errors`` as the ``GenerationError`` that the CLI and UI handle."""
+    try:
+        yield
+    except GenerationError:
+        raise
+    except errors as exc:
+        raise GenerationError(str(exc)) from exc
+
 
 # The meters a run can ask for, shared by the CLI flag and the UI dropdown.
 METER_CHOICES = (*DEFAULT_METER_SIGNATURES, "2/4", "6/4", "7/8", "6/8", "12/8")
@@ -448,7 +461,7 @@ def _select_prior(
     if not bundle:
         return _PriorSelection(NullPrior() if req.null_prior or not req.prior else None, req.prior_genre)
     if req.null_prior:
-        raise ValueError("--null-prior and --prior-bundle are mutually exclusive.")
+        raise GenerationError("--null-prior and --prior-bundle are mutually exclusive.")
     from aimusic.ml.inference import InferenceConfig, describe_prior, load_trained_neural_prior
 
     loaded = load_trained_neural_prior(bundle, edo=edo, inference=InferenceConfig(
@@ -503,6 +516,7 @@ def _match_vocabularies(
 def _generate_progressive_rock(
     req: GenerateRequest, sections: tuple[PlanningSection, ...] | None, *,
     drum_humanize: float, rough_mix_profile: Path | str | None,
+    component_config: ComponentConfig, renderer: ScoreRenderer | None,
 ) -> GenerationResult:
     if req.edo != 12 or req.beats not in (None, *PROG_FORMS) or req.subbeats_per_beat != 4:
         lengths = ", ".join(map(str, PROG_FORMS))
@@ -532,6 +546,13 @@ def _generate_progressive_rock(
             raise GenerationError("progressive-rock needs a 12-EDO prior trained on the denominator-aware 7/8 grid,"
                   " with 4/4, 5/4, 7/8 and straight/syncopated grooves.", exit_code=2)
 
+    mix = _override_mix(MIX, _build_track_instruments(req.track_program, req.drum_track))
+    components = None
+    if renderer is not None or component_config.renderer is not None:
+        with _invalid_request(TypeError):
+            components = create_components(
+                component_config, midi_settings=MidiRenderSettings(_request_edo(req).config, mix), renderer=renderer,
+            )
     form_beats = req.beats if req.beats is not None else FORM_BEATS
     rhythm_mode = req.prog_rhythm
     motif_lead = req.prog_motif_lead
@@ -588,7 +609,6 @@ def _generate_progressive_rock(
                     timeline.append(TimelineEvent(start, end, labels[label]))
             tick += pulse_ticks
             pulse += 1
-    mix = _override_mix(MIX, _build_track_instruments(req.track_program, req.drum_track))
     manifest = RunManifest(
         seed=req.seed,
         config_dump=_json_ready({"arrangement": "progressive-rock", "planning": "metered-bridge",
@@ -598,6 +618,7 @@ def _generate_progressive_rock(
                                  "prior_type": "trained" if selection.trained else "null",
                                  **({"prior_genre": selection.genre} if selection.genre else {}),
                                  "track_instruments": mix,
+                                 **({"components": {"renderer": components.provenance["renderer"]}} if components else {}),
                                  **({"ensemble_groove": True} if req.ensemble_groove else {}),
                                  **({"bridge_comping": arrangement.comping_report} if arrangement.comping_report else {}),
                                  **({"joint_rhythm": arrangement.rhythm_report} if arrangement.rhythm_report else {}),
@@ -619,9 +640,11 @@ def _generate_progressive_rock(
     )
     run = req.resolve(beats=form_beats, tempo_bpm=tempo, drum_humanize=drum_humanize,
                       rough_mix_profile=rough_mix_profile)
-    return _write_generation(run, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies)
+    return _write_generation(run, score, manifest, mix, path=arrangement.path, vocabularies=arrangement.vocabularies,
+                             renderer=components.renderer if components else None)
 
 
+@_invalid_request(ValueError)
 def generate(
     request: GenerateRequest,
     *,
@@ -636,13 +659,15 @@ def generate(
     melody = req.melody_options
     if len(melody) > 1:  # argparse enforces this for the CLI; API callers reach it here.
         raise GenerationError(f"choose one melody option, not {' and '.join(melody)}.")
+    if req.rendering_method not in MicrotonalRendering.__members__:
+        raise GenerationError(f"unknown rendering method {req.rendering_method!r}.")
     method_b = req.method == "b"
     midpoint = req.loop_midpoint
     if midpoint is not None and not method_b:
-        raise ValueError("--loop-midpoint requires --method b")
+        raise GenerationError("--loop-midpoint requires --method b")
     if method_b and (req.sections or req.sections_file
                      or req.arrangement != "default" or req.harmony):
-        raise ValueError("Method B defines its own form and requires the default arrangement")
+        raise GenerationError("Method B defines its own form and requires the default arrangement")
 
     drum_humanize = req.drum_humanize
     if drum_humanize is None:
@@ -756,9 +781,23 @@ def generate(
         raise
     except ValueError as exc:
         raise GenerationError(str(exc)) from exc
+    if component_config is not None and req.components is not None:
+        raise GenerationError("supply one component configuration, not both an object and a file.")
+    if component_config is None:
+        with _invalid_request(OSError, TypeError):
+            component_config = load_component_config(req.components)
+    if fusion_prog and (decoder is not None or component_config.decoder is not None):
+        raise GenerationError("fusion-prog writes its own parts, so it does not support a custom decoder.")
     if arrangement_name == "progressive-rock":
+        # Its composer plans and writes the parts itself, so only the renderer can be replaced.
+        overrides = {"tonal_metric": tonal_metric, "candidate_generator": candidate_generator, "decoder": decoder}
+        unsupported = [role for role, override in overrides.items()
+                       if override is not None or getattr(component_config, role) is not None]
+        if unsupported:
+            raise GenerationError(f"progressive-rock supports only a renderer override, not {', '.join(unsupported)}.")
         return _generate_progressive_rock(req, sections, drum_humanize=drum_humanize,
-                                          rough_mix_profile=rough_mix_profile)
+                                          rough_mix_profile=rough_mix_profile,
+                                          component_config=component_config, renderer=renderer)
     lead_form: tuple[FusionLeadSection, ...] = ()
     if lead_form_path is not None:
         try:
@@ -891,8 +930,6 @@ def generate(
         sections=sections,
         genre=selection.genre,
     )
-    if component_config is not None and run.components is not None:
-        raise ValueError("supply one component configuration, not both an object and a file.")
     track_instruments = _build_track_instruments(run.track_program, run.drum_track)
     if developed:
         track_instruments.setdefault("lead", TrackInstrumentConfig(program=80))
@@ -900,11 +937,11 @@ def generate(
         track_instruments = _override_mix(
             fusion_track_mix(run.beats // beats_per_bar, beats_per_bar), track_instruments,
         )
-    components = create_components(
-        component_config if component_config is not None else load_component_config(run.components),
-        midi_settings=MidiRenderSettings(_request_edo(run).config, track_instruments),
-        tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
-    )
+    with _invalid_request(TypeError):
+        components = create_components(
+            component_config, midi_settings=MidiRenderSettings(_request_edo(run).config, track_instruments),
+            tonal_metric=tonal_metric, candidate_generator=candidate_generator, decoder=decoder, renderer=renderer,
+        )
     widths = (beats_per_bar,) * (run.beats // beats_per_bar)
     if autonomous:
         from aimusic.planning.harmonic_form import plan_harmony
