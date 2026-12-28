@@ -1,34 +1,58 @@
+from __future__ import annotations
+
 import argparse
 import importlib
 import sys
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from aimusic.app.components import ComponentConfig, create_components, load_component_config
-from aimusic.app.generation import (
-    METER_CHOICES,
-    GenerateRequest,
-    GenerationError,
-    _build_edo,
-    _build_track_instruments,
-    generate,
-    load_json_object,
-    render_rough_mix,
-)
-from aimusic.core.component_types import RenderRequest
-from aimusic.core.config import MicrotonalRendering
-from aimusic.core.core_types import Score, ScoreValidationError
-from aimusic.core.protocols import ScoreDecoder, ScoreRenderer, TonalMetric
-from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES
-from aimusic.fusion_prog import FUSION_BASS_KICK_MODES
-from aimusic.harmony import HARMONY_CHARTS
-from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES
-from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES
-from aimusic.planning.protocols import CandidateGenerator
-from aimusic.progressive_rock import PROG_RHYTHM_MODES
-from aimusic.render.midi_adapter import MidiRenderSettings
+if TYPE_CHECKING:
+    from aimusic.app.components import ComponentConfig, create_components, load_component_config
+    from aimusic.app.generation import (
+        METER_CHOICES,
+        GenerateRequest,
+        GenerationError,
+        _build_edo,
+        _build_track_instruments,
+        generate,
+        load_json_object,
+        render_rough_mix,
+    )
+    from aimusic.core.component_types import RenderRequest
+    from aimusic.core.config import MicrotonalRendering
+    from aimusic.core.core_types import Score, ScoreValidationError
+    from aimusic.core.protocols import ScoreDecoder, ScoreRenderer, TonalMetric
+    from aimusic.core.vocab import DEFAULT_GROOVE_FAMILIES
+    from aimusic.fusion_prog import FUSION_BASS_KICK_MODES
+    from aimusic.harmony import HARMONY_CHARTS
+    from aimusic.planning.fusion_pentatonic import FUSION_PENTATONIC_MODES
+    from aimusic.planning.fusion_vocabulary import FUSION_VOCABULARY_MODES
+    from aimusic.planning.protocols import CandidateGenerator
+    from aimusic.progressive_rock import PROG_RHYTHM_MODES
+    from aimusic.render.midi_adapter import MidiRenderSettings
 
 
+_SYMBOLIC_LOADED = False
+
+
+def _load_symbolic() -> None:
+    global _SYMBOLIC_LOADED
+    if not _SYMBOLIC_LOADED:
+        dependencies = importlib.import_module("aimusic.app._cli_imports")
+        globals().update({name: getattr(dependencies, name) for name in dependencies.__all__})
+        _SYMBOLIC_LOADED = True
+
+
+def _symbolic(function):
+    @wraps(function)
+    def loaded(*args, **kwargs):
+        _load_symbolic()
+        return function(*args, **kwargs)
+    return loaded
+
+
+@_symbolic
 def _parse_track_program(value: str) -> tuple[str, int]:
     track_name, separator, program_text = value.partition("=")
     if not separator or not track_name.strip():
@@ -42,6 +66,7 @@ def _parse_track_program(value: str) -> tuple[str, int]:
     return track_name.strip(), program
 
 
+@_symbolic
 def handle_generate(
     args: argparse.Namespace,
     *,
@@ -78,6 +103,7 @@ def handle_generate(
         sys.exit(1)
 
 
+@_symbolic
 def _load_json_file(path: Path, *, kind: str) -> Any:
     """Load a JSON file, converting missing/malformed files into actionable exits."""
     try:
@@ -87,6 +113,7 @@ def _load_json_file(path: Path, *, kind: str) -> Any:
         sys.exit(exc.exit_code)
 
 
+@_symbolic
 def _print_timeline(title: str, events: list) -> None:
     """Print a structural timeline as its labeled segments, not just a count."""
     print(f"\n--- {title} ---")
@@ -100,6 +127,7 @@ def _print_timeline(title: str, events: list) -> None:
         print(f"  {start:>5.1f} -> {end:<5.1f} : {label}")
 
 
+@_symbolic
 def handle_inspect(args: argparse.Namespace) -> None:
     """Handles the 'inspect' CLI command."""
     manifest_path = Path(args.file)
@@ -223,6 +251,7 @@ def handle_inspect(args: argparse.Namespace) -> None:
     print("=========================================================\n")
 
 
+@_symbolic
 def handle_export(
     args: argparse.Namespace,
     *,
@@ -273,13 +302,20 @@ def _handle_audio(args: argparse.Namespace, *, imported: bool) -> None:
     try:
         entry = importlib.import_module("aimusic.audio.entry")
         render = entry.render_midi if imported else entry.render_audio
-        exit_code = render(
-            source,
-            profile=args.profile,
-            validate_only=args.validate_only,
-            output_dir=getattr(args, "output_dir", None),
-            soundfont=getattr(args, "soundfont", None),
-        )
+        options = {
+            "profile": args.profile,
+            "validate_only": args.validate_only,
+            "output_dir": getattr(args, "output_dir", None),
+            "soundfont": getattr(args, "soundfont", None),
+        }
+        if not imported:
+            options.update(
+                restyle_mode=getattr(args, "restyle_mode", None),
+                cassette_path=getattr(args, "restyle_cassette", None),
+                diagnostic_dir=getattr(args, "restyle_diagnostics", None),
+                allow_paid_restyle=getattr(args, "allow_paid_restyle", False),
+            )
+        exit_code = render(source, **options)
     except ImportError as exc:
         print(
             f"Error: {command} requires optional audio dependencies ({exc}).\n"
@@ -307,6 +343,18 @@ def _midi_render_options(parser: argparse.ArgumentParser) -> None:
                         help="Treat the named symbolic track as percussion; repeatable.")
 
 
+def handle_audio_showcase(args: argparse.Namespace) -> None:
+    """Lazy dispatch; even command help needs no optional audio dependencies."""
+    generation = args.command == "generate-audio-showcase"
+    options = ("package", "soundfont", "soundfont-license", "asset-name",
+               "asset-approval-reference", "work-root", "out") if generation else ("archive", "expected-sha256")
+    argv = ["generate" if generation else "verify"]
+    for option in options:
+        argv.extend(("--" + option, getattr(args, option.replace("-", "_"))))
+    entry = importlib.import_module("aimusic.audio.showcase")
+    sys.exit(entry.main(argv))
+
+
 def _audio_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--profile", type=str, default=None,
                         help="Named preview, listening or portable-preview profile, or audio config YAML path")
@@ -318,11 +366,64 @@ def _audio_options(parser: argparse.ArgumentParser) -> None:
                         help="Validate input only (default); --no-validate-only generates WAV stems and rough mix")
 
 
+def _restyle_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--restyle-mode", choices=("mock", "replay", "live"),
+                        help="Explicit native M3 mode; omitted keeps paid restyle disabled")
+    parser.add_argument("--restyle-cassette", type=str,
+                        help="Sanitized replay cassette path (required for replay mode)")
+    parser.add_argument("--restyle-diagnostics", type=str,
+                        help="Private external destination for bounded failure diagnostics")
+    parser.add_argument("--allow-paid-restyle", action="store_true",
+                        help="Authorize paid restyle for this command only; live mode still needs a local credential")
+
+
+
+def _direct_score_command(command: str, argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog=f"aimusic {command}", allow_abbrev=False)
+    operation = "score" if command == "score-audio" else "verify"
+    if operation == "score":
+        for option in ("reference", "render-manifest", "profile", "out"):
+            parser.add_argument("--" + option, required=True, type=Path)
+        parser.add_argument("--candidate", required=True, action="append", type=Path)
+        parser.add_argument("--role", required=True, action="append",
+                            choices=("drums", "bass", "lead", "comping", "pads", "ornament", "piano", "mix", "unknown"))
+        parser.add_argument("--source-track", required=True, action="append")
+    else:
+        for option in ("targets", "report"):
+            parser.add_argument("--" + option, required=True, type=Path)
+        parser.add_argument("--input", required=True, action="append", type=Path)
+        parser.add_argument("--input-name", required=True, action="append")
+    args = parser.parse_args(argv)
+    args.operation = operation
+    entry = importlib.import_module("aimusic.audio.scoring.cli")
+    sys.exit(entry.run(args))
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator")
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator", allow_abbrev=False)
+        commands = parser.add_subparsers(dest="command", required=True)
+        for command, description in (
+            ("generate", "Generate a new score"), ("inspect", "Inspect diagnostics"),
+            ("export", "Export a generated score to MIDI"),
+            ("render-audio", "Validate or render a RenderPackage"),
+            ("render-midi", "Validate or render imported MIDI"),
+            ("generate-audio-showcase", "Build a verified capability showcase"),
+            ("verify-audio-showcase", "Verify a capability showcase offline"),
+            ("score-audio", "Score explicit local MIDI/audio files offline"),
+            ("verify-audio-score", "Verify bound fidelity evidence without DSP"),
+        ):
+            commands.add_parser(command, allow_abbrev=False, help=description)
+        parser.parse_args()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] in ("score-audio", "verify-audio-score"):
+        _direct_score_command(sys.argv[1], sys.argv[2:])
+        return
+    _load_symbolic()
+    parser = argparse.ArgumentParser(description="GTTM + SB Symbolic Music Generator", allow_abbrev=False)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    gen_parser = subparsers.add_parser("generate", help="Generate a new score")
+    gen_parser = subparsers.add_parser("generate", allow_abbrev=False, help="Generate a new score")
     gen_parser.add_argument("--seed", type=int, default=42)
     gen_parser.add_argument("--decoder-style", choices=("basic", "natural"), default="basic")
     gen_parser.add_argument("--no-humanize", action="store_true")
@@ -439,19 +540,18 @@ def main() -> None:
     gen_parser.add_argument("--components", type=str, default=None, help="JSON configuration selecting trusted installed component factories.")
     gen_parser.set_defaults(func=handle_generate)
 
-    ins_parser = subparsers.add_parser("inspect", help="Inspect diagnostics")
+    ins_parser = subparsers.add_parser("inspect", allow_abbrev=False, help="Inspect diagnostics")
     ins_parser.add_argument("file", type=str)
     ins_parser.set_defaults(func=handle_inspect)
 
-    exp_parser = subparsers.add_parser("export", help="Export a generated score to MIDI")
+    exp_parser = subparsers.add_parser("export", allow_abbrev=False, help="Export a generated score to MIDI")
     exp_parser.add_argument("file", type=str, help="Path to the score data")
     exp_parser.add_argument("--out", type=str, default=None, help="Output MIDI path")
     _midi_render_options(exp_parser)
     exp_parser.add_argument("--components", type=str, default=None, help="JSON component configuration.")
     exp_parser.set_defaults(func=handle_export)
 
-    render_parser = subparsers.add_parser(
-        "render-audio",
+    render_parser = subparsers.add_parser("render-audio", allow_abbrev=False,
         help="Validate or render audio from a RenderPackage directory",
     )
     render_parser.add_argument(
@@ -460,13 +560,27 @@ def main() -> None:
         help="Path to run_<hash>/ RenderPackage directory",
     )
     _audio_options(render_parser)
+    _restyle_options(render_parser)
     render_parser.set_defaults(func=handle_render_audio)
 
-    midi_parser = subparsers.add_parser("render-midi", help="Validate or render supported imported MIDI")
+    midi_parser = subparsers.add_parser("render-midi", allow_abbrev=False, help="Validate or render supported imported MIDI")
     midi_parser.add_argument("midi", type=str, help="Path to a type-0/type-1 MIDI file (never modified)")
     _audio_options(midi_parser)
     midi_parser.set_defaults(func=handle_render_midi)
 
+    for command, description, options in (
+        ("generate-audio-showcase", "Build a verified capability showcase create-only",
+         ("package", "soundfont", "soundfont-license", "asset-name", "asset-approval-reference", "work-root", "out")),
+        ("verify-audio-showcase", "Verify a capability showcase offline",
+         ("archive", "expected-sha256")),
+    ):
+        showcase_parser = subparsers.add_parser(command, allow_abbrev=False, help=description)
+        for option in options:
+            showcase_parser.add_argument("--" + option, required=True)
+        showcase_parser.set_defaults(func=handle_audio_showcase)
+
+    for command in ("score-audio", "verify-audio-score"):
+        subparsers.add_parser(command, allow_abbrev=False, help="Direct offline fidelity scoring or verification")
     args = parser.parse_args()
     if args.command == "generate":
         try:

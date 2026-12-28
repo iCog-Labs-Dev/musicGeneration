@@ -10,6 +10,7 @@ gradio
 pytest
 scipy
 hypothesis>=6.90.0
+vcrpy>=8.2.0,<8.3
 
 # Offline wheel build/install smoke test (no native audio assets).
 pip

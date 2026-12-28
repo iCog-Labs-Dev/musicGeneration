@@ -23,7 +23,7 @@ python -m aimusic.evaluation run \
   `--dry-run` / `list` print the run ids without running.
 * `python -m aimusic.evaluation report --out DIR` rebuilds the aggregate and report from raw runs.
 
-Each run executes in its own subprocess, which gives a per-run peak-RSS reading, a hard
+Each run executes in its own subprocess, which gives a per-run peak-RSS reading on POSIX, a hard
 `timeout_s`, and crash isolation. Failures, timeouts and crashes are stored as ordinary results
 (`status` = `failed` / `timeout` / `crashed`) and never abort the matrix.
 
@@ -74,7 +74,9 @@ matrix uses `path_modes: ["sample"]`.
 * **Tension** — mean/max absolute error, shape correlation, peak offset against the planned arc.
 * **GTTM** — mean per-edge GTTM score along the chosen path. It uses per-family feature weights, not
   `lambda_gttm`, so it is comparable between `full` and `no_gttm`.
-* **Runtime** — wall, CPU, peak process RSS.
+* **Runtime** — wall, CPU, peak process RSS. On platforms without `resource` (including Windows),
+  `peak_rss_mb` and `baseline_rss_mb` are JSON `null` and excluded from RSS aggregates;
+  wall/CPU timings, optional Python allocation tracing, and subprocess timeouts remain available.
 
 ## Statistics
 

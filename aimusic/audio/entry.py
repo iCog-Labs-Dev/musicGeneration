@@ -10,6 +10,7 @@ from typing import Any
 
 from aimusic.audio import require_audio_extra
 from aimusic.audio.config import AudioConfig, load_audio_config, resolve_soundfont
+from aimusic.audio.restyle_config import RestyleMode
 from aimusic.audio.from_score import AudioPackageContext, ValidationReport, from_score, validate_package
 from aimusic.audio.from_midi import ImportedMidiContext, from_midi
 from aimusic.core.render_package import load_render_package
@@ -53,10 +54,24 @@ def render_audio(
     validate_only: bool = True,
     output_dir: Path | str | None = None,
     soundfont: Path | str | None = None,
+    restyle_mode: RestyleMode | None = None,
+    cassette_path: Path | str | None = None,
+    diagnostic_dir: Path | str | None = None,
+    allow_paid_restyle: bool = False,
 ) -> int:
     """Validate a RenderPackage; optionally run M1 deterministic spine."""
     require_audio_extra()
-    config = load_audio_config(profile)
+    if restyle_mode not in (None, "mock", "replay", "live"):
+        raise ValueError("restyle mode must be mock, replay, or live")
+    if restyle_mode == "replay" and cassette_path is None:
+        raise ValueError("replay mode requires --restyle-cassette")
+    if restyle_mode != "replay" and cassette_path is not None:
+        raise ValueError("--restyle-cassette is valid only in replay mode")
+    if allow_paid_restyle and restyle_mode != "live":
+        raise ValueError("--allow-paid-restyle is valid only in live mode")
+    if restyle_mode == "live" and not allow_paid_restyle:
+        raise ValueError("live mode requires per-command --allow-paid-restyle authorization")
+    config = load_audio_config(profile, restyle_mode=restyle_mode)
     ctx = from_score(package_root)
     report = validate_package(ctx)
     print(_format_validation_report(report, config), end="")
@@ -65,6 +80,13 @@ def render_audio(
 
     from aimusic.audio.bridge import render_audio_from_package, resolve_backend
     cfg = _render_config(config, soundfont)
+    cfg["restyle_runtime"] = {
+        "cassette_path": str(Path(cassette_path).expanduser().resolve())
+        if cassette_path is not None else None,
+        "diagnostic_dir": str(Path(diagnostic_dir).expanduser().resolve())
+        if diagnostic_dir is not None else None,
+        "allow_paid": allow_paid_restyle,
+    }
     backend = resolve_backend()
     out_dir = Path(output_dir) if output_dir is not None else Path(config.paths.output_dir) / report.run_id
     if backend == "m2a":

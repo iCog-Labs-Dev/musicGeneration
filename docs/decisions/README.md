@@ -10,5 +10,7 @@
 | [ADR-006](ADR-006-track-generator-pure-functions.md) | Pure state/window/RNG track-generator functions | Accepted |
 | [ADR-007](ADR-007-pluggable-component-protocols.md) | Pluggable component protocols with existing types | Accepted |
 | [ADR-008](ADR-008-evaluation-layer.md) | Evaluation suite as a separate downstream layer | Accepted |
+| [ADR-009](ADR-009-fail-closed-windows-and-review-evidence.md) | Fail-closed Windows and reviewer evidence | Accepted |
+| [ADR-010](ADR-010-separate-microtonal-interchange-rendering-and-endpoint-admission.md) | Separate microtonal interchange, renderer certification, and endpoint admission | Accepted |
 
 Operational notes for audio also accumulate in repo-root [`DECISIONS.md`](../../DECISIONS.md).

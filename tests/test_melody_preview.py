@@ -58,15 +58,16 @@ class TestKickPreview(unittest.TestCase):
 
     def test_export_is_deterministic_and_not_clipped(self):
         with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve(strict=True)
             midi = mido.MidiFile()
             track = mido.MidiTrack()
             midi.tracks.append(track)
             track.extend([mido.Message("note_on", note=36, channel=9, velocity=100),
                           mido.Message("note_off", note=36, channel=9, time=60)])
-            source = Path(directory) / "kick.mid"
+            source = root / "kick.mid"
             midi.save(source)
-            first = render_midi_preview(source, Path(directory) / "first.wav")
-            second = render_midi_preview(source, Path(directory) / "second.wav")
+            first = render_midi_preview(source, root / "first.wav")
+            second = render_midi_preview(source, root / "second.wav")
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with wave.open(str(first)) as stream:
                 samples = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2")

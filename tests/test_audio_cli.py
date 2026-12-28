@@ -46,17 +46,17 @@ assert not any(n.startswith(('aimusic.audio', 'pretty_midi', 'soundfile', 'fluid
 
     def test_default_validation_writes_nothing_and_allocates_no_renderer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            source = imported_fixture(Path(tmp) / 'source.mid')
+            source = imported_fixture(Path(tmp).resolve(strict=True) / 'source.mid')
             code = f'''
 import sys
 from aimusic.audio.entry import render_midi
-assert render_midi({str(source)!r}, profile='listening', output_dir={str(Path(tmp) / 'out')!r}) == 0
+assert render_midi({str(source)!r}, profile='listening', output_dir={str(Path(tmp).resolve(strict=True) / 'out')!r}) == 0
 assert not any(n.startswith(('aimusic.audio.render', 'aimusic.audio.orchestrator', 'pretty_midi', 'soundfile', 'fluidsynth')) for n in sys.modules)
 '''
             result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('planner reconciliation: not applicable', result.stdout)
-            self.assertEqual(list(Path(tmp).iterdir()), [source])
+            self.assertEqual(list(Path(tmp).resolve(strict=True).iterdir()), [source])
             result = _run_cli('render-midi', str(source))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('Imported MIDI validation OK', result.stdout)
@@ -64,7 +64,7 @@ assert not any(n.startswith(('aimusic.audio.render', 'aimusic.audio.orchestrator
 
     def test_explicit_simple_cli_renders_named_readable_wavs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = imported_fixture(root / 'song.mid')
             midi = mido.MidiFile(source)
             voice = mido.MidiTrack(msg.copy(channel=2) if hasattr(msg, 'channel') else msg.copy()
@@ -100,7 +100,7 @@ assert not any(n.startswith(('aimusic.audio.render', 'aimusic.audio.orchestrator
 
     def test_invalid_missing_type2_and_tuning_inputs_leave_source_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             invalid = root / 'bad.mid'
             invalid.write_bytes(b'bad MIDI')
             type2 = imported_fixture(root / 'type2.mid', midi_type=2)
@@ -124,7 +124,7 @@ assert not any(n.startswith(('aimusic.audio.render', 'aimusic.audio.orchestrator
 
     def test_safe_output_refuses_source_alias_and_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = imported_fixture(root / 'source.mid')
             original = source.read_bytes()
             outside = root / 'outside'
@@ -148,7 +148,7 @@ assert not any(n.startswith(('aimusic.audio.render', 'aimusic.audio.orchestrator
 
     def test_missing_optional_dependencies_are_actionable_during_import_and_render(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            source = imported_fixture(Path(tmp) / 'source.mid')
+            source = imported_fixture(Path(tmp).resolve(strict=True) / 'source.mid')
             for missing in ('yaml', 'soundfile'):
                 with self.subTest(missing=missing):
                     code = f'''
@@ -159,7 +159,7 @@ class Block(MetaPathFinder):
         if fullname == {missing!r}:
             raise ModuleNotFoundError('test missing ' + fullname, name=fullname)
 sys.meta_path.insert(0, Block())
-sys.argv = ['aimusic', 'render-midi', {str(source)!r}, '--out', {str(Path(tmp) / missing)!r}, '--no-validate-only']
+sys.argv = ['aimusic', 'render-midi', {str(source)!r}, '--out', {str(Path(tmp).resolve(strict=True) / missing)!r}, '--no-validate-only']
 from aimusic.app.cli import main
 main()
 '''
@@ -167,17 +167,17 @@ main()
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("pip install -e '.[audio]'", result.stderr)
                     self.assertNotIn('Traceback', result.stderr)
-                    self.assertFalse(list(Path(tmp).rglob('*.wav')))
+                    self.assertFalse(list(Path(tmp).resolve(strict=True).rglob('*.wav')))
 
     def test_listening_missing_asset_fails_without_silent_preview(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            source = imported_fixture(Path(tmp) / 'song.mid')
+            source = imported_fixture(Path(tmp).resolve(strict=True) / 'song.mid')
             result = _run_cli('render-midi', str(source), '--profile', 'listening',
-                              '--out', str(Path(tmp) / 'out'), '--no-validate-only')
+                              '--out', str(Path(tmp).resolve(strict=True) / 'out'), '--no-validate-only')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('SoundFont', result.stderr)
             self.assertNotIn('Audio render OK', result.stdout)
-            self.assertFalse(list(Path(tmp).rglob('*.wav')))
+            self.assertFalse(list(Path(tmp).resolve(strict=True).rglob('*.wav')))
 
     def test_listening_with_asset_checks_binding_before_publication(self) -> None:
         from contextlib import redirect_stderr
@@ -186,7 +186,7 @@ main()
         from aimusic.audio.render.registry import MissingRendererResource
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = imported_fixture(root / 'song.mid')
             asset = root / 'selected.sf2'
             asset.write_bytes(b'asset path test only; native binding is mocked missing')
@@ -208,7 +208,7 @@ main()
         from aimusic.audio.entry import render_audio, render_midi
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             package = _generate_package(root / 'generated')
             source = imported_fixture(root / 'song.mid')
             asset = root / 'selected.sf2'
@@ -228,7 +228,7 @@ main()
 
     def test_malformed_profile_fails_cleanly_for_both_audio_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             package = _generate_package(root / 'generated')
             source = imported_fixture(root / 'source.mid')
             profile = root / 'broken-profile.yaml'

@@ -23,7 +23,7 @@ from tests.test_audio_stems import _event_track, _make_two_pianos_one_bass_midi
 class TestAlignedMix(unittest.TestCase):
     def test_planned_and_configured_horizon_tail_click_and_silent_stems(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(root / 'source.mid')
             midi = mido.MidiFile(source)
             midi.tracks.append(_event_track((0, mido.MetaMessage('track_name', name='silent'))))
@@ -61,7 +61,7 @@ class TestAlignedMix(unittest.TestCase):
 
     def test_one_gain_only_when_needed_with_stereo_padding_and_rate_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for level in (0.02, 0.8):
                 sf.write(root / 'a.wav', np.full((100, 2), level), 8000, subtype='FLOAT')
                 sf.write(root / 'b.wav', np.full(50, level), 8000, subtype='FLOAT')
@@ -86,7 +86,7 @@ class TestAlignedMix(unittest.TestCase):
 
     def test_stereo_rough_mix_preserves_pan_and_centers_mono_stems(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             sf.write(root / 'stereo.wav', [[0.25, 0.0], [0.0, 0.20]], 44100, subtype='FLOAT')
             sf.write(root / 'mono.wav', [0.1], 44100, subtype='FLOAT')
             out = rough_mix(
@@ -129,7 +129,7 @@ class TestAlignedMix(unittest.TestCase):
 
     def test_contract_pads_short_output_limits_peak_and_hashes_final_wav(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(root / 'source.mid')
             selected = registry.resolve_renderer('bass', config={})
             request = registry.RenderRequest(source, root / 'out.wav', {}, 'direct_12', 8000, 2, 0.5, None, {})
@@ -152,7 +152,7 @@ class TestAlignedMix(unittest.TestCase):
 
     def test_invalid_common_timing_and_peak_fail_before_render(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = _make_two_pianos_one_bass_midi(root / 'source.mid')
             for settings in ({'release_tail_sec': -1}, {'duration_sec': float('nan')},
                              {'sample_rate': 0}, {'mix_peak': 1.1}, {'mix_peak': 0}):
@@ -172,7 +172,7 @@ class TestAlignedMix(unittest.TestCase):
                     offset = payload.index(b'PEAK')
                     payload[offset + 12:offset + 16] = timestamp.to_bytes(4, 'little')
                     Path(path).write_bytes(payload)
-                path = Path(tmp) / f'{timestamp}.wav'
+                path = Path(tmp).resolve(strict=True) / f'{timestamp}.wav'
                 pcm = np.array([[.25, -.5], [.125, .375]], dtype=np.float32)
                 with patch.object(sf, 'write', side_effect=stamped):
                     write_float_wav(path, pcm, 48000)
@@ -205,7 +205,7 @@ class TestAlignedMix(unittest.TestCase):
                     decoded, rate = sf.read(io.BytesIO(before), dtype='float32')
                     np.testing.assert_array_equal(decoded, pcm)
                     self.assertEqual(rate, 48000)
-                    path = Path(tmp) / 'odd-chunks.wav'
+                    path = Path(tmp).resolve(strict=True) / 'odd-chunks.wav'
                     with patch.object(sf, 'write', side_effect=lambda output, *args, **kwargs: Path(output).write_bytes(before)):
                         write_float_wav(path, pcm, 48000)
                     after = path.read_bytes()

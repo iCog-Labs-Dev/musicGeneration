@@ -54,19 +54,21 @@ Hardening adds three distinct forms of Windows verification:
 | Lane | Required? | What it establishes |
 |---|---|---|
 | Host-independent ABI/policy simulation | Yes, existing Linux suite | ctypes widths, flags, failure handling, reparse/identity decisions; not real NTFS behavior |
-| `Windows audio (asset-free wheel)` in `ci.yml` | Intended required gate; temporarily skipped | Actual Windows NTFS publication, collision, rollback, Unicode/long paths, simple preview and cold/warm cache; no real FluidSynth audio |
+| `Windows audio (asset-free wheel)` in `ci.yml` | Yes | Actual Windows NTFS publication, collision, rollback, Unicode/long paths, simple preview and cold/warm cache; no real FluidSynth audio |
 | `windows-audio-evidence.yml` / `-Renderer` | Explicit opt-in only | Pinned Windows FluidSynth canonical workflows, controlled tuning, output digests and same-machine cold/repeat/warm results; no inherited listening approval |
 
 A repository owner must select **Windows audio (asset-free wheel)** as a required
-branch-protection check after its temporary deferral is removed. YAML cannot
-configure GitHub branch protection. No workflow dispatch or branch-rule change is
-performed by these scripts.
+branch-protection check. YAML cannot configure GitHub branch protection. No
+workflow dispatch or branch-rule change is performed by these scripts.
 
-> **Temporary deferral (2026-11-10):** fork PR #5 run `42789164898` failed in
-> the standard-user `Start-Process` bootstrap before any Windows tests executed.
-> The job remains defined but is explicitly skipped in `ci.yml`; this is not
-> Windows acceptance evidence. OpenSpec task 8.0a schedules repair and restoration
-> of the required gate in a later iteration.
+> **Hosted failure retained as negative evidence (2026-11-10):** fork PR #5 run
+> `42789164898` failed before any Windows tests executed. The credentialed
+> `Start-Process` command carried a 3,000-plus-character encoded payload, exceeding
+> the 1,024-character `CreateProcessWithLogonW` command-line limit and returning
+> WinError 87. The bootstrap now keeps a fixed short argument line and stores the
+> base64 JSON path payload in create-only files under the restricted scratch tree.
+> The required job is restored, but the failed run remains non-acceptance evidence;
+> a subsequent complete hosted pass is still required by OpenSpec task 8.0a.
 
 ### Required asset-free Windows job
 
@@ -105,7 +107,8 @@ read-only checkout via a command-scoped `safe.directory`, never a global wildcar
 
 The random password exists only as a SecureString passed through the credential
 API: never argv, environment, transcript, output, or a credential file. Paths are
-JSON/base64 data carried by `-EncodedCommand`, not executable interpolation.
+JSON/base64 data in create-only scratch files read by a fixed launcher, not
+executable interpolation or a long alternate-credential command line.
 The bootstrap captures the child's checked exit status and logs, disables GitHub
 workflow-command interpretation while replaying those logs, removes the account,
 and restores read ACLs in `finally`. Timeout/VM termination can bypass cleanup;
@@ -638,6 +641,22 @@ These results completed only the asset-free cross-lane check. Skips are not nati
 evidence. The subsequently approved asset, native proofs and four-workflow results
 are recorded below; human listening was still pending at this checkpoint.
 
+## M2A offline scorer acceptance (2026-12-21)
+
+The current bounded result is recorded in
+[audio-m2a-acceptance-2026-12-21.md](audio-m2a-acceptance-2026-12-21.md): focused
+asset-free macOS acceptance is **429 passed, 1 PowerShell-unavailable skip, 763
+subtests**; `flake8`/`mypy` are clean across **364 source files**. The final full
+unittest run passed **1,878 tests with 63 skipped**. The approved same-machine
+[scorer-specific opt-in procedure](audio-fluidsynth-scoring.md) completed cold,
+independent cold-repeat, and warm measurement with identical targets, reports,
+and candidate digests. It recorded `quality_failed`: bass note F1 **0.50**, mix
+note F1 **0.64**, and mix rhythm F-score **0.7273** failed unchanged floors. No
+public run artifact or `audio.run.json` was admitted. This is completed bounded
+M2A evidence, not a passing native quality gate and
+not M2B/MUS-37, native Windows, polyphonic f0/transcription, mastering, aesthetics,
+production quality, or B4 acceptance.
+
 ## Risks
 
 | Risk | Mitigation |
@@ -1052,18 +1071,44 @@ Only that checkbox changes in this finalization: **42/42 tasks complete**.
 | **Bounded tuning** (`audio-tuning-integrity`) | Proven channel-pitch subset only; MTS/conflicts/lossy fallback reject. Event pitch error <=1 cent; controlled mono coverage 1.0, every tone <=5 cents and mean/P95 <=15 cents; flattened original-target counterexample rejects. `test_audio_tuning.py`, `test_audio_tuning_check.py` and native original/groove/flat reports. Polyphonic f0 remains **unmeasured**. |
 | **Demo workflow** (`audio-demo-workflow`) | Lazy validation-first package/import CLI, optional-audio quarantine, four reproducible sources, separate asset-free/native lanes and portable deterministic embedded players. CLI/architecture/demo-source/docs/listening-review/wheel tests and retained native reports; [human rough-demo and timing acceptance](audio-listening-review.md) is recorded separately from automation. |
 
+### Fail-closed optional endpoint evidence
+
+`tests/test_audio_endpoint_admission.py` exercises the provider-neutral local
+callback seam; it does not activate or emulate a network provider. The policy
+defaults `allow_microtonal_diffusion` to false, leaves established 12-EDO to
+subsequent policies, and admits controlled microtonal material only when every
+declared monophonic target has complete, finite, in-range, confident evidence
+that passes the existing per-tone, mean, and P95 floors. The unchanged 19-EDO
+targets reject the flattened 12-TET control.
+
+Denial reason codes separately identify disabled diffusion, missing,
+incomplete, failed, or unmeasured tuning evidence, uncertified MTS rendering,
+and unmeasured MPE/event-only material. Ordering tests prove denial precedes the
+callback, budget mutation, and callback-owned cache, staging, or publication
+writes. Architecture coverage requires any future provider adapter under
+`aimusic.audio.restyle` to import the guarded seam.
+
+The `multitrack-19` evidence remains event-only: it verifies supported MIDI
+events, not polyphonic frequency accuracy. Likewise, Scala/MTS interchange does
+not certify a native renderer. There is no paid restyle, general MPE/MTS audio
+certification, polyphonic f0 result, native Windows synthesis result, or
+production-quality claim in this milestone.
+
 Test filenames above are under `tests/`; measured details and reproduction
 commands remain in the preceding sections. Human acceptance does **not** assert
 an audition of every isolated stem, aesthetic groove improvement, full envelope
 decay, mastered quality, full rhythm/notes scores or CLAP/FAD. Mono reference
 measurements do not certify every polyphonic note.
 
-**Handoff:** MUS-34 completion **may be proposed** on this evidence; no Linear
-mutation is made. **MUS-35 remains partial**: Scala/MTS helpers and pre-endpoint
-diffusion gating are still outstanding. Polyphonic f0, later full scorers/CLAP/FAD
-(MUS-36), restyle (MUS-37), mastering/references/breadth (MUS-38), and B4 remain
-outside this milestone. **MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38** is unchanged;
-partial MUS-35 does not unblock later tickets. No push, PR, upload or archive.
+**Historical handoff:** At the 2026-11-02 demo checkpoint, MUS-35 was partial
+because Scala/MTS helpers and pre-endpoint diffusion gating were outstanding.
+Those bounded requirements are now implemented and verified by the later
+microtonal-integrity change documented above. Polyphonic f0, full offline
+rhythm/note scorer orchestration (MUS-36), restyle (MUS-37),
+mastering/references/breadth (MUS-38), and B4 remain outside this milestone.
+The historical sequence was **MUS-34 → MUS-35 → MUS-36 → MUS-37 → MUS-38**.
+MUS-36 is now represented by the bounded M2A acceptance record above; MUS-37
+remains separate next work.
 
 ### Documentation-only finalization checks
 
@@ -1072,3 +1117,27 @@ OpenSpec validation, local Markdown link-target checks and `git diff --check` pa
 only **11.4** changed from unchecked to checked; OpenSpec reports **42/42** complete.
 The full implementation/native counts above are recorded evidence, not claimed
 as reruns by this documentation-only finalization.
+
+
+## Native M3 offline acceptance (2026-12-21)
+
+The [M3 acceptance record](audio-m3-acceptance-2026-12-21.md) lists exact current
+commands/results and limits. [Reproduction](audio-restyle-orchestration.md#reproducible-offline-workspace)
+creates a deterministic multi-role RenderPackage and a synthetic cassette without
+network access, credentials or external renderer assets.
+
+Coverage includes mock cold/warm runs, validated replay and unmatched-request
+refusal, full-source/chunk/material custody, source-gate/plan/admission/budget
+no-effect snapshots, provisional failed candidates, semantic receipt/cache
+corruption, participant rollback and final-scan races. The isolated wheel lane
+executes mock/replay CLI runs and the serialized verifier outside the checkout.
+`bounded_fidelity_lexicographic_v1` compares actual required metrics only; direct-12
+bass/lead need notes/rhythm, not an invented tuning measurement. No live/paid,
+perceptual ranking, aesthetics, CLAP/FAD, mastering or B4 acceptance is implied.
+
+```bash
+python -m pytest tests/test_audio_restyle_*.py tests/test_architecture.py tests/test_render_package.py -q
+python -m unittest discover -s tests -p 'test_*.py'
+python -m flake8 aimusic tests ui.py
+python -m mypy aimusic tests ui.py
+```

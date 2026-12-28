@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestWindowsCIContract(unittest.TestCase):
-    def test_windows_job_is_explicitly_deferred_without_weakening_its_contract(self):
+    def test_windows_job_is_required_without_weakening_its_contract(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
         job = workflow['jobs']['windows-audio']
         self.assertEqual(job['runs-on'], 'windows-latest')
-        self.assertEqual(job['if'], '${{ false }}')
+        self.assertNotIn('if', job)
         self.assertNotIn('continue-on-error', job)
         self.assertEqual(job['name'], 'Windows audio (asset-free wheel)')
         commands = '\n'.join(step.get('run', '') for step in job['steps'])
@@ -93,6 +93,9 @@ class TestWindowsCIContract(unittest.TestCase):
         required = list(cases(windows_ci.load_required_suite()))
         ids = {test.id() for test in required}
         loader = unittest.TestLoader()
+        safety = list(cases(loader.loadTestsFromNames([
+            'tests.test_audio_windows_ci_safety',
+        ])))
         expected = list(cases(loader.loadTestsFromNames([
             'tests.test_audio_review_archive',
             'tests.test_audio_review_archive_cli',
@@ -103,12 +106,21 @@ class TestWindowsCIContract(unittest.TestCase):
             'tests.test_audio_review_findings_docs',
             'tests.test_audio_review_report',
             'tests.test_audio_review_archive_security.TestVerifiedExtraction',
-            'tests.test_audio_review_archive_security.TestBackendCopyIntegrity',
-            'tests.test_audio_review_archive_security.TestWindowsPublicReadback',
-        ])))
+             'tests.test_audio_review_archive_security.TestBackendCopyIntegrity',
+             'tests.test_audio_review_archive_security.TestWindowsPublicReadback',
+             'tests.test_audio_inputs.TestBoundedInputSnapshots.test_snapshot_digest_and_size_are_of_the_bytes_written',
+             'tests.test_audio_inputs.TestBoundedInputSnapshots.test_windows_reader_rejects_reparse_before_crt_transfer_and_closes_handle',
+             'tests.test_audio_byte_publication.TestBytePublication.test_complete_bytes_only_and_existing_file_never_overwritten',
+             'tests.test_audio_byte_publication.TestBytePublication.test_post_publication_failure_rolls_back_owned_file',
+             'tests.test_audio_showcase_cli.TestShowcaseCLI.test_direct_and_top_level_verification_return_only_canonical_json',
+             'tests.test_audio_showcase_cli.TestShowcaseCLI.test_help_and_actual_verification_are_stdlib_only_without_renderer_imports',
+             'tests.test_audio_showcase_cli.TestShowcaseCLI.test_windows_child_handle_tracks_current_fd_not_closed_previous_handle',
+             'tests.test_audio_showcase_provenance.TestProvenanceCapture.test_simple_native_generation_captures_portable_code_module_names',
+         ])))
         self.assertFalse(loader.errors)
+        self.assertTrue(safety)
         self.assertTrue(expected)
-        self.assertTrue({test.id() for test in expected} <= ids)
+        self.assertTrue({test.id() for test in (*safety, *expected)} <= ids)
         self.assertEqual(len(ids), len(required))
         self.assertFalse(any('_FailedTest' in name or 'TestPosix' in name or
                              'TestUnsupportedConcurrentMutation' in name for name in ids))
@@ -176,6 +188,7 @@ class TestWindowsEvidenceRuntime(unittest.TestCase):
         self.assertIn("'-m', 'venv'", script)
         self.assertIn("'tests.windows_ci'", script)
         self.assertIn("'docs'", script)
+        self.assertIn("'windows-audio-standard-user-command.ps1'", script)
         self.assertIn("Join-Path $Checks 'wheels'", script)
         self.assertIn('[char]0x00e9', script)
         self.assertIn("'aimusic wheel caf'", script)

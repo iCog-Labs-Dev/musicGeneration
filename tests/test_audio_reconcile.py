@@ -21,7 +21,7 @@ class TestAudioReconcile(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.ctx = self.package()
 
     def package(self, *, edo=12, name='texture', notes=None, track_programs=None):

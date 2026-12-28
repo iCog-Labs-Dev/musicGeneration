@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from aimusic.audio.review_bundle import (
     AssignmentReference, FileRef, GraphRecord, PANEL_SIZES, Panel, PresentationNode,
-    PrivateBlindMap, ReviewBundle, Stimulus, canonical_bytes,
+    PrivateBlindMap, ReviewBundle, Stimulus, canonical_bytes, require_blinded_digest_separation,
 )
 # Matrix generation loads renderers; assignments and archive readers do not.
 if TYPE_CHECKING:
@@ -117,6 +117,8 @@ class ReviewAssignment(GraphRecord):
             raise ValueError('assignment requires exactly fourteen unique exposures')
         if ids != tuple(sorted(ids)):
             raise ValueError('assignment media inventory must use neutral ID order')
+        media = {stimulus.id: stimulus.media.sha256 for stimulus in self.stimuli}
+        require_blinded_digest_separation(self.panels, media)
 
     def reference(self, bundle: ReviewBundle) -> AssignmentReference:
         """Locate this document using its bundle, without serializing private graph fields."""

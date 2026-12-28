@@ -15,7 +15,6 @@ from dataclasses import dataclass
 import hashlib
 import math
 import platform
-import resource
 import subprocess
 import sys
 import time
@@ -42,7 +41,12 @@ class PriorUnavailable(RuntimeError):
     """A prior that was explicitly requested could not be provided."""
 
 
-def _peak_rss_mb() -> float:
+def _peak_rss_mb() -> Optional[float]:
+    try:
+        import resource
+    except ImportError:
+        # Windows has no resource module; missing RSS is not a zero measurement.
+        return None
     peak = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     # Linux reports KiB, macOS reports bytes.
     return peak / 1e6 if sys.platform == "darwin" else peak / 1e3

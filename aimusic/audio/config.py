@@ -5,15 +5,16 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from aimusic.audio import require_audio_extra
+from aimusic.audio.restyle_config import RestyleConfig, RestyleMode, parse_restyle_config
 
-_PROFILES = {"preview", "listening", "portable-preview"}
+_PROFILES = {"preview", "listening", "portable-preview", "m3"}
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class AudioConfig:
     paths: AudioPathsConfig
     source_path: Path | None
     raw: Mapping[str, Any]
+    restyle: RestyleConfig = field(init=False)
 
     def __post_init__(self) -> None:
         """Freeze a normalized snapshot, including dataclass replacement values."""
@@ -58,6 +60,7 @@ class AudioConfig:
         for name in ("render", "stages", "paths"):
             raw[name].update(asdict(getattr(self, name)))
         _validate_json_values(raw)
+        object.__setattr__(self, "restyle", parse_restyle_config(raw))
         object.__setattr__(self, "raw", _freeze(raw))
 
     def to_dict(self) -> dict[str, Any]:
@@ -160,13 +163,27 @@ def parse_yaml(text: str, source: Path | str) -> Any:
     """Translate parser failures at the boundary, retaining source context."""
     import yaml
 
+    class UniqueSafeLoader(yaml.SafeLoader):
+        def construct_mapping(self, node: Any, deep: bool = False) -> Any:
+            if isinstance(node, yaml.MappingNode):
+                self.flatten_mapping(node)
+            seen: set[Any] = set()
+            for key_node, _ in node.value:
+                key = self.construct_object(key_node, deep=deep)
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping", node.start_mark,
+                        "found duplicate key", key_node.start_mark)
+                seen.add(key)
+            return super().construct_mapping(node, deep=deep)
+
     try:
-        return yaml.safe_load(text)
+        return yaml.load(text, Loader=UniqueSafeLoader)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {source}: {exc}") from exc
 
 
-def load_audio_config(profile: Path | str | None = None) -> AudioConfig:
+def load_audio_config(profile: Path | str | None = None, *, restyle_mode: RestyleMode | None = None) -> AudioConfig:
     """Load packaged defaults, optionally overlaid by a named or explicit YAML profile.
 
     A Path always means a file; only bare string names select packaged profiles.
@@ -203,11 +220,24 @@ def load_audio_config(profile: Path | str | None = None) -> AudioConfig:
     raw["render"] = normalize_routing(raw.get("render", {}))
     override["render"] = normalize_routing(override.get("render", {}))
     raw = merge_configs(raw, override)
+    if restyle_mode is not None:
+        if restyle_mode not in ("mock", "replay", "live"):
+            raise ValueError("restyle_mode must be mock, replay, or live")
+        _require_mapping("restyle", raw.get("restyle"))["mode"] = restyle_mode
+        raw["stages"].update(prompts=True, restyle=True, scoring=True)
     raw.setdefault("code_version", "0.1.0")
 
     render = _require_mapping("render", raw.get("render", {}))
     stages = _require_mapping("stages", raw.get("stages", {}))
     paths = _require_mapping("paths", raw.get("paths", {}))
+    for name in AudioStagesConfig.__dataclass_fields__:
+        if type(stages.get(name)) is not bool:
+            raise ValueError(f"stages.{name} must be a boolean")
+    scoring_enabled = stages["scoring"]
+    if scoring_enabled:
+        from aimusic.audio.scoring.profile import load_fidelity_profile
+        scoring = _require_mapping("scoring", raw.get("scoring", {}))
+        raw["scoring"] = load_fidelity_profile(scoring, enabled=True).to_dict()
     palette = render.get("headless_palette")
     if palette is not None:
         if not isinstance(palette, str) or not palette.strip():
@@ -237,7 +267,7 @@ def load_audio_config(profile: Path | str | None = None) -> AudioConfig:
             render=bool(stages.get("render", True)),
             prompts=bool(stages.get("prompts", False)),
             restyle=bool(stages.get("restyle", False)),
-            scoring=bool(stages.get("scoring", False)),
+            scoring=scoring_enabled,
             mixmaster=bool(stages.get("mixmaster", False)),
         ),
         paths=AudioPathsConfig(
@@ -255,19 +285,21 @@ def _absolute_path(value: Path | str, origin: Path) -> Path:
     return (path if path.is_absolute() else origin / path).resolve()
 
 
-def resolve_soundfont(config: AudioConfig | dict[str, Any], *, explicit: Path | str | None = None) -> Path | None:
+def resolve_soundfont(config: AudioConfig | dict[str, Any], *, explicit: Path | str | None = None,
+                      allow_environment: bool = True) -> Path | None:
     """Resolve CLI > config/profile > environment, without loading a native library.
 
     Config-relative assets were anchored at load time. CLI/environment relative
     paths use the current directory. None means no asset was requested; renderer
     policy decides whether one is required. An invalid selection never falls back.
     """
-    candidates = (
+    candidates = [
         ("--soundfont", explicit),
         ("paths.soundfont", config.paths.soundfont if isinstance(config, AudioConfig)
          else config.get("paths", {}).get("soundfont")),
-        ("AIMUSIC_SOUNDFONT", os.environ.get("AIMUSIC_SOUNDFONT")),
-    )
+    ]
+    if allow_environment:
+        candidates.append(("AIMUSIC_SOUNDFONT", os.environ.get("AIMUSIC_SOUNDFONT")))
     for source, value in candidates:
         if value is None:
             continue

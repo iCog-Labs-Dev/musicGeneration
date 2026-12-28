@@ -359,6 +359,17 @@ class Panel(GraphRecord):
         _unique(self.stimuli, 'panel stimulus')
 
 
+def require_blinded_digest_separation(panels: tuple[Panel, ...], media: dict[str, str]) -> None:
+    """Reject exact public digest aliases from references into blinded pairs."""
+    by_purpose = {panel.purpose: panel for panel in panels}
+    public_references = {media[s] for purpose in ('canonical', 'roles')
+                         for s in by_purpose[purpose].stimuli}
+    pair_members = {media[s] for purpose in ('parity', 'timing', 'tuning')
+                    for s in by_purpose[purpose].stimuli}
+    if public_references & pair_members:
+        raise ValueError('reviewer-visible reference digest oracle would reveal blinded pair membership')
+
+
 @dataclass(frozen=True)
 class ReviewBundle(GraphRecord):
     schema: Literal['aimusic.review-bundle/1']
@@ -448,6 +459,8 @@ class ReviewBundle(GraphRecord):
             render.require_admitted()
         self.verify(root, expected_sha256=expected_sha256)
         presentations = {p.sha256: p for p in self.presentations}
+        require_blinded_digest_separation(
+            self.panels, {s.id: presentations[s.presentation_sha256].output.sha256 for s in self.stimuli})
         # Never expose private pair orientation or global condition-index order.
         panels = [Panel(p.purpose, tuple(sorted(p.stimuli)) if len(p.stimuli) == 2 else p.stimuli)
                   for p in self.panels]

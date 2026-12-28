@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import stat
 from typing import ContextManager, Iterator
+from uuid import uuid4
 
 from aimusic.audio.publication_records import FileIdentity, Journal, Ownership
 from aimusic.audio.publication_transaction import transaction
@@ -125,8 +126,29 @@ class PosixWorkspace:
 
     def remove_public(self, owner: Ownership) -> None:
         info = self.root.info(owner.name)
-        if info is not None and stat.S_ISREG(info.st_mode) and _identity(info) == owner.identity:
-            os.unlink(owner.name, dir_fd=self.root.fd)
+        if info is None or not stat.S_ISREG(info.st_mode) or _identity(info) != owner.identity:
+            return
+        # A stat followed by unlink can delete a competitor swapped into the
+        # public name. Atomically move the occupant into our trusted workspace
+        # first, then classify what actually moved before granting delete rights.
+        quarantine = '.rollback-' + uuid4().hex
+        try:
+            os.rename(owner.name, quarantine, src_dir_fd=self.root.fd, dst_dir_fd=self.fd)
+        except FileNotFoundError:
+            return
+        moved = os.stat(quarantine, dir_fd=self.fd, follow_symlinks=False)
+        if stat.S_ISREG(moved.st_mode) and _identity(moved) == owner.identity:
+            self.owned.append(Ownership(quarantine, owner.identity))
+            os.unlink(quarantine, dir_fd=self.fd)
+            return
+        # Never overwrite a second winner. If restoration cannot be done with
+        # no-replace, preserve the competitor in quarantine for manual recovery.
+        try:
+            os.link(quarantine, owner.name, src_dir_fd=self.fd, dst_dir_fd=self.root.fd, follow_symlinks=False)
+        except OSError as exc:
+            raise OSError(f'Competitor preserved in rollback quarantine: {self.recovery_path / quarantine}') from exc
+        os.unlink(quarantine, dir_fd=self.fd)  # Only the extra private hardlink.
+
 
     def restore(self, private: str, original: Ownership, published: FileIdentity | None) -> None:
         info = self.root.info(original.name)
@@ -139,7 +161,11 @@ class PosixWorkspace:
         backup = os.stat(private, dir_fd=self.fd, follow_symlinks=False)
         if _identity(backup) != original.identity:
             raise ValueError(f'Recovery identity changed: {private}')
-        os.replace(private, original.name, src_dir_fd=self.fd, dst_dir_fd=self.root.fd)
+        if info is not None:
+            self.remove_public(Ownership(original.name, current))
+        # A competitor can win even after quarantine. Never overwrite it when
+        # restoring the backup; preserve the backup for explicit recovery.
+        os.link(private, original.name, src_dir_fd=self.fd, dst_dir_fd=self.root.fd, follow_symlinks=False)
 
     def cleanup(self, *, keep_backups: bool = False) -> None:
         for owner in reversed(self.owned):

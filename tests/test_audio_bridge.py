@@ -140,6 +140,37 @@ if __name__ == "__main__":
 
 
 class TestExplicitBackendFailurePolicy(unittest.TestCase):
+    def test_m2a_rejects_restyle_before_package_or_bridge_effects(self):
+        from aimusic.audio.bridge import render_audio_from_package
+
+        effects = {name: mock.Mock() for name in
+                   ("load", "available", "m2a", "native", "audio_extra")}
+        config = {
+            "stages": {"restyle": True},
+            "paths": {"cache_dir": "never", "output_dir": "never"},
+        }
+        with mock.patch.dict(os.environ, {"AIMUSIC_AUDIO_BACKEND": "m2a"}), \
+                mock.patch("aimusic.audio.bridge.load_render_package", effects["load"]), \
+                mock.patch("aimusic.audio.bridge.m2a_available", effects["available"]), \
+                mock.patch("aimusic.audio.bridge._run_m2a", effects["m2a"]), \
+                mock.patch("aimusic.audio.bridge.require_audio_extra", effects["audio_extra"]), \
+                mock.patch("aimusic.audio.orchestrator.Orchestrator", effects["native"]), \
+                self.assertRaisesRegex(ValueError, "restyle.*native"):
+            render_audio_from_package("missing-package", config=config)
+        for effect in effects.values():
+            effect.assert_not_called()
+
+    def test_legacy_enable_restyle_requires_explicit_native_mode(self):
+        from aimusic.audio.bridge import render_audio_from_package
+
+        with mock.patch.dict(os.environ, {"AIMUSIC_AUDIO_BACKEND": "native"}), \
+                mock.patch("aimusic.audio.bridge.load_render_package") as load, \
+                mock.patch("aimusic.audio.bridge.require_audio_extra") as extra, \
+                self.assertRaisesRegex(ValueError, "explicit mode"):
+            render_audio_from_package("missing-package", enable_restyle=True)
+        load.assert_not_called()
+        extra.assert_not_called()
+
     def test_native_defect_never_calls_bridge_even_when_available(self):
         from aimusic.audio.bridge import render_audio_from_package
         from tests.test_audio_entry import _generate_package
@@ -158,6 +189,26 @@ class TestExplicitBackendFailurePolicy(unittest.TestCase):
         with mock.patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'typo'}), self.assertRaisesRegex(ValueError, 'typo'):
             resolve_backend()
 
+    def test_m2a_rejects_enabled_native_scoring_before_any_bridge_effect(self):
+        from aimusic.audio.bridge import render_audio_from_package
+        from aimusic.audio.config import load_audio_config
+        from tests.test_audio_entry import _generate_package
+
+        with tempfile.TemporaryDirectory() as tmp_s:
+            root = Path(tmp_s)
+            package = _generate_package(root / 'generated')
+            config = load_audio_config('listening').to_dict()
+            config['stages']['scoring'] = True
+            config['paths']['cache_dir'] = str(root / 'cache')
+            out = root / 'out'
+            with mock.patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'm2a'}), mock.patch(
+                'aimusic.audio.bridge.m2a_available', return_value=True
+            ) as available, self.assertRaisesRegex(ValueError, 'scoring.*native'):
+                render_audio_from_package(package, output_dir=out, config=config)
+            available.assert_not_called()
+            self.assertFalse(out.exists())
+            self.assertFalse((root / 'cache').exists())
+
 
 class TestM2APublication(unittest.TestCase):
     def setUp(self):
@@ -165,7 +216,9 @@ class TestM2APublication(unittest.TestCase):
         from tests.test_audio_entry import _generate_package
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # Resolve macOS' /var -> /private/var alias before exercising the
+        # no-symlink publication walk.
+        self.root = Path(self.tmp.name).resolve()
         self.package = _generate_package(self.root / 'generated')
         self.original = {p.name: p.read_bytes() for p in self.package.iterdir() if p.is_file()}
         self.out = self.root / 'out'

@@ -240,21 +240,29 @@ class TestReviewPages(unittest.TestCase):
     def test_extracted_public_tree_serves_every_link_and_decodable_wav_and_survives_missing_media(self):
         # Transport/decoder smoke, not proof of a particular browser's audio UI.
         # Create only owned synthetic bytes: no publication/ZIP-extraction API is under test here.
-        data = io.BytesIO()
-        with wave.open(data, 'wb') as wav:
-            wav.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
-            wav.writeframes(b'\x00\x01' * 80)
-        payload = data.getvalue()
-        media = tuple(replace(s, media=replace(s.media, sha256=hashlib.sha256(payload).hexdigest(), size=len(payload)))
+        def audio(sample):
+            data = io.BytesIO()
+            with wave.open(data, 'wb') as wav:
+                wav.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+                wav.writeframes(sample.to_bytes(2, 'little', signed=True) * 80)
+            return data.getvalue()
+
+        panel_ids = {p.purpose: set(p.stimuli) for p in self.assignment.panels}
+        payloads = {s.id: audio(256 if s.id in panel_ids['canonical'] else
+                                512 if s.id in panel_ids['roles'] else 768)
+                    for s in self.assignment.stimuli}
+        media = tuple(replace(s, media=replace(s.media, sha256=hashlib.sha256(payloads[s.id]).hexdigest(),
+                                               size=len(payloads[s.id])))
                       for s in self.assignment.stimuli)
         assignment = replace(self.assignment, stimuli=media)
+        payload_by_path = {s.media.path: payloads[s.id] for s in assignment.stimuli}
         pages = self.render(assignment, assignment.sha256)
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, 'w') as zipped:
             for filename, content in pages.items():
                 zipped.writestr(filename, content)
             for stimulus in assignment.stimuli:
-                zipped.writestr(stimulus.media.path, payload)
+                zipped.writestr(stimulus.media.path, payload_by_path[stimulus.media.path])
         extracted = self.root / 'public only écoute' / 'review'
         with zipfile.ZipFile(archive) as zipped:
             zipped.extractall(extracted)
@@ -285,7 +293,7 @@ class TestReviewPages(unittest.TestCase):
                         with opener.open(url, timeout=3) as response:
                             body = response.read()
                             if tag == 'audio' or 'download' in attrs:
-                                self.assertEqual(body, payload)
+                                self.assertEqual(body, payload_by_path[attrs['src'] if tag == 'audio' else attrs['href']])
                                 self.assertIn(response.headers.get_content_type(), ('audio/wav', 'audio/x-wav', 'audio/vnd.wave'))
                                 with wave.open(io.BytesIO(body)) as wav:
                                     self.assertEqual((wav.getnchannels(), wav.getnframes(), wav.getframerate()), (1, 80, 8000))

@@ -56,12 +56,111 @@ def pitches(source: MidiEvents) -> list[tuple[int, int, int, float]]:
 
 
 class TestDemoSources(unittest.TestCase):
+    def test_shared_composition_matches_form_rhythm_roles_and_logical_notes(self) -> None:
+        _, direct = build_source('fixture-12')
+        _, micro = build_source('multitrack-19')
+        self.assertEqual(len(direct['notes']), len(micro['notes']))
+        self.assertEqual(direct['schema'], 'aimusic.listening-sources/3')
+        self.assertEqual(micro['schema'], direct['schema'])
+        self.assertEqual(direct['composition_id'], micro['composition_id'])
+        self.assertRegex(direct['composition_id'], r'^[0-9a-f]{64}$')
+        self.assertEqual(direct['composition'], micro['composition'])
+        self.assertEqual(direct['composition'], {
+            'bars': 8, 'ticks_per_beat': 480, 'tempo_us_per_beat': 500000,
+            'meter': [4, 4], 'end_tick': 15360,
+            'form': ['I', 'IV', 'V', 'I'] * 2,
+        })
+        semantic_fields = ('logical_note_id', 'role', 'start_tick', 'end_tick',
+                           'scale_degree', 'velocity', 'drum_key', 'voice')
+        logical = lambda doc: [tuple(row[key] for key in semantic_fields) for row in doc['notes']]
+        self.assertEqual(logical(direct), logical(micro))
+        self.assertEqual(len({n['logical_note_id'] for n in direct['notes']}), len(direct['notes']))
+        self.assertEqual({role: {n['velocity'] for n in direct['notes'] if n['role'] == role}
+                          for role in ('drums', 'bass', 'comping')},
+                         {'drums': {68, 94}, 'bass': {92}, 'comping': {78}})
+        for bar, root in enumerate((0, 3, 4, 0) * 2):
+            rows = [n for n in direct['notes'] if bar * 1920 <= n['start_tick'] < (bar + 1) * 1920]
+            self.assertEqual({n['scale_degree'] for n in rows if n['role'] == 'bass'}, {root - 14})
+            self.assertEqual({n['scale_degree'] for n in rows if n['role'] == 'comping'},
+                             {root, root + 2, root + 4})
+            lead = [n for n in rows if n['role'] == 'lead']
+            self.assertEqual([n['scale_degree'] for n in lead],
+                             [root + 7 + d for d in (0, 2, 4, 2, 1, 3, 4, 1)])
+            self.assertEqual([n['start_tick'] for n in lead], [bar * 1920 + i * 240 for i in range(8)])
+            self.assertEqual({n['end_tick'] - n['start_tick'] for n in lead}, {180})
+
+    def test_shared_scale_mapping_is_independent_of_midi_and_excludes_drums(self) -> None:
+        for name, edo, scale in (('fixture-12', 12, [0, 2, 4, 5, 7, 9, 11]),
+                                 ('multitrack-19', 19, [0, 3, 6, 8, 11, 14, 17])):
+            payload, intent = build_source(name)
+            self.assertIn('temperament_mapping', intent)
+            self.assertEqual(intent['temperament_mapping'], {
+                'edo': edo, 'scale_steps': scale, 'tonic_step_from_a4': -scale[5],
+            })
+            source = MidiEvents.from_bytes(payload)
+            self.assertEqual(len(source.notes), len(intent['notes']))
+            self.assertEqual([(n.track, n.channel, n.start, n.end, n.pitch, n.velocity) for n in source.notes],
+                             [(n['track'], n['channel'], n['start_tick'], n['end_tick'],
+                               n['midi_note'], n['velocity']) for n in intent['notes']])
+            for row, actual in zip(intent['notes'], pitches(source)):
+                if row['role'] == 'drums':
+                    self.assertIsNone(row['scale_degree'])
+                    self.assertIsNone(row['edo_step_from_a4'])
+                    self.assertIsNone(row['expected_hz'])
+                    self.assertEqual(row['midi_note'], row['drum_key'])
+                    self.assertEqual(row['channel'], 9)
+                    continue
+                octave, degree = divmod(row['scale_degree'], 7)
+                step = octave * edo + scale[degree] - scale[5]
+                hz = 440 * 2 ** (step / edo)
+                self.assertEqual(row['edo_step_from_a4'], step)
+                self.assertEqual(row['expected_hz'], hz)
+                self.assertLess(abs(1200 * math.log2(actual[3] / hz)), 1)
+            self.assertFalse(any(e.channel == 9 and e.message.type in ('pitchwheel', 'control_change')
+                                 for e in source.events))
+        direct = MidiEvents.from_bytes(build_source('fixture-12')[0])
+        micro = MidiEvents.from_bytes(build_source('multitrack-19')[0])
+        self.assertEqual(direct.to_mido().tracks[1], micro.to_mido().tracks[1])
+
+    def test_shared_reference_is_exact_lead_projection_with_monophonic_windows(self) -> None:
+        _, full = build_source('multitrack-19')
+        payload, reference = build_source('reference-19')
+        lead = [n for n in full['notes'] if n.get('role') == 'lead']
+        self.assertEqual(len(reference['notes']), len(lead))
+        self.assertEqual(reference['composition_id'], full['composition_id'])
+        self.assertEqual(reference['composition'], full['composition'])
+        self.assertEqual(reference['notes'], [dict(n, track=1) for n in lead])
+        self.assertEqual(len(lead), 64)
+        source = MidiEvents.from_bytes(payload)
+        self.assertTrue(all(a.end < b.start for a, b in zip(source.notes, source.notes[1:])))
+        self.assertEqual(reference['sample_rate'], 48000)
+        self.assertEqual(len(reference['windows']), len(lead))
+        for window, note in zip(reference['windows'], lead):
+            self.assertEqual(window['name'], note['logical_note_id'])
+            self.assertEqual(window['expected_hz'], note['expected_hz'])
+            self.assertEqual((window['start_sample'], window['stop_sample']),
+                             ((note['start_tick'] + 60) * 50, (note['end_tick'] - 60) * 50))
+
+    def test_shared_seed_changes_only_velocities_and_preserves_pairing(self) -> None:
+        for name in SOURCE_NAMES:
+            payload, intent = build_source(name, seed=11)
+            other_payload, other = build_source(name, seed=42)
+            self.assertNotEqual(payload, other_payload, name)
+            self.assertNotEqual(intent['composition_id'], other['composition_id'])
+            self.assertEqual((payload, intent), build_source(name, seed=11))
+            without_velocity = lambda doc: [{k: v for k, v in n.items() if k != 'velocity'} for n in doc['notes']]
+            self.assertEqual(without_velocity(intent), without_velocity(other))
+            self.assertEqual(other['composition_id'], build_source('fixture-12', seed=42)[1]['composition_id'])
+            # Caller-owned mutable sidecars must not poison the immutable score.
+            intent['notes'][0]['velocity'] = 1
+            self.assertEqual(build_source(name, seed=11)[0], payload)
+
     def test_three_fixtures_are_byte_reproducible_and_canonical(self) -> None:
         self.assertEqual(SOURCE_NAMES, ('fixture-12', 'reference-19', 'multitrack-19'))
         with tempfile.TemporaryDirectory() as tmp:
             for name in SOURCE_NAMES:
                 with self.subTest(source=name):
-                    left, right = Path(tmp) / (name + '-a'), Path(tmp) / (name + '-b')
+                    left, right = Path(tmp).resolve(strict=True) / (name + '-a'), Path(tmp).resolve(strict=True) / (name + '-b')
                     write_source(name, left)
                     write_source(name, right)
                     self.assertEqual(files(left), files(right))
@@ -69,7 +168,9 @@ class TestDemoSources(unittest.TestCase):
                     self.assertEqual((left / 'source.mid').read_bytes(), midi)
                     self.assertEqual(json.loads((left / 'expected.json').read_bytes()), intent)
                     manifest = json.loads((left / 'source.json').read_bytes())
-                    self.assertEqual(manifest['schema'], 'aimusic.listening-sources/1')
+                    self.assertEqual(manifest['schema'], 'aimusic.listening-sources/3')
+                    self.assertEqual(manifest['seed'], 11)
+                    self.assertEqual(manifest['composition_id'], intent['composition_id'])
                     for filename, digest in manifest['files'].items():
                         self.assertEqual(digest, hashlib.sha256((left / filename).read_bytes()).hexdigest())
                     for path in left.glob('*.json'):
@@ -84,14 +185,43 @@ class TestDemoSources(unittest.TestCase):
                     self.assertEqual(context.events.tempo_map.changes, ((0, 500000),))
                     self.assertEqual(context.reconciliation['status'], 'not_applicable')
 
+    def test_controlled_sources_have_eight_bars_and_sixteen_notes(self) -> None:
+        for name in ('reference-19', 'multitrack-19'):
+            with self.subTest(source=name):
+                payload, intent = build_source(name)
+                self.assertEqual((payload, intent), build_source(name, seed=11))
+                midi = mido.MidiFile(file=io.BytesIO(payload))
+                self.assertEqual(midi.ticks_per_beat, 480)
+                self.assertEqual([(m.numerator, m.denominator) for m in midi.tracks[0]
+                                  if m.type == 'time_signature'], [(4, 4)])
+                self.assertGreaterEqual(sum(m.time for m in midi.tracks[0]), 8 * 4 * 480)
+                self.assertGreaterEqual(sum(m.type == 'note_on' and m.velocity > 0
+                                            for track in midi.tracks[1:] for m in track), 16)
+
+    def test_controlled_reference_windows_cover_every_note_inside_its_timing(self) -> None:
+        payload, intent = build_source('reference-19')
+        source = MidiEvents.from_bytes(payload)
+        self.assertGreaterEqual(len(intent['windows']), 16)
+        self.assertEqual(len(intent['windows']), len(source.notes))
+        for window, note in zip(intent['windows'], source.notes):
+            start = float(source.tempo_map.seconds(note.start)) * intent['sample_rate']
+            end = float(source.tempo_map.seconds(note.end)) * intent['sample_rate']
+            self.assertLess(start, window['start_sample'])
+            self.assertLess(window['start_sample'], window['stop_sample'])
+            self.assertLess(window['stop_sample'], end)
+
+    def test_fixture_12_v3_midi_bytes_remain_stable(self) -> None:
+        self.assertEqual(hashlib.sha256(build_source('fixture-12')[0]).hexdigest(),
+                         'd529c0ae08ef9a0ec2acf6a6821ea8405cfb158b5b46941f6ab59cba6073eae1')
+
     def test_eight_bar_fixture_roles_programs_note_counts_and_duration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            write_source('fixture-12', Path(tmp))
-            context = from_midi(Path(tmp) / 'source.mid')
+            write_source('fixture-12', Path(tmp).resolve(strict=True))
+            context = from_midi(Path(tmp).resolve(strict=True) / 'source.mid')
             doc = context.analysis_document()
             self.assertEqual([(t['name'], t['channels'], t['program'], t['note_count']) for t in doc['tracks']],
                              [('drums', [9], 0, 96), ('bass', [0], 33, 16),
-                              ('comping', [1], 0, 48), ('lead', [2], 80, 64)])
+                              ('comping', [1], 0, 48), ('lead', [2], 81, 64)])
             self.assertEqual(doc['duration_sec'], 16)
             self.assertEqual(doc['bar_boundaries_sec'], list(range(0, 17, 2)))
             self.assertEqual(required_tuning(context.events, doc), 'direct_12')
@@ -105,16 +235,16 @@ class TestDemoSources(unittest.TestCase):
                 source = MidiEvents.from_bytes(payload)
                 self.assertEqual(required_tuning(source, {}), 'channel_pitch')
                 self.assertEqual(len(source.notes), len(intent['notes']))
-                self.assertEqual(len(source.isolate_tracks()), 1 if name == 'reference-19' else 3)
+                self.assertEqual(len(source.isolate_tracks()), 1 if name == 'reference-19' else 4)
                 timings = {n.id: NoteTiming(n.start + 12, n.end + 12, n.velocity) for n in source.notes}
                 moved = retime(source, timings)
                 from aimusic.audio.groove.apply import apply_groove
                 with tempfile.TemporaryDirectory() as tmp:
-                    original = Path(tmp) / 'source.mid'
+                    original = Path(tmp).resolve(strict=True) / 'source.mid'
                     original.write_bytes(payload)
                     path = apply_groove(original, {'microtiming_ms': {
                         role: {'global_offset': 12.5} for role in ('bass', 'comp', 'lead')
-                    }}, output_path=Path(tmp) / 'expressive.mid')
+                    }}, output_path=Path(tmp).resolve(strict=True) / 'expressive.mid')
                     expressive = MidiEvents.load(path)
                     self.assertEqual(original.read_bytes(), payload)
                     self.assertTrue(Path(str(path) + '.diff.json').is_file())
@@ -135,11 +265,14 @@ class TestDemoSources(unittest.TestCase):
                     self.assertEqual(len(oracle), len(rows))
                     for actual, row in zip(oracle, rows):
                         self.assertEqual(actual[:3], (row['track'], row['channel'], row['midi_note']))
+                        if row['channel'] == 9:
+                            self.assertIsNone(row['expected_hz'])
+                            continue
                         hz = 440 * 2 ** (row['edo_step_from_a4'] / 19)
                         self.assertAlmostEqual(row['expected_hz'], hz, places=10)
                         self.assertLessEqual(abs(1200 * math.log2(actual[3] / hz)), 1)
                 self.assertEqual(len(expected), len(source.notes))
-                for ch in {n.channel for n in source.notes}:
+                for ch in {n.channel for n in source.notes if n.channel != 9}:
                     controls = [(e.message.control, e.message.value) for e in source.events
                                 if e.channel == ch and e.message.type == 'control_change']
                     self.assertEqual(controls, [(101, 0), (100, 0), (6, 2), (38, 0), (101, 127), (100, 127)])
@@ -152,13 +285,15 @@ class TestDemoSources(unittest.TestCase):
                         if msg.type == 'pitchwheel':
                             msg.pitch = 0
                 flat = pitches(MidiEvents.from_mido(corrupted))
-                errors = [abs(1200 * math.log2(a[3] / b['expected_hz'])) for a, b in zip(flat, intent['notes'])]
+                errors = [abs(1200 * math.log2(a[3] / b['expected_hz'])) for a, b in zip(flat, intent['notes'])
+                          if b['expected_hz'] is not None]
                 self.assertGreater(max(errors), 15)
                 if name == 'reference-19':
-                    self.assertEqual([r['edo_step_from_a4'] for r in intent['notes']], [1, 4, 7])
-                    self.assertTrue(all(e > 15 for e in errors))
+                    # The diatonic lead includes A (zero deviation); the control's
+                    # unchanged aggregate rejection floor is P95 > 15 cents.
+                    self.assertGreater(float(np.percentile(errors, 95)), 15)
                     self.assertEqual([(w['start_sample'], w['stop_sample']) for w in intent['windows']],
-                                     [(12000, 36000), (84000, 108000), (156000, 180000)])
+                                     [(i * 12000 + 3000, i * 12000 + 6000) for i in range(64)])
                     self.assertEqual(intent['sample_rate'], 48000)
                     self.assertEqual([w['expected_hz'] for w in intent['windows']],
                                      [r['expected_hz'] for r in intent['notes']])
@@ -173,7 +308,7 @@ class TestDemoSources(unittest.TestCase):
         from aimusic.audio.scoring.tuning_check import ToneWindow, analyze_tuning
         _, intent = build_source('reference-19')
         windows = tuple(ToneWindow(**row) for row in intent['windows'])
-        samples = np.zeros(216000)
+        samples = np.zeros(max(w.stop_sample for w in windows))
         for window in windows:
             assert window.expected_hz is not None
             time = np.arange(window.stop_sample - window.start_sample) / 48000
@@ -183,7 +318,7 @@ class TestDemoSources(unittest.TestCase):
 
     def test_output_refuses_collisions_links_and_unknown_sources_without_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for filename in ('source.mid', 'expected.json', 'source.json'):
                 for kind in ('file', 'directory', 'symlink', 'dangling'):
                     with self.subTest(filename=filename, kind=kind):
@@ -222,7 +357,7 @@ class TestDemoSources(unittest.TestCase):
 
     def test_module_command_and_seed_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / 'cli'
+            out = Path(tmp).resolve(strict=True) / 'cli'
             cmd = [sys.executable, '-m', 'aimusic.audio.demo_sources', 'fixture-12', '--out', str(out)]
             result = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -240,7 +375,7 @@ class TestFourSourceWorkflow(unittest.TestCase):
     def test_fresh_method_a_and_fixture_render_through_preview_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'native'}):
             os.environ.pop('AIMUSIC_SOUNDFONT', None)
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             # This is the actual planner+decoder, not randomized fixture playback.
             a = _generate_package(root / 'generated-a', seed=11, beats=4)
             b = _generate_package(root / 'generated-b', seed=11, beats=4)
@@ -297,7 +432,7 @@ class TestFourSourceWorkflow(unittest.TestCase):
     def test_19edo_preview_and_mts_fail_without_publishing_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'AIMUSIC_AUDIO_BACKEND': 'native'}):
             os.environ.pop('AIMUSIC_SOUNDFONT', None)
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             for name in ('reference-19', 'multitrack-19'):
                 write_source(name, root / name)
                 path = root / name / 'source.mid'

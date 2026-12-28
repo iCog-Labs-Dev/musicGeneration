@@ -54,7 +54,7 @@ class TestPreviewPublication(unittest.TestCase):
         import mido
         from aimusic.audio.preview import render_midi_preview
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             source, output = base / 'source.mid', base / 'preview.wav'
             midi = mido.MidiFile()
             midi.tracks.append(mido.MidiTrack([
@@ -72,7 +72,7 @@ class TestPreviewPublication(unittest.TestCase):
         import mido
         from aimusic.audio.preview import render_midi_preview
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             source, output = base / 'source.mid', base / 'preview.wav'
             midi = mido.MidiFile()
             midi.tracks.append(mido.MidiTrack([
@@ -93,7 +93,7 @@ class TestAdditionalPublicationBoundaries(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for names in (['mix.wav', 'MIX.WAV'], ['CON.wav'], ['../escape.wav']):
                 with self.subTest(names=names), self.assertRaises(ValueError):
-                    with restored_entry(Path(tmp), 'unused', names):
+                    with restored_entry(Path(tmp).resolve(strict=True), 'unused', names):
                         self.fail('Unsafe cache plan accepted')
 
     def test_standalone_mix_never_overwrites_a_user_file_or_input(self):
@@ -101,7 +101,7 @@ class TestAdditionalPublicationBoundaries(unittest.TestCase):
         import soundfile as sf
         from aimusic.audio.render.stems import rough_mix
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             source, output = base / 'stem.wav', base / 'mix.wav'
             sf.write(source, np.zeros(128), 48000)
             before = source.read_bytes()
@@ -120,13 +120,13 @@ class TestAdditionalPublicationBoundaries(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'unavailable.*Use a supported'):
                 with pin_output(tmp):
                     self.fail('Missing no-follow primitive accepted')
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual(list(Path(tmp).resolve(strict=True).iterdir()), [])
 
     @unittest.skipIf(os.name == 'nt', 'POSIX ownership/backup rollback boundary')
     def test_replacement_rollback_preserves_substitution_and_only_old_copy(self):
         from aimusic.audio.publication import pin_output
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             output, staging = base / 'out', base / 'stage'
             output.mkdir()
             staging.mkdir()
@@ -149,7 +149,7 @@ class TestAdditionalPublicationBoundaries(unittest.TestCase):
     def test_replacement_can_replace_unrelated_leaf_link_and_restore_it_on_failure(self):
         from aimusic.audio.publication import pin_output
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             output, staging = base / 'out', base / 'stage'
             output.mkdir()
             staging.mkdir()
@@ -176,7 +176,7 @@ class TestAdditionalPublicationBoundaries(unittest.TestCase):
     def test_late_casefold_collision_preserves_the_other_writer(self):
         from aimusic.audio.publication import pin_output
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             output, staging = base / 'out', base / 'stage'
             output.mkdir()
             staging.mkdir()

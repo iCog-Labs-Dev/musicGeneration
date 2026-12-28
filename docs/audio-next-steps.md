@@ -20,20 +20,37 @@ Ordered backlog. Prefer one P0/P1 item per session. Full roadmap:
   (`[audio-render]`): [all four embedded players worked; rough demos accepted](audio-listening-review.md).
   Human timing comparison is recorded (“No defects heard”); no aesthetic groove
   improvement claimed. [Final integration review is complete](audio-testing.md#final-acceptance-review-114)
-  (**42/42** demo tasks); MUS-35 remains partial and later dependencies are unchanged.
+  (**42/42** demo tasks). The subsequent bounded MUS-35 implementation is
+  verified. MUS-36/M2A now has complete synthetic acceptance plus bounded
+  same-machine FluidSynth cold/repeat/warm evidence. The native quality gate
+  failed honestly at unchanged floors and published no success receipt.
 - [ ] CI reconcile on fixtures
 
 ## P2 — Safe generative loop
 
-- [ ] Profile with prompts+restyle+scoring (mock only)
+- [ ] Review the native M3 integration and [offline acceptance](audio-m3-acceptance-2026-12-21.md);
+  the dormant profile and explicit mock/replay paths are implemented
 - [x] CI tests install PyYAML via `requirements.txt` for `tests/test_audio_*.py`
 - [ ] Never require live API keys in default CI
 
 ## P3 — B3 microtonal integrity
 
-- [ ] Enforce `allow_microtonal_diffusion` before endpoint calls
-- [ ] Hard-reject via `tuning_check` floors
-- [ ] 19-EDO fixture through render + tuning_check
+- [x] Enforce `allow_microtonal_diffusion` before endpoint calls through the
+  provider-neutral guarded callback seam; restyle remains off by default
+- [x] Hard-reject missing, incomplete, unmeasured, or floor-failing controlled
+  `tuning_check` evidence
+- [x] Validate controlled monophonic `reference-19` evidence and reject the
+  flattened 12-TET control; polyphonic f0 remains unmeasured
+- [x] Add deterministic bounded Scala and MTS interchange while retaining native
+  MTS renderer rejection
+
+MUS-35 and MUS-36/M2A are complete within their bounded claims. See the
+[dated M2A acceptance record](audio-m2a-acceptance-2026-12-21.md). M2B remains
+separate. Native MUS-37/M3 now runs the bounded mock/replay graph described in
+[orchestration](audio-restyle-orchestration.md). Next steps are review and release
+coordination, not a broader quality claim. Live acceptance requires separate
+credentials, budget and operator authorization. Task tracking is intentionally
+unchanged by this integration; no Linear reconciliation or archive was performed.
 
 ## P4 — M4–M6 / B4
 

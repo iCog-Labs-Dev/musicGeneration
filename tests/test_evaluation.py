@@ -6,6 +6,8 @@ import json
 import logging
 import math
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -306,6 +308,56 @@ def _stable(result: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+class TestResourcePortability(unittest.TestCase):
+    def test_posix_peak_rss_units_are_preserved(self) -> None:
+        from aimusic.evaluation.runner import _peak_rss_mb
+
+        resource = mock.Mock()
+        resource.getrusage.return_value.ru_maxrss = 12_000_000
+        for platform, expected in (("darwin", 12.0), ("linux", 12_000.0)):
+            with self.subTest(platform=platform), \
+                    mock.patch.dict(sys.modules, {"resource": resource}), \
+                    mock.patch.object(sys, "platform", platform):
+                self.assertEqual(_peak_rss_mb(), expected)
+                resource.getrusage.assert_called_once_with(resource.RUSAGE_SELF)
+                resource.getrusage.reset_mock()
+
+    def test_import_and_evaluate_without_resource(self) -> None:
+        # A fresh interpreter prevents an already-imported runner/resource from masking
+        # the Windows import failure, without disturbing other tests' module caches.
+        script = """
+import json
+import sys
+sys.modules["resource"] = None
+from aimusic.evaluation.runner import evaluate_run
+from tests.test_evaluation import _spec
+results = [
+    evaluate_run(_spec(bridge_mode="uniform")),
+    evaluate_run(_spec(edo=0), trace_python_memory=True),
+]
+print(json.dumps(results, allow_nan=False))
+"""
+        proc = subprocess.run(
+            [sys.executable, "-c", script], cwd=REPO_ROOT,
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        success, failure = json.loads(proc.stdout)
+        self.assertEqual(success["status"], "ok", success.get("failure"))
+        self.assertTrue(success["artifacts"]["path_sha256"])
+        self.assertEqual(failure["status"], "failed")
+        self.assertEqual(failure["failure"]["stage"], "generate")
+        self.assertGreater(failure["runtime"]["python_peak_mb"], 0.0)
+        for result in (success, failure):
+            self.assertIsNone(result["runtime"]["peak_rss_mb"])
+            self.assertIsNone(result["runtime"]["baseline_rss_mb"])
+            self.assertGreaterEqual(result["runtime"]["wall_s"], 0.0)
+            self.assertGreaterEqual(result["runtime"]["cpu_s"], 0.0)
+            flat = flatten_metrics(result)
+            for metric in ("peak_rss_mb", "baseline_rss_mb", "rss_growth_mb"):
+                self.assertNotIn(f"runtime.{metric}", flat)
+
+
 class TestEvaluateRun(unittest.TestCase):
     def test_in_process_run_preserves_global_logging_level(self) -> None:
         old_level = logging.root.manager.disable
@@ -335,7 +387,10 @@ class TestEvaluateRun(unittest.TestCase):
         self.assertTrue(res["metrics"]["sb"]["converged"])
         self.assertTrue(res["metrics"]["path"]["map_path_score_finite"])
         self.assertTrue(res["metrics"]["path"]["reaches_end"])
-        self.assertGreater(res["runtime"]["peak_rss_mb"], 0.0)
+        if sys.platform == "win32":
+            self.assertIsNone(res["runtime"]["peak_rss_mb"])
+        else:
+            self.assertGreater(res["runtime"]["peak_rss_mb"], 0.0)
         self.assertEqual(res["prior"]["status"], "off_intentional")
 
     def test_no_sb_baseline_never_calls_the_bridge_solver(self) -> None:

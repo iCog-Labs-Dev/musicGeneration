@@ -103,7 +103,8 @@ class TestStandardUserBootstrap(unittest.TestCase):
         script = (ROOT / 'scripts/test-windows-audio-as-standard-user.ps1').read_text(encoding='utf-8')
         self.assertIn('New-LocalUser', script)
         self.assertIn('-Credential $Credential', script)
-        self.assertIn('-EncodedCommand', script)
+        self.assertIn('$Launch.ArgumentList', script)
+        self.assertNotIn('-EncodedCommand', script)
         self.assertIn('Remove-LocalUser', script)
         self.assertIn('finally', script)
         self.assertNotIn('ConvertFrom-SecureString', script)
@@ -120,28 +121,81 @@ class TestStandardUserBootstrap(unittest.TestCase):
         runner = (ROOT / 'tests/windows_ci.py').read_text()
         self.assertLess(runner.index('token = require_standard_user()'), runner.index('verify_install(args.'))
 
-    @unittest.skipUnless(os.name == 'nt', 'PowerShell command transport')
-    def test_launch_payload_quotes_metacharacters_and_propagates_failure(self):
-        # Exercise the actual encoded launch command, without provisioning users.
+    @unittest.skipUnless(os.name == 'nt', 'PowerShell create-only transport')
+    def test_launch_files_refuse_collisions_and_remove_only_owned_payload(self):
         code = r'''$ErrorActionPreference = 'Stop'
 . (Join-Path $env:AIMUSIC_TEST_REPO 'scripts/windows-audio-standard-user-command.ps1')
-$Encoded = New-AudioStandardUserCommand -Script $env:AIMUSIC_TEST_SCRIPT -Python $env:AIMUSIC_TEST_VALUE -Scratch $env:AIMUSIC_TEST_SCRATCH -Git $env:AIMUSIC_TEST_VALUE
+$PayloadCollision = Join-Path $env:AIMUSIC_TEST_ROOT 'payload-collision'
+$LauncherCollision = Join-Path $env:AIMUSIC_TEST_ROOT 'launcher-collision'
+New-Item -ItemType Directory -Path $PayloadCollision, $LauncherCollision | Out-Null
+Set-Content -NoNewline -Encoding ascii (Join-Path $PayloadCollision 'standard-user-payload.b64') 'payload-sentinel'
+Set-Content -NoNewline -Encoding ascii (Join-Path $LauncherCollision 'standard-user-launch.ps1') 'launcher-sentinel'
+$PayloadFailed = $false
+$LauncherFailed = $false
+try { New-AudioStandardUserLaunch -Directory $PayloadCollision -Script x -Python y -Scratch z -Git 'C:/git.exe' } catch { $PayloadFailed = $true }
+try { New-AudioStandardUserLaunch -Directory $LauncherCollision -Script x -Python y -Scratch z -Git 'C:/git.exe' } catch { $LauncherFailed = $true }
+@{
+  payload_failed = $PayloadFailed
+  payload_bytes = [IO.File]::ReadAllText((Join-Path $PayloadCollision 'standard-user-payload.b64'))
+  payload_launcher_exists = Test-Path -LiteralPath (Join-Path $PayloadCollision 'standard-user-launch.ps1')
+  launcher_failed = $LauncherFailed
+  launcher_bytes = [IO.File]::ReadAllText((Join-Path $LauncherCollision 'standard-user-launch.ps1'))
+  launcher_payload_exists = Test-Path -LiteralPath (Join-Path $LauncherCollision 'standard-user-payload.b64')
+} | ConvertTo-Json -Compress
+'''
+        encoded = base64.b64encode(code.encode('utf-16-le')).decode('ascii')
+        for shell in ('powershell.exe', 'pwsh.exe'):
+            if shutil.which(shell) is None:
+                continue
+            with tempfile.TemporaryDirectory(prefix='audio-launch-collision-') as tmp:
+                env = dict(os.environ, AIMUSIC_TEST_REPO=str(ROOT), AIMUSIC_TEST_ROOT=tmp)
+                with self.subTest(shell=shell):
+                    result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                             '-EncodedCommand', encoded], env=env, capture_output=True,
+                                            text=True, encoding='utf-8', errors='replace', timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report, dict(payload_failed=True, payload_bytes='payload-sentinel',
+                                                   payload_launcher_exists=False, launcher_failed=True,
+                                                   launcher_bytes='launcher-sentinel',
+                                                   launcher_payload_exists=False))
+
+    @unittest.skipUnless(os.name == 'nt', 'PowerShell command transport')
+    def test_launch_payload_quotes_metacharacters_and_propagates_failure(self):
+        # Exercise the actual short launcher, without provisioning users.  The
+        # alternate-credential CreateProcess path rejects long command lines.
+        code = r'''$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+. (Join-Path $env:AIMUSIC_TEST_REPO 'scripts/windows-audio-standard-user-command.ps1')
+$Launch = New-AudioStandardUserLaunch -Directory $env:AIMUSIC_TEST_LAUNCH_DIR -Script $env:AIMUSIC_TEST_SCRIPT -Python $env:AIMUSIC_TEST_VALUE -Scratch $env:AIMUSIC_TEST_SCRATCH -Git $env:AIMUSIC_TEST_GIT
+if ($Launch.ArgumentList.Length -ge 900) { throw 'alternate-credential command line is not bounded' }
 $Shell = (Get-Process -Id $PID).Path
-& $Shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $Encoded
-exit $LASTEXITCODE
+$Stdout = Join-Path $env:AIMUSIC_TEST_LAUNCH_DIR 'stdout.log'
+$Stderr = Join-Path $env:AIMUSIC_TEST_LAUNCH_DIR 'stderr.log'
+$Child = Start-Process -FilePath $Shell -WorkingDirectory $env:AIMUSIC_TEST_LAUNCH_DIR -ArgumentList $Launch.ArgumentList -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr -Wait -PassThru
+Get-Content -LiteralPath $Stdout -Encoding utf8
+Get-Content -LiteralPath $Stderr -Encoding utf8
+exit $Child.ExitCode
 '''
         encoded = base64.b64encode(code.encode('utf-16-le')).decode('ascii')
         with tempfile.TemporaryDirectory(prefix="audio ci caf\u00e9 \u97f3 ';&$[] ") as tmp:
             script = Path(tmp) / "check ';&$[].ps1"
-            value = "C:/fake ' ; $(throw 'injection') /python.exe"
+            value = "C:/fake ' ; $(throw 'injection') /" + ('x' * 5000) + '/python.exe'
             env = dict(os.environ, AIMUSIC_TEST_REPO=str(ROOT), AIMUSIC_TEST_SCRIPT=str(script),
-                       AIMUSIC_TEST_VALUE=value, AIMUSIC_TEST_SCRATCH=tmp)
-            for body, success in (("@{ python = $Python; scratch = $ScratchParent; temp = $env:TEMP } | ConvertTo-Json -Compress", True),
-                                  ("throw 'expected failure'", False), ("exit 7", False)):
+                       AIMUSIC_TEST_VALUE=value, AIMUSIC_TEST_SCRATCH=tmp,
+                       AIMUSIC_TEST_GIT='C:/fake/git.exe')
+            for case, (body, success) in enumerate((("@{ python = $Python; scratch = $ScratchParent; temp = $env:TEMP } | ConvertTo-Json -Compress", True),
+                                                   ("throw 'expected failure'", False), ("exit 7", False))):
                 script.write_text('param([string]$Python, [string]$ScratchParent)\n' + body, encoding='utf-8-sig')
                 for shell in ('powershell.exe', 'pwsh.exe'):
                     if shutil.which(shell) is None:
                         continue
+                    # Production uses RUNNER_TEMP for the fixed launch files;
+                    # keep that directory wildcard-free for Windows PowerShell
+                    # while the transported values retain adversarial characters.
+                    launch_dir = Path(tempfile.mkdtemp(prefix=f'audio-launch-{case}-'))
+                    self.addCleanup(shutil.rmtree, launch_dir, ignore_errors=True)
+                    env['AIMUSIC_TEST_LAUNCH_DIR'] = str(launch_dir)
                     with self.subTest(shell=shell, body=body):
                         result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                                                  '-EncodedCommand', encoded], env=env, capture_output=True,

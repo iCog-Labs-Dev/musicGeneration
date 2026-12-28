@@ -265,8 +265,14 @@ instead; hashing received bytes does not establish trust.
 `review_archive prepare` requires explicit `--input-root`, `--matrix`,
 `--expected-matrix-sha256` and `--reviewer`. The matrix must be directly inside the
 fresh private matrix root. It verifies bounded canonical matrix bytes, allocates
-opaque IDs/secret ordering entropy, and calls `write_presentation` with frame zero
-to the full clip end and gain **1.0**, without resampling, normalization or trimming.
+opaque IDs/secret ordering entropy, and calls `write_presentation` with gain
+**1.0**, without resampling or normalization. Canonical references use the first
+half of each clip, blinded pairs use the non-overlapping second half, and role
+stems retain the full admitted clip. Pair members must have aligned frame counts.
+This prevents exact cross-panel digest recovery from the complete reviewer-visible
+inventory; assignment and archive validation fail closed if a canonical/role media
+digest overlaps any blinded pair member. It does not claim to prevent inference
+from the audible musical content.
 It retains the source/render bytes and verifies the complete graph before creating
 `private/blind-map.json`, `bundle.json` and `assignments/a<digest>.json`.
 `prepared.json` is the final canonical result, identical to successful stdout:

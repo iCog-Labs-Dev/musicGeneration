@@ -153,12 +153,49 @@ class TestAudioPublicationContract(unittest.TestCase):
         """An actual operation probes this filesystem and this process's privilege."""
         try:
             if symbolic:
-                link.symlink_to(target)
+                link.symlink_to(target, target_is_directory=target.is_dir())
             else:
                 link.hardlink_to(target)
         except (OSError, NotImplementedError) as exc:
             capability = 'symbolic links' if symbolic else 'hard links'
             self.skipTest(f'{capability} unavailable in test output filesystem: {exc}')
+
+    def test_canonical_temporary_root_under_trusted_alias_publishes_create_only(self):
+        # Model macOS /var -> /private/var without depending on this host's layout.
+        parent = self.base / 'temporary-parent'
+        parent.mkdir()
+        alias = self.base / 'temporary-alias'
+        self._link_or_skip(alias, parent, symbolic=True)
+        with tempfile.TemporaryDirectory(dir=alias) as tmp:
+            # Resolve only this freshly allocated trusted root, before appending
+            # transaction-controlled descendants. Never resolve the output tree.
+            trusted = Path(tmp).resolve(strict=True)
+            self.assertEqual(trusted.parent, parent)
+            output = trusted / 'new-output'
+            with self.publication.pin_output(output) as root:
+                root.publish(self.staging, ['a.mid'])
+                self.assertEqual((root.path / 'a.mid').read_bytes(), self.payloads['a.mid'])
+                with self.assertRaises(FileExistsError):
+                    root.publish(self.staging, ['a.mid'])
+            self.assertEqual(list(output.iterdir()), [output / 'a.mid'])
+
+    def test_canonical_temporary_root_does_not_resolve_output_descendant_links(self):
+        from aimusic.audio.review_bundle import read_relative
+
+        with tempfile.TemporaryDirectory(dir=self.base) as tmp:
+            trusted = Path(tmp).resolve(strict=True)
+            outside = self.base / 'outside'
+            outside.mkdir()
+            (outside / 'keep').write_bytes(b'unchanged')
+            link = trusted / 'redirect'
+            self._link_or_skip(link, outside, symbolic=True)
+            for output in (link, link / 'new-output'):
+                with self.subTest(output=output), self.assertRaises((OSError, ValueError)):
+                    with self.publication.pin_output(output):
+                        self.fail('Output descendant symlink was followed')
+            with self.assertRaisesRegex(ValueError, 'link/reparse'):
+                read_relative(trusted, 'redirect/keep')
+            self.assertEqual(_snapshot(outside), {'keep': ('file', b'unchanged')})
 
     def test_portable_names_accept_unicode_spaces_and_internal_dots(self):
         names = ['rough_mix.wav', 'track-01.mid', 'mix.v2.json', 'café 音色.wav', '.metadata.json']

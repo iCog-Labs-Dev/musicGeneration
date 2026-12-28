@@ -35,6 +35,12 @@ audio = [
   "soundfile>=0.12.0",
   "numpy",
 ]
+audio-restyle = [
+  "aimusic[audio]",
+  # Narrow, independently tested provider/replay boundary; never core or audio.
+  "httpx>=0.29.0,<0.30",
+  "vcrpy>=8.2.0,<8.3",
+]
 audio-render = [
   "aimusic[audio]",
   # LGPL-2.1-or-later; public Synth API. Native library/asset installed separately.

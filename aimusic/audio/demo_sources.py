@@ -20,62 +20,90 @@ import mido
 from aimusic.core.rng import RNGKey, randint
 
 SOURCE_NAMES = ('fixture-12', 'reference-19', 'multitrack-19')
-REVISION = 'aimusic.listening-sources/1'
+REVISION = 'aimusic.listening-sources/3'
 PPQN = 480
+
+
+# Track order and programs are common to both full-arrangement projections.
+_TRACKS = (('drums', 0), ('bass', 33), ('comping', 0), ('lead', 81))
+_ROLES = tuple(role for role, _ in _TRACKS)
 
 
 @dataclass(frozen=True)
 class _Note:
-    track: int
-    channel: int
+    logical_note_id: str
+    role: str
+    voice: int
     start_tick: int
     end_tick: int
-    step: int  # MIDI key in 12-EDO; signed 19-EDO step relative to A4 otherwise.
+    scale_degree: int | None  # Signed diatonic distance from C4; +7 is C5.
     velocity: int = 96
+    drum_key: int | None = None
 
 
-def _fixture(key: RNGKey) -> tuple[list[_Note], RNGKey]:
+@dataclass(frozen=True)
+class _Score:
+    notes: tuple[_Note, ...]
+    form: tuple[str, ...] = ('I', 'IV', 'V', 'I') * 2
+    ticks_per_beat: int = PPQN
+    tempo_us_per_beat: int = 500000
+    meter: tuple[int, int] = (4, 4)
+
+    @property
+    def end_tick(self) -> int:
+        return len(self.form) * self.meter[0] * self.ticks_per_beat
+
+
+def _composition(key: RNGKey) -> tuple[_Score, RNGKey]:
+    """Compose once in diatonic degrees, before selecting any temperament."""
     notes = []
-    for bar, root in enumerate((48, 53, 55, 48) * 2):
-        start = bar * 1920
+    for bar, root in enumerate((0, 3, 4, 0) * 2):
+        start = bar * 4 * PPQN
         for beat in range(4):
-            notes.append(_Note(1, 9, start + beat * 480, start + beat * 480 + 120,
-                               36 if beat % 2 == 0 else 38))
-        for eighth in range(8):
+            at = start + beat * PPQN
+            notes.append(_Note(f'b{bar + 1}:drums:beat{beat + 1}', 'drums', 0,
+                               at, at + 120, None, 94,
+                               drum_key=36 if beat % 2 == 0 else 38))
+        for eighth, degree in enumerate((0, 2, 4, 2, 1, 3, 4, 1)):
             at = start + eighth * 240
-            notes.append(_Note(1, 9, at, at + 90, 42, 72))
+            notes.append(_Note(f'b{bar + 1}:drums:hat{eighth + 1}', 'drums', 1,
+                               at, at + 90, None, 68, 42))
             velocity, key = randint(key, 82, 105)
-            notes.append(_Note(4, 2, at, at + 180, root + (24, 28, 31, 28, 26, 29, 31, 26)[eighth], velocity))
+            notes.append(_Note(f'b{bar + 1}:lead:{eighth + 1}', 'lead', 0,
+                               at, at + 180, root + 7 + degree, velocity))
         for half in range(2):
             at = start + half * 960
-            notes.append(_Note(2, 0, at, at + 840, root - 12))
-            for interval in (0, 4, 7):
-                notes.append(_Note(3, 1, at, at + 840, root + 12 + interval, 80))
-    return notes, key
+            notes.append(_Note(f'b{bar + 1}:bass:{half + 1}', 'bass', 0,
+                               at, at + 840, root - 14, 92))
+            for voice, degree in enumerate((0, 2, 4)):
+                notes.append(_Note(f'b{bar + 1}:comping:{half + 1}:{voice + 1}',
+                                    'comping', voice, at, at + 840, root + degree, 78))
+    notes.sort(key=lambda n: (n.start_tick, _ROLES.index(n.role), n.voice))
+    return _Score(tuple(notes)), key
 
 
-def _micro_notes(reference: bool) -> list[_Note]:
-    if reference:
-        # 1-second tones with 0.5-second gaps; all substantially off 12-TET.
-        return [_Note(1, 1, i * 1440, i * 1440 + 960, step) for i, step in enumerate((1, 4, 7))]
-    notes = []
-    for bar in range(2):
-        at = bar * 1920
-        notes.append(_Note(1, 1, at, at + 1680, -37 + bar * 3, 90))
-        # Independent voices in one logical comping track; never share a channel.
-        for channel, step in ((2, -18), (3, -12), (4, -7)):
-            notes.append(_Note(2, channel, at, at + 1680, step + bar * 3, 76))
-        for beat, step in enumerate((1, 4, 7, 11)):
-            notes.append(_Note(3, 5, at + beat * 480, at + beat * 480 + 360, step + bar * 3))
-    return notes
+def _step(note: _Note, edo: int, scale: tuple[int, ...]) -> int | None:
+    if note.scale_degree is None:
+        return None  # GM percussion is never a temperament coordinate.
+    octave, degree = divmod(note.scale_degree, len(scale))
+    return octave * edo + scale[degree] - scale[5]  # Anchor A4 at 440 Hz.
 
 
-def _pitch(note: _Note, edo: int) -> tuple[int, int]:
-    if edo == 12:
-        return note.step, 0
-    pitch = 69 + note.step * 12 / 19
+def _pitch(note: _Note, edo: int, scale: tuple[int, ...]) -> tuple[int, int]:
+    step = _step(note, edo, scale)
+    if step is None:
+        assert note.drum_key is not None
+        return note.drum_key, 0
+    pitch = 69 + step * 12 / edo
     key = round(pitch)
     return key, round((pitch - key) / 2 * 8192)
+
+
+def _channel(note: _Note, edo: int) -> int:
+    if edo == 12:
+        return (9, 0, 1, 2)[_ROLES.index(note.role)]
+    # Independent comping voices share a logical track, never a melodic channel.
+    return 2 + note.voice if note.role == 'comping' else {'drums': 9, 'bass': 1, 'lead': 5}[note.role]
 
 
 def _track(events: list[tuple[int, Any]], end: int) -> Any:
@@ -92,60 +120,64 @@ def _track(events: list[tuple[int, Any]], end: int) -> Any:
 def build_source(name: str, *, seed: int = 11) -> tuple[bytes, dict[str, Any]]:
     """Return deterministic SMF and original intent, without reading output.
 
-    Only fixture-12 consumes RNG (velocity variation). The two controlled 19-EDO
-    sources intentionally have fixed pitch/time/velocity targets, independent of
-    seed. All random choices thread the immutable core RNGKey explicitly.
+    Every projection uses the same immutable score and explicitly threaded RNG.
+    The seed varies only lead velocities, identically in both temperaments and
+    the monophonic reference. Expected frequencies never depend on MIDI/audio.
     """
     if name not in SOURCE_NAMES:
         raise ValueError(f'Unknown demo source {name!r}; choose from {SOURCE_NAMES}')
-    key = RNGKey(seed)
+    score, _ = _composition(RNGKey(seed))
     edo = 12 if name == 'fixture-12' else 19
-    tracks: tuple[tuple[str, int], ...]
-    if edo == 12:
-        notes, _ = _fixture(key)
-        tracks = (('drums', 0), ('bass', 33), ('comping', 0), ('lead', 80))
-        end = 15360
-    else:
-        reference = name == 'reference-19'
-        notes = _micro_notes(reference)
-        tracks = (('reference', 80),) if reference else (('bass', 33), ('comping', 0), ('lead', 80))
-        end = 4320 if reference else 3840
-    notes.sort(key=lambda n: (n.start_tick, n.track, n.channel, n.step))
+    scale = (0, 2, 4, 5, 7, 9, 11) if edo == 12 else (0, 3, 6, 8, 11, 14, 17)
+    tracks = (('lead', 81),) if name == 'reference-19' else _TRACKS
+    roles = tuple(role for role, _ in tracks)
+    notes = tuple(n for n in score.notes if n.role in roles)
+    end = score.end_tick
+    assert len(notes) >= 16 and all(0 <= n.start_tick < n.end_tick <= end for n in notes)
     midi = mido.MidiFile(type=1, ticks_per_beat=PPQN)
     midi.tracks.append(_track([(0, mido.MetaMessage('track_name', name=name)),
-                              (0, mido.MetaMessage('set_tempo', tempo=500000)),
-                              (0, mido.MetaMessage('time_signature', numerator=4, denominator=4))], end))
-    for index, (label, program) in enumerate(tracks, 1):
-        own = [note for note in notes if note.track == index]
+                              (0, mido.MetaMessage('set_tempo', tempo=score.tempo_us_per_beat)),
+                              (0, mido.MetaMessage('time_signature', numerator=score.meter[0], denominator=score.meter[1]))], end))
+    for label, program in tracks:
+        own = [note for note in notes if note.role == label]
         events: list[tuple[int, Any]] = [(0, mido.MetaMessage('track_name', name=label))]
-        for channel in sorted({n.channel for n in own}):
+        for channel in sorted({_channel(n, edo) for n in own}):
             events.append((0, mido.Message('program_change', channel=channel, program=program)))
-            if edo == 19:
+            if edo == 19 and channel != 9:
                 for control, value in ((101, 0), (100, 0), (6, 2), (38, 0), (101, 127), (100, 127)):
                     events.append((0, mido.Message('control_change', channel=channel, control=control, value=value)))
         for note in own:
-            pitch, wheel = _pitch(note, edo)
-            if edo == 19:
-                events.append((note.start_tick, mido.Message('pitchwheel', channel=note.channel, pitch=wheel)))
-            events.append((note.start_tick, mido.Message('note_on', channel=note.channel, note=pitch,
+            channel = _channel(note, edo)
+            pitch, wheel = _pitch(note, edo, scale)
+            if edo == 19 and channel != 9:
+                events.append((note.start_tick, mido.Message('pitchwheel', channel=channel, pitch=wheel)))
+            events.append((note.start_tick, mido.Message('note_on', channel=channel, note=pitch,
                                                         velocity=note.velocity)))
-            events.append((note.end_tick, mido.Message('note_off', channel=note.channel, note=pitch, velocity=0)))
+            events.append((note.end_tick, mido.Message('note_off', channel=channel, note=pitch, velocity=0)))
         midi.tracks.append(_track(events, end))
     rows = []
     for note in notes:
-        row = asdict(note)
-        row.pop('step')
-        row['midi_note'] = _pitch(note, edo)[0]
-        row['edo_step_from_a4'] = note.step if edo == 19 else note.step - 69
-        # Expected Hz never comes from MIDI wheels or rendered audio.
-        row['expected_hz'] = None if note.channel == 9 else 440 * 2 ** (row['edo_step_from_a4'] / edo)
-        rows.append(row)
+        step = _step(note, edo, scale)
+        rows.append({**asdict(note), 'track': 1 + roles.index(note.role),
+                     'channel': _channel(note, edo), 'midi_note': _pitch(note, edo, scale)[0],
+                     'edo_step_from_a4': step,
+                     'expected_hz': None if step is None else 440 * 2 ** (step / edo)})
     windows = []
     if name == 'reference-19':
-        windows = [{'name': f'A4+{n.step}/19', 'start_sample': i * 72000 + 12000,
-                    'stop_sample': i * 72000 + 36000, 'expected_hz': 440 * 2 ** (n.step / 19),
-                    'percussion': False} for i, n in enumerate(notes)]
+        samples_per_tick = 48000 * score.tempo_us_per_beat // (1_000_000 * PPQN)
+        for row in rows:
+            margin = (row['end_tick'] - row['start_tick']) // 3
+            windows.append({'name': row['logical_note_id'],
+                            'start_sample': (row['start_tick'] + margin) * samples_per_tick,
+                            'stop_sample': (row['end_tick'] - margin) * samples_per_tick,
+                            'expected_hz': row['expected_hz'], 'percussion': False})
+    composition = {'bars': len(score.form), 'ticks_per_beat': score.ticks_per_beat,
+                   'tempo_us_per_beat': score.tempo_us_per_beat, 'meter': list(score.meter),
+                   'end_tick': end, 'form': list(score.form)}
     intent = {'schema': REVISION, 'source': name, 'edo': edo, 'reference_hz': 440,
+              'composition_id': hashlib.sha256(_canonical(asdict(score))).hexdigest(),
+              'composition': composition,
+              'temperament_mapping': {'edo': edo, 'scale_steps': list(scale), 'tonic_step_from_a4': -scale[5]},
               'reference_midi_note': 69, 'sample_rate': 48000, 'notes': rows, 'windows': windows,
               'window_scope': 'original dry mono timing; no automatic retiming',
               'audio_pitch_accuracy': 'unmeasured', 'planner_reconciliation': 'not_applicable'}
@@ -170,7 +202,8 @@ def write_source(name: str, output: Path, *, seed: int = 11) -> Path:
     from aimusic.audio.publication import pin_output
     payloads = {'source.mid': midi, 'expected.json': _canonical(intent)}
     payloads['source.json'] = _canonical({
-        'schema': REVISION, 'source': name, 'seed': seed if name == 'fixture-12' else None,
+        'schema': REVISION, 'source': name, 'seed': seed,
+        'composition_id': intent['composition_id'],
         'generator': 'python -m aimusic.audio.demo_sources',
         'files': {filename: hashlib.sha256(data).hexdigest() for filename, data in payloads.items()},
         'tuning_requirement': 'direct_12' if name == 'fixture-12' else 'channel_pitch',
@@ -178,7 +211,7 @@ def write_source(name: str, output: Path, *, seed: int = 11) -> Path:
     with pin_output(output) as pinned:
         pinned.check_new_files(list(payloads))
         with tempfile.TemporaryDirectory(prefix='aimusic-demo-') as tmp:
-            staging = Path(tmp)
+            staging = Path(tmp).resolve(strict=True)
             for filename, data in payloads.items():
                 (staging / filename).write_bytes(data)
             pinned.publish(staging, list(payloads), replace=False)
@@ -188,7 +221,7 @@ def write_source(name: str, output: Path, *, seed: int = 11) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', choices=SOURCE_NAMES)
-    parser.add_argument('--seed', type=int, default=11, help='fixture-12 velocities only (default: 11)')
+    parser.add_argument('--seed', type=int, default=11, help='shared lead velocities (default: 11)')
     parser.add_argument('--out', type=Path, required=True, help='exact output directory; no overwrites')
     args = parser.parse_args()
     try:

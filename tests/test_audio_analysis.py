@@ -38,7 +38,7 @@ class TestImportedRoles(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from aimusic.audio.midi_events import MidiEvents
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = root / 'source.mid'
             midi = mido.MidiFile(type=1, ticks_per_beat=480)
             # Empty tracks make instrument indices unusable as source identities.

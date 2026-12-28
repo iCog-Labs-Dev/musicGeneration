@@ -516,16 +516,31 @@ def _prepare(root: Path, matrix_path: Path, *, expected_sha256: str, reviewer: s
         private.mkdir()
     blind = create_blind_map(matrix)
     renders = {r.sha256: r for r in matrix.renders}
-    presentations = []
-    for (stimulus, _), exposure in zip(blind.conditions, matrix.exposures):
+    purpose = {condition: panel.purpose for panel in matrix.panels for condition in panel.stimuli}
+    sources = []
+    frame_counts = {}
+    for (_, condition), exposure in zip(blind.conditions, matrix.exposures):
         data = exposure.wav.read_verified(root)
         _validate_wav(data)
-        # libsndfile supports both PCM and IEEE float; frames include every channel.
         with sf.SoundFile(io.BytesIO(data)) as stream:
             frames = stream.frames
+        if frames < 2:
+            raise ValueError('presentation source too short for separated review excerpts')
+        sources.append((condition, exposure, frames))
+        frame_counts[condition] = frames
+    for panel in matrix.panels:
+        if len(panel.stimuli) == 2 and len({frame_counts[c] for c in panel.stimuli}) != 1:
+            raise ValueError(f'{panel.purpose} pair requires aligned presentation frame counts')
+    presentations = []
+    for (stimulus, _), (condition, exposure, frames) in zip(blind.conditions, sources):
+        # Canonical references and blinded comparisons use disjoint excerpts.
+        # This prevents exact digest recovery while leaving content-derived
+        # musical inference explicitly outside the blinding threat boundary.
+        start = frames // 2 if purpose[condition] in ('parity', 'timing', 'tuning') else 0
+        stop = frames // 2 if purpose[condition] == 'canonical' else frames
         presentations.append(write_presentation(root, render=renders[exposure.render_sha256],
                              source_wav=exposure.wav, output=f'media/{stimulus}.wav',
-                             start_sample=0, stop_sample=frames, gain=1.0))
+                             start_sample=start, stop_sample=stop, gain=1.0))
     bundle = bind_presentations(matrix, blind, tuple(presentations))
     _publish_files(private, {'blind-map.json': blind.to_bytes()})
     assignment = create_assignment(bundle, reviewer, root=root, expected_sha256=bundle.sha256)

@@ -67,7 +67,7 @@ class TestReviewPrepare(unittest.TestCase):
         self.assertIn('fresh private root', json.loads(err)['error'])
         self.assertFalse((self.root / 'prepared.json').exists())
 
-    def test_complete_full_frame_gain_one_records_then_assemble(self):
+    def test_complete_declared_excerpts_gain_one_records_then_assemble(self):
         before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
         code, out, err = self.invoke()
         self.assertEqual(code, 0, err)
@@ -83,10 +83,15 @@ class TestReviewPrepare(unittest.TestCase):
         self.assertEqual(len(bundle.presentations), 14)
         bundle.verify(self.root, expected_sha256=bundle.sha256)
         assignment.validate_bundle(bundle)
+        purposes = {stimulus: panel.purpose for panel in assignment.panels for stimulus in panel.stimuli}
+        by_presentation = {s.presentation_sha256: s.id for s in bundle.stimuli}
         for p in bundle.presentations:
-            self.assertEqual((p.start_sample, p.stop_sample, p.gain), (0, 137, 1.0))
+            purpose = purposes[by_presentation[p.sha256]]
+            expected_bounds = ((0, 68) if purpose == 'canonical' else
+                               (68, 137) if purpose in ('parity', 'timing', 'tuning') else (0, 137))
+            self.assertEqual((p.start_sample, p.stop_sample, p.gain), (*expected_bounds, 1.0))
             samples, rate = sf.read(self.root / p.output.path, always_2d=True)
-            np.testing.assert_array_equal(samples, np.full((137, 2), .125))
+            np.testing.assert_array_equal(samples, np.full((expected_bounds[1] - expected_bounds[0], 2), .125))
             self.assertEqual(rate, 8000)
         self.assertTrue(all(p.read_bytes() == data for p, data in before.items()))
         archive = self.base / 'review.zip'
@@ -101,7 +106,21 @@ class TestReviewPrepare(unittest.TestCase):
         self.assertEqual(out, '')
         self.assertTrue(all(p.read_bytes() == data for p, data in snapshot.items()))
 
-    def test_pcm_full_clip_uses_frames_not_samples_or_float_only_wave_reader(self):
+    def test_complete_reviewer_inventory_cannot_recover_pairs_from_canonical_digests(self):
+        code, out, err = self.invoke()
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        assignment = ReviewAssignment.from_bytes(Path(result['assignment']).read_bytes(),
+                                                 expected_sha256=result['assignment_sha256'])
+        media = {stimulus.id: stimulus.media.sha256 for stimulus in assignment.stimuli}
+        panels = {panel.purpose: panel.stimuli for panel in assignment.panels}
+        references = {media[stimulus] for purpose in ('canonical', 'roles') for stimulus in panels[purpose]}
+        pair_members = {media[stimulus] for purpose in ('parity', 'timing', 'tuning')
+                        for stimulus in panels[purpose]}
+        recovered = references & pair_members
+        self.assertFalse(recovered, 'reviewer-visible reference digests reveal blinded pair membership')
+
+    def test_pcm_excerpts_use_frames_not_samples_or_float_only_wave_reader(self):
         for subtype in ('PCM_16', 'PCM_24'):
             root = self.base / subtype
             root.mkdir()
@@ -109,7 +128,8 @@ class TestReviewPrepare(unittest.TestCase):
             code, out, err = self.invoke()
             self.assertEqual(code, 0, err)
             bundle = ReviewBundle.from_bytes(Path(json.loads(out)['bundle']).read_bytes())
-            self.assertTrue(all(p.stop_sample == 137 for p in bundle.presentations))
+            self.assertEqual({(p.start_sample, p.stop_sample) for p in bundle.presentations},
+                             {(0, 68), (0, 137), (68, 137)})
 
     def test_explicit_arguments_and_pseudonym_required(self):
         args = self.args()

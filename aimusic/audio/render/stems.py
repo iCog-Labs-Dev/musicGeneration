@@ -98,7 +98,7 @@ def render_click(
 
 def rough_mix(
     stem_paths: list[Path | str], *, output_path: Path | str, peak_dbfs: float | None = None,
-    peak: float = 0.95, stereo: bool = False,
+    peak: float = 0.95, stereo: bool = False, scratch_parent: Path | str | None = None,
 ) -> Path:
     """Sum each supplied source once, pad, then attenuate only if over ceiling."""
     waves: list[np.ndarray] = []
@@ -131,8 +131,8 @@ def rough_mix(
     out = Path(output_path)
     with pin_output(out.parent) as root:
         root.check_new_files([out.name])
-        with tempfile.TemporaryDirectory(prefix='aimusic-mix-') as tmp:
-            staging = Path(tmp).resolve()
+        with tempfile.TemporaryDirectory(prefix='aimusic-mix-', dir=scratch_parent) as tmp:
+            staging = Path(tmp).resolve(strict=True)
             write_float_wav(staging / out.name, mix.astype(np.float32), sr)
             root.publish(staging, [out.name], replace=False, sources=tuple(Path(p) for p in stem_paths))
     return out
@@ -162,7 +162,8 @@ def _stem_id(stem: SourceStem) -> str:
     return f'track_{stem.source_track_index:04d}_{slug}'
 
 
-def copy_stem_artifacts(source: Path, output: Path, *, verify_cache: bool = False) -> None:
+def copy_stem_artifacts(source: Path, output: Path, *, verify_cache: bool = False,
+                        scratch_parent: Path | str | None = None) -> None:
     """Restore a stem directory without deleting or overwriting user files."""
     from aimusic.audio.cache import MANIFEST, restored_entry
     excluded = {'_complete', MANIFEST} if verify_cache else {'_complete'}
@@ -170,15 +171,15 @@ def copy_stem_artifacts(source: Path, output: Path, *, verify_cache: bool = Fals
     if any(p.is_symlink() or not p.is_file() for p in files):
         raise ValueError('Stem artifacts must be regular files, not symlinks/directories')
     names = [p.name for p in files]
-    snapshot = restored_entry(source, source.name, names) if verify_cache else nullcontext(source)
+    snapshot = restored_entry(source, source.name, names, scratch_parent=scratch_parent) if verify_cache else nullcontext(source)
     with pin_output(output) as root:
         root.check_new_files(names + ([MANIFEST] if verify_cache else []))
         with snapshot as verified:
             if verify_cache:
                 root.publish(verified, [*names, MANIFEST], replace=False)
             else:
-                with tempfile.TemporaryDirectory(prefix='.stems-') as tmp:
-                    staging = Path(tmp).resolve()
+                with tempfile.TemporaryDirectory(prefix='.stems-', dir=scratch_parent) as tmp:
+                    staging = Path(tmp).resolve(strict=True)
                     for name in names:
                         shutil.copyfile(verified / name, staging / name)
                     root.publish(staging, names, replace=False)
@@ -228,7 +229,8 @@ def prepare_stem_render(midi_path: Path | str, *, config: dict[str, Any] | None 
     tail = float(render['release_tail_sec'])
     render_frames(int(render.get('sample_rate', 48000)), configured_end, tail)
     limit_peak(np.zeros(1), float(render['mix_peak']))
-    asset = resolve_soundfont(cfg)
+    asset = resolve_soundfont(
+        cfg, allow_environment=bool(render.get('allow_environment_soundfont', True)))
     metadata = analysis or {}
     choices = tuple(registry.resolve_renderer(
         stem.role, config=cfg, soundfont=asset, track_name=stem.name,
@@ -256,6 +258,7 @@ def render_role_stems(
     config: dict[str, Any] | None = None,
     analysis: dict[str, Any] | None = None,
     plan: StemRenderPlan | None = None,
+    scratch_parent: Path | str | None = None,
 ) -> dict[str, Path]:
     """Render each logical source once; publish safe IDs plus a role index.
 
@@ -284,8 +287,8 @@ def render_role_stems(
 
     with pin_output(output_dir) as root:
         root.check_new_files(names)
-        with tempfile.TemporaryDirectory(prefix='.stems-') as tmp:
-            staging = Path(tmp).resolve()
+        with tempfile.TemporaryDirectory(prefix='.stems-', dir=scratch_parent) as tmp:
+            staging = Path(tmp).resolve(strict=True)
             waves: list[Path | str] = []
             for stem, row, selected in zip(logical, rows, plan.renderers):
                 stem_path = staging / row['midi']
@@ -298,7 +301,8 @@ def render_role_stems(
             render_click(bounds, sample_rate=sr, output_path=staging / GENERATED['click'],
                          peak_dbfs=peak_dbfs, frames=frames)
             rough_mix(waves, output_path=staging / GENERATED['rough_mix'],
-                      peak=float(cfg['render']['mix_peak']), stereo=cfg['render'].get('stereo_mix', False))
+                      peak=float(cfg['render']['mix_peak']), stereo=cfg['render'].get('stereo_mix', False),
+                      scratch_parent=staging)
             write_bar_boundary_table(bounds, output_path=staging / GENERATED['bar_boundaries'])
             (staging / GENERATED['role_index']).write_text(json.dumps(
                 {'schema_version': STEM_LAYOUT_VERSION, 'stems': rows, 'roles': roles,

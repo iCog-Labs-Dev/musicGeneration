@@ -30,7 +30,7 @@ class TestAudioGroove(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
 
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "g.mid"
+            out = Path(tmp).resolve(strict=True) / "g.mid"
             apply_groove(
                 QUANTIZED,
                 {
@@ -51,7 +51,7 @@ class TestAudioGroove(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
 
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "light.mid"
+            out = Path(tmp).resolve(strict=True) / "light.mid"
             apply_groove(
                 QUANTIZED,
                 {"velocity": {"accent_map_16": [1.2, 0.8] * 8}},
@@ -74,7 +74,7 @@ class TestAudioGroove(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
 
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "ex.mid"
+            out = Path(tmp).resolve(strict=True) / "ex.mid"
             apply_groove(
                 EXPRESSIVE,
                 {"swing": {"ratio": 0.55, "subdivision": 8}},
@@ -155,7 +155,7 @@ class TestEventGroove(unittest.TestCase):
         from aimusic.audio.midi_events import MidiEvents
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        source, out = Path(tmp.name) / 'source.mid', Path(tmp.name) / 'out.mid'
+        source, out = Path(tmp.name).resolve(strict=True) / 'source.mid', Path(tmp.name).resolve(strict=True) / 'out.mid'
         midi.save(source)
         original = source.read_bytes()
         apply_groove(source, spec, output_path=out, **kwargs)
@@ -216,10 +216,10 @@ class TestEventGroove(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from tests.test_audio_midi_events import fixture
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'input.mid'
+            path = Path(tmp).resolve(strict=True) / 'input.mid'
             fixture().save(path)
             original = path.read_bytes()
-            alias = Path(tmp) / 'alias.mid'
+            alias = Path(tmp).resolve(strict=True) / 'alias.mid'
             alias.hardlink_to(path)
             for out in (path, alias):
                 with self.assertRaisesRegex(ValueError, 'source|input'):
@@ -239,7 +239,7 @@ class TestEventGroove(unittest.TestCase):
             NoteEvent(ton=720, toff=960, h=8, v=.6, track='lead'),
         ))
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'generated.mid'
+            path = Path(tmp).resolve(strict=True) / 'generated.mid'
             render_midi(score, EDO(config), str(path))
             out, report = self.apply(mido.MidiFile(path), {
                 'microtiming_ms': {'lead': {'global_offset': 25}},
@@ -272,7 +272,7 @@ class TestAuthoritativeGroove(unittest.TestCase):
         from tests.test_audio_midi_events import track
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = self.root / 'source.mid'
         midi = mido.MidiFile(type=1, ticks_per_beat=480)
         midi.tracks = [track((0, mido.MetaMessage('set_tempo', tempo=500000)))]
@@ -372,7 +372,7 @@ class TestReviewPublication(unittest.TestCase):
         for suffix in ('', '.diff.json', '.json'):
             for link in ('symlink_to', 'hardlink_to'):
                 with self.subTest(suffix=suffix, link=link), tempfile.TemporaryDirectory() as tmp:
-                    source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+                    source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
                     fixture().save(source)
                     original = source.read_bytes()
                     destinations = [Path(str(out) + ext) for ext in ('', '.diff.json', '.json')]
@@ -396,7 +396,7 @@ class TestReviewPublication(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from tests.test_audio_midi_events import fixture
         with tempfile.TemporaryDirectory() as tmp:
-            source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+            source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
             fixture().save(source)
             out.write_bytes(b'old midi')
             Path(str(out) + '.json').hardlink_to(out)
@@ -409,14 +409,14 @@ class TestReviewPublication(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from tests.test_audio_midi_events import fixture
         with tempfile.TemporaryDirectory() as tmp:
-            source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+            source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
             fixture().save(source)
             original = source.read_bytes()
             with patch('aimusic.audio.groove.apply.json.dumps', side_effect=OSError('serialize failed')):
                 with self.assertRaisesRegex(OSError, 'serialize failed'):
                     apply_groove(source, {}, output_path=out)
             self.assertEqual(source.read_bytes(), original)
-            self.assertEqual(list(Path(tmp).iterdir()), [source])
+            self.assertEqual(list(Path(tmp).resolve(strict=True).iterdir()), [source])
 
     def test_publication_failure_rolls_back_existing_bundle(self):
         import os
@@ -425,7 +425,7 @@ class TestReviewPublication(unittest.TestCase):
         from tests.test_audio_midi_events import fixture
         for existing in (False, True):
             with self.subTest(existing=existing), tempfile.TemporaryDirectory() as tmp:
-                source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+                source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
                 fixture().save(source)
                 original = source.read_bytes()
                 destinations = [Path(str(out) + ext) for ext in ('', '.diff.json', '.json')]
@@ -456,7 +456,7 @@ class TestReviewPublication(unittest.TestCase):
                         self.assertEqual(destination.read_bytes(), b'previous artifact')
                     else:
                         self.assertFalse(destination.exists())
-                self.assertEqual(len(list(Path(tmp).iterdir())), 4 if existing else 1)
+                self.assertEqual(len(list(Path(tmp).resolve(strict=True).iterdir())), 4 if existing else 1)
 
     def test_failed_rollback_retains_recovery_files(self):
         import os
@@ -464,7 +464,7 @@ class TestReviewPublication(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from tests.test_audio_midi_events import fixture
         with tempfile.TemporaryDirectory() as tmp:
-            source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+            source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
             fixture().save(source)
             original = source.read_bytes()
             for suffix in ('', '.diff.json', '.json'):
@@ -472,8 +472,12 @@ class TestReviewPublication(unittest.TestCase):
             if os.name == 'nt':
                 from aimusic.audio.windows_native import WindowsAPI
                 operation, replace = 'aimusic.audio.windows_native.WindowsAPI.rename', WindowsAPI.rename
+                rollback = patch('aimusic.audio.publication_windows.WindowsWorkspace.remove_public',
+                                 side_effect=OSError('rollback failed'))
             else:
                 operation, replace = 'os.replace', os.replace
+                rollback = patch('aimusic.audio.publication_posix.PosixWorkspace.remove_public',
+                                 side_effect=OSError('rollback failed'))
             failed = False
 
             def fail_publication_and_rollback(*args, **kwargs):
@@ -485,12 +489,12 @@ class TestReviewPublication(unittest.TestCase):
                     raise OSError('rollback failed')
                 return replace(*args, **kwargs)
 
-            with patch(operation, new=fail_publication_and_rollback):
+            with patch(operation, new=fail_publication_and_rollback), rollback:
                 with self.assertRaisesRegex(OSError, 'recovery files retained'):
                     apply_groove(source, {}, output_path=out)
             self.assertEqual(source.read_bytes(), original)
             pattern = '.groove-*.backup-*' if os.name == 'nt' else '.groove-*/backup-*'
-            recovery = list(Path(tmp).glob(pattern))
+            recovery = list(Path(tmp).resolve(strict=True).glob(pattern))
             self.assertEqual(len(recovery), 3)
             self.assertTrue(all(p.read_bytes() == b'previous artifact' for p in recovery))
 
@@ -501,7 +505,7 @@ class TestReviewPublication(unittest.TestCase):
         from aimusic.audio.groove.apply import apply_groove
         from tests.test_audio_midi_events import fixture
         with tempfile.TemporaryDirectory() as tmp:
-            source, out = Path(tmp) / 'source.mid', Path(tmp) / 'out.mid'
+            source, out = Path(tmp).resolve(strict=True) / 'source.mid', Path(tmp).resolve(strict=True) / 'out.mid'
             fixture().save(source)
             original = source.read_bytes()
             replace = os.replace

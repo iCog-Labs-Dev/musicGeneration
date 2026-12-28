@@ -169,7 +169,7 @@ def generate_matrix(output: Path, *, package: Path, soundfont: Path) -> ReviewMa
     snapshot.verify()
     selected.verify_asset()
     with tempfile.TemporaryDirectory(prefix='review-matrix-') as tmp:
-        staging = Path(tmp)
+        staging = Path(tmp).resolve(strict=True)
         (staging / 'matrix.json').write_bytes(matrix.to_bytes())
         with pin_output(root) as pinned:
             pinned.publish(staging, ['matrix.json'], replace=False)

@@ -32,7 +32,7 @@ class TestControlledAdmission(unittest.TestCase):
         self.intent_bytes = json.dumps(self.intent).encode()
         self.intent_sha = hashlib.sha256(self.intent_bytes).hexdigest()
         self.rate = self.intent['sample_rate']
-        self.good = np.zeros(228000)
+        self.good = np.zeros(max(w['stop_sample'] for w in self.intent['windows']))
         self.flat = self.good.copy()
         for window in self.intent['windows']:
             a, b, hz = window['start_sample'], window['stop_sample'], window['expected_hz']
@@ -92,7 +92,7 @@ class TestCandidateAdmission(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.source = write_source('fixture-12', self.root / 'source')
         config = load_audio_config().to_dict()
         config['stages']['expressivization'] = False
@@ -119,6 +119,36 @@ class TestCandidateAdmission(unittest.TestCase):
         self.assertEqual(states['reconciliation'], 'not_applicable')
         for item in candidate.render.reports:
             item.read_verified(self.root)
+
+    def test_attenuated_simple_mix_admitted_but_one_float32_ulp_change_rejected(self):
+        config = json.loads((self.root / 'run/render.json').read_bytes())['effective_config']
+        config['render']['headroom_dbfs'] = -1
+        out = self.root / 'attenuated'
+        Orchestrator(config, self.root / 'cache').run(from_midi(self.source), output_dir=out)
+        self.request = replace(self.request, output='attenuated', manifest_sha256=sha(out / 'render.json'),
+                               cache_manifest_sha256=sha(out / 'stems/cache_manifest.json'))
+        index = json.loads((out / 'stems/role_index.json').read_bytes())
+        waves = [sf.read(out / 'stems' / row['wav'], always_2d=True)[0].mean(axis=1)
+                 for row in index['stems']]
+        total = np.sum(np.stack(waves), axis=0)
+        peak = float(np.max(np.abs(total)))
+        self.assertGreater(peak, .95, 'fixture must exercise attenuation, not unity gain')
+        wav = out / 'stems/rough_mix.wav'
+        mixed, rate = sf.read(wav, dtype='float32')
+        expected = (total * (float(np.float32(.95)) / peak)).astype(np.float32)
+        np.testing.assert_array_equal(mixed, expected)
+        self.assertLessEqual(float(np.max(np.abs(mixed))), .95)
+        self.read().render.require_admitted()
+
+        # Reapprove the bytes so only exact mix reconstruction can reject this
+        # one-ULP change; move toward zero to preserve the bounded-peak gate.
+        sample = np.argmax(np.abs(mixed))
+        mixed[sample] = np.nextafter(mixed[sample], np.float32(0))
+        self.assertEqual(np.count_nonzero(mixed != expected), 1)
+        sf.write(wav, mixed, rate, subtype='FLOAT')
+        self.resign()
+        with self.assertRaisesRegex(ValueError, 'rough mix differs from exact source sum'):
+            self.read()
 
     def test_malformed_pinned_provenance_rejected_before_payload_reads(self):
         from aimusic.audio.review_bundle import read_relative
@@ -158,7 +188,7 @@ class TestCandidateAdmission(unittest.TestCase):
 
     def resign(self, *, approve=True):
         """Optionally reapprove fixture bytes to exercise semantic gates."""
-        cache = self.root / 'run/stems/cache_manifest.json'
+        cache = self.root / self.request.output / 'stems/cache_manifest.json'
         doc = json.loads(cache.read_bytes())
         for name in doc['outputs']:
             doc['outputs'][name] = sha(cache.parent / name)
@@ -292,7 +322,7 @@ class TestPackageAndGrooveAdmission(unittest.TestCase):
         from tests.test_audio_reconcile import TestAudioReconcile
         from aimusic.audio.from_score import from_score
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             helper = TestAudioReconcile()
             helper.root = root
             context = helper.package()
@@ -317,7 +347,7 @@ class TestPackageAndGrooveAdmission(unittest.TestCase):
 
     def test_meaningful_groove_event_replay_and_report_tamper(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = write_source('fixture-12', root / 'source')
             config = load_audio_config().to_dict()
             config['render'].update(sample_rate=8000, backend='simple', routing={})
@@ -469,7 +499,7 @@ class TestAdmissionReadBudget(unittest.TestCase):
         from aimusic.audio.review_admission import _Reader
         from aimusic.audio.review_bundle import read_relative
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             (root / 'file').write_bytes(b'1234')
             with patch('aimusic.audio.review_admission.MAX_READ_BYTES', 8):
                 reader = _Reader(root)
@@ -541,7 +571,7 @@ class TestControlledCandidateIntegration(unittest.TestCase):
         backend = RendererBackend('fluidsynth', 'test', RendererCapabilities(('direct_12', 'channel_pitch')),
                                   'a' * 64, (('libfluidsynth', 'simulated-test-only'),), render)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(registry._BACKENDS, {'fluidsynth': lambda asset: backend}):
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             source = write_source('reference-19', root / 'source')
             font = root / 'not-an-asset.sf2'
             font.write_bytes(b'simulated test, not a licensed SoundFont')

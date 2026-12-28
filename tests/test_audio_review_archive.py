@@ -32,11 +32,28 @@ def fixture(root):
         stream.setparams((1, 2, 8000, 80, 'NONE', 'not compressed'))
         stream.writeframes(struct.pack('<80h', *([4096] * 80)))
     wav = buffer.getvalue()
-    presentations = {p.sha256: replace(p, output=ref(p.output.path, wav)) for p in bundle.presentations}
+    canonical_buffer = io.BytesIO()
+    with wave.open(canonical_buffer, 'wb') as stream:
+        stream.setparams((1, 2, 8000, 80, 'NONE', 'not compressed'))
+        stream.writeframes(struct.pack('<80h', *([4055] * 80)))
+    canonical_wav = canonical_buffer.getvalue()
+    role_buffer = io.BytesIO()
+    with wave.open(role_buffer, 'wb') as stream:
+        stream.setparams((1, 2, 8000, 80, 'NONE', 'not compressed'))
+        stream.writeframes(struct.pack('<80h', *([4075] * 80)))
+    role_wav = role_buffer.getvalue()
+    panel_ids = {p.purpose: set(p.stimuli) for p in bundle.panels}
+    panel_presentations = {purpose: {s.presentation_sha256 for s in bundle.stimuli if s.id in ids}
+                           for purpose, ids in panel_ids.items()}
+    payloads = {p.sha256: (canonical_wav if p.sha256 in panel_presentations['canonical'] else
+                           role_wav if p.sha256 in panel_presentations['roles'] else wav)
+                for p in bundle.presentations}
+    presentations = {p.sha256: replace(p, output=ref(p.output.path, payloads[p.sha256]))
+                     for p in bundle.presentations}
     bundle = replace(bundle, presentations=tuple(presentations.values()), stimuli=tuple(
         Stimulus(s.id, presentations[s.presentation_sha256].sha256) for s in bundle.stimuli))
-    for p in bundle.presentations:
-        (root / p.output.path).write_bytes(wav)
+    for original, presentation in presentations.items():
+        (root / presentation.output.path).write_bytes(payloads[original])
     assignment = create_assignment(bundle, 'synthetic-r01', root=root, expected_sha256=bundle.sha256)
     return bundle, blind, assignment
 
