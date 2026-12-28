@@ -205,7 +205,7 @@ class TestUiArtifactWorkflow(unittest.TestCase):
             self.assertTrue(artifacts.score_path.is_file())
             self.assertTrue(artifacts.midi_path.is_file())
             self.assertTrue(artifacts.manifest_path.is_file())
-            self.assertFalse(artifacts.wav_path.exists())
+            self.assertFalse(ui._preview_wav_path(artifacts).exists())
 
             with artifacts.score_path.open(encoding="utf-8") as score_file:
                 score_data = json.load(score_file)
@@ -226,11 +226,10 @@ class TestUiArtifactWorkflow(unittest.TestCase):
                 params.rendering_method,
             )
 
-    def test_ui_defaults_to_four_section_solves(self) -> None:
-        params = ui._normalize_inputs(
-            11, 16, 12, "4/4", "straight", 120, False,
-            0.75, 0.60, 0.55, 0.45, 2, "MPE", 34, 5, 88, ["drums"],
-        )
+    def test_ui_section_wise_planning_uses_four_section_solves(self) -> None:
+        inputs = (11, 16, 12, "4/4", "straight", 120, False, 0.75, 0.60, 0.55, 0.45, 2, "MPE", 34, 5, 88, ["drums"])
+        self.assertFalse(ui._normalize_inputs(*inputs).section_wise)  # single-pass, as in the CLI
+        params = ui._normalize_inputs(*inputs, True)
         self.assertTrue(params.section_wise)
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.object(ui, "OUTPUT_DIR", Path(temp_dir)):

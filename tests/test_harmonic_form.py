@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from aimusic.app import cli
+from aimusic.app import cli, generation
 from aimusic.core.core_types import ScoreSection
 from aimusic.core.rng import RNGKey
 from aimusic.planning.harmonic_form import FUSION, PROG, plan_harmony
@@ -74,7 +74,7 @@ def test_incompatible_overrides_fail_before_generation(monkeypatch):
 
 
 def test_autonomous_cli_exports_realized_chords(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_genre_settings", lambda genre: None)
+    monkeypatch.setattr(generation, "_genre_settings", lambda genre: None)
     monkeypatch.setattr(sys, "argv", ["aimusic", "generate", "--arrangement", "fusion-prog",
                                      "--harmony-mode", "autonomous", "--no-prior", "--beats", "20",
                                      "--seed", "73", "--no-rough-mix", "--out", str(tmp_path)])
