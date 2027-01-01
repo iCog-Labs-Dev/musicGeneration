@@ -1441,6 +1441,44 @@ def score_transition_breakdown(
 _transition_score_breakdown_from_data_logp = score_transition_breakdown
 
 
+def _section_terms(
+    prev: BeatState,
+    next_st: BeatState,
+    section_view: EdgeSectionView,
+    weights: PriorWeights,
+    vocabularies: Vocabularies,
+    edo: int,
+) -> Tuple[float, float, float, float]:
+    """Return target tension, realized tension, tension energy and style energy."""
+    from aimusic.scoring.tension import (
+        beat_tension,
+        section_style_energy,
+        transition_target_tension_energy,
+    )
+
+    target_tension = section_view.target_tension
+    realized_tension = beat_tension(prev, next_st, vocabularies, edo)
+    target_tension_energy = transition_target_tension_energy(
+        realized_tension, target_tension, weights.sigma_tension
+    )
+    is_multi_meter = getattr(section_view, "multi_meter", False)
+    if not is_multi_meter and section_view.section.allowed_meters:
+        is_multi_meter = len(section_view.section.allowed_meters) > 1
+    style_energy = float(
+        section_style_energy(
+            prev,
+            next_st,
+            section_view,
+            vocabularies,
+            edo,
+            style_weights=weights.style_weights,
+            multi_meter=is_multi_meter,
+            multi_meter_alignment_factor=weights.multi_meter_alignment_factor,
+        )
+    )
+    return target_tension, realized_tension, target_tension_energy, style_energy
+
+
 def with_section_terms(
     breakdown: TransitionScoreBreakdown,
     section_view: Optional[EdgeSectionView],
@@ -1458,37 +1496,13 @@ def with_section_terms(
     if section_view is None or next_st is None:
         return breakdown
 
-    target_tension = section_view.target_tension
-    from aimusic.scoring.tension import (
-        beat_tension,
-        section_style_breakdown,
-        section_style_energy,
-        transition_target_tension_energy,
-    )
+    from aimusic.scoring.tension import section_style_breakdown
 
-    realized_tension = beat_tension(prev, next_st, vocabularies, edo)
+    terms = _section_terms(prev, next_st, section_view, weights, vocabularies, edo)
+    target_tension, realized_tension, target_tension_energy, style_energy = terms
     tension_deviation = realized_tension - target_tension
-    target_tension_energy = transition_target_tension_energy(
-        realized_tension, target_tension, weights.sigma_tension
-    )
     target_tension_contribution = float(weights.lambda_target_tension * target_tension_energy)
 
-    is_multi_meter = getattr(section_view, "multi_meter", False)
-    if not is_multi_meter and section_view.section.allowed_meters:
-        is_multi_meter = len(section_view.section.allowed_meters) > 1
-
-    style_energy = float(
-        section_style_energy(
-            prev,
-            next_st,
-            section_view,
-            vocabularies,
-            edo,
-            style_weights=weights.style_weights,
-            multi_meter=is_multi_meter,
-            multi_meter_alignment_factor=weights.multi_meter_alignment_factor,
-        )
-    )
     style_breakdown = section_style_breakdown(
         prev,
         next_st,
@@ -1703,6 +1717,7 @@ def calculate_transition_log_weights(
     target_tensions: Optional[Sequence[Optional[float]]] = None,
     sections: Optional[Sequence[Optional[object]]] = None,
     tonal_metric: TonalMetric | None = None,
+    gttm_cache: Optional[dict] = None,
 ) -> Tuple[float, ...]:
     """Batch version of transition log-weight scoring with target tension and section style support."""
     effective_queries = list(queries)
@@ -1738,17 +1753,65 @@ def calculate_transition_log_weights(
                         q.prev_state, q.next_state, q.time_index, new_ctx, target_streams=q.target_streams,
                     )
 
-    breakdowns = calculate_transition_score_breakdowns(
-        effective_queries,
-        prior=prior,
-        windows=windows,
-        weights=weights,
-        meters=meters,
-        vocabularies=vocabularies,
-        edo=edo,
-        tonal_metric=tonal_metric,
-    )
-    return tuple(b.final_log_weight for b in breakdowns)
+    if gttm_cache is None:
+        breakdowns = calculate_transition_score_breakdowns(
+            effective_queries,
+            prior=prior,
+            windows=windows,
+            weights=weights,
+            meters=meters,
+            vocabularies=vocabularies,
+            edo=edo,
+            tonal_metric=tonal_metric,
+        )
+        return tuple(b.final_log_weight for b in breakdowns)
+
+    # Weight-only path: same arithmetic, without building per-edge diagnostics.
+    resolved_weights = PriorWeights() if weights is None else weights
+    from aimusic.core.vocab import DEFAULT_VOCABULARIES
+    resolved_vocabs = DEFAULT_VOCABULARIES if vocabularies is None else vocabularies
+    resolved_edo = len(resolved_vocabs.keys) if edo is None else edo
+    data_scores = prior_logps(prior, tuple(effective_queries))
+    if len(data_scores) != len(effective_queries):
+        raise ValueError("prior scoring must return one score per query.")
+    if windows is not None and len(windows) != len(effective_queries):
+        raise ValueError("windows must align 1:1 with queries.")
+
+    results: list[float] = []
+    for idx, query in enumerate(effective_queries):
+        window = None if windows is None else windows[idx]
+        prev, nxt = query.prev_state, query.next_state
+        # Only phrase_periodicity reads the clock: at a downbeat with no explicit bar.
+        clock = (
+            query.time_index
+            if nxt.beat_in_bar == 0 and (window is None or window.bar_index is None)
+            else None
+        )
+        cache_key = (prev, nxt, window, clock)
+        gttm_score = gttm_cache.get(cache_key)
+        if gttm_score is None:
+            raw = transition_feature_vector(
+                prev, nxt, query.time_index, window=window, meters=meters,
+                vocabularies=resolved_vocabs, edo=resolved_edo, tonal_metric=tonal_metric,
+            )
+            gttm_score = float(sum(weight_feature_vector(raw, resolved_weights).values()))
+            gttm_cache[cache_key] = gttm_score
+        data_contribution = float(resolved_weights.lambda_data * float(data_scores[idx]))
+        gttm_contribution = float(-resolved_weights.lambda_gttm * -gttm_score)
+        total = float(data_contribution + gttm_contribution)
+        view = query.context.section_view if query.context is not None else None
+        if view is not None:
+            _, _, tension_energy, style_energy = _section_terms(
+                prev, nxt, view, resolved_weights, resolved_vocabs, resolved_edo
+            )
+            total = float(
+                data_contribution
+                + gttm_contribution
+                - float(resolved_weights.lambda_target_tension * tension_energy)
+                - float(resolved_weights.lambda_section_style * style_energy)
+            )
+        results.append(total)
+    return tuple(results)
 
 
 calculate_log_weight = calculate_transition_log_weight
